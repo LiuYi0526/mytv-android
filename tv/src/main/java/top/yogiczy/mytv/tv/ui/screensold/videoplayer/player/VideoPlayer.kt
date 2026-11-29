@@ -49,6 +49,14 @@ abstract class VideoPlayer(
 
     open fun setSoftwareDecodePreferred(preferred: Boolean) {}
 
+    internal data class RealtimeStats(
+        val videoBitrate: Int? = null,
+        val audioBitrate: Int? = null,
+        val videoFrameRate: Float? = null,
+    )
+
+    internal open fun realtimeStats(): RealtimeStats = RealtimeStats()
+
     open fun stop() {
         cancelPlaybackMonitoring()
         currentPosition = 0L
@@ -258,21 +266,44 @@ abstract class VideoPlayer(
             val isSelected: Boolean? = null,
             val width: Int? = null,
             val height: Int? = null,
-            val color: String? = null,
+            val color: Color? = null,
             val frameRate: Float? = null,
             val bitrate: Int? = null,
             val mimeType: String? = null,
             val decoder: String? = null,
         ) {
+            data class Color(
+                val space: String? = null,
+                val range: String? = null,
+                val transfer: String? = null,
+                val lumaBitDepth: Int? = null,
+                val chromaBitDepth: Int? = null,
+            ) {
+                val description: String?
+                    get() = listOfNotNull(space, range, transfer).joinToString(" · ").ifEmpty { null }
+
+                val bitDepthDescription: String?
+                    get() = if (lumaBitDepth != null && lumaBitDepth == chromaBitDepth) {
+                        "$lumaBitDepth bit"
+                    } else {
+                        listOfNotNull(
+                            lumaBitDepth?.let { "亮度 $it bit" },
+                            chromaBitDepth?.let { "色度 $it bit" },
+                        ).joinToString(" · ").ifEmpty { null }
+                    }
+            }
+
             override fun equals(other: Any?): Boolean {
                 if (other !is Video) return false
 
-                return width == other.width && height == other.height && frameRate == other.frameRate && bitrate == other.bitrate && mimeType == other.mimeType
+                return width == other.width && height == other.height && color == other.color &&
+                    frameRate == other.frameRate && bitrate == other.bitrate && mimeType == other.mimeType
             }
 
             override fun hashCode(): Int {
                 var result = width ?: 0
                 result = 31 * result + (height ?: 0)
+                result = 31 * result + (color?.hashCode() ?: 0)
                 result = 31 * result + (frameRate?.hashCode() ?: 0)
                 result = 31 * result + (bitrate ?: 0)
                 result = 31 * result + (mimeType?.hashCode() ?: 0)

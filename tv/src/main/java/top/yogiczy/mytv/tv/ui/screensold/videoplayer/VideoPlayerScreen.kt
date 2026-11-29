@@ -111,6 +111,7 @@ fun VideoPlayerScreen(
     VideoPlayerScreenCover(
         showMetadataProvider = showMetadataProvider,
         metadataProvider = state::metadata,
+        statsProvider = state.instance::realtimeStats,
         errorProvider = state::error,
     )
 }
@@ -120,6 +121,7 @@ private fun VideoPlayerScreenCover(
     modifier: Modifier = Modifier,
     showMetadataProvider: () -> Boolean = { false },
     metadataProvider: () -> VideoPlayer.Metadata = { VideoPlayer.Metadata() },
+    statsProvider: () -> VideoPlayer.RealtimeStats = { VideoPlayer.RealtimeStats() },
     errorProvider: () -> String? = { null },
 ) {
     val childPadding = rememberChildPadding()
@@ -129,6 +131,7 @@ private fun VideoPlayerScreenCover(
             VideoPlayerMetadata(
                 modifier = Modifier.padding(start = childPadding.start, top = childPadding.top),
                 metadataProvider = metadataProvider,
+                statsProvider = statsProvider,
             )
         }
 
@@ -151,7 +154,7 @@ private fun VideoPlayerScreenCoverPreview() {
                         video = VideoPlayer.Metadata.Video(
                             width = 1920,
                             height = 1080,
-                            color = "BT2020/Limited range/HLG/8/8",
+                            color = VideoPlayer.Metadata.Video.Color("BT.2020", "有限范围", "HLG", 10, 10),
                             bitrate = 10605096,
                             mimeType = "video/hevc",
                             decoder = "c2.goldfish.h264.decoder",

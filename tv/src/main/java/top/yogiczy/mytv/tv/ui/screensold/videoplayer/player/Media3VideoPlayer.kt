@@ -83,6 +83,7 @@ class Media3VideoPlayer(
     private var audioDecoderFallback = false
     private var videoDecoderFallback = false
     private var videoPlayer = getPlayer()
+    private var statsSource: SampleStatsMediaSource? = null
 
     private var surfaceView: SurfaceView? = null
     private var textureView: TextureView? = null
@@ -154,6 +155,7 @@ class Media3VideoPlayer(
     }
 
     private fun reInitPlayer() {
+        statsSource = null
         resetInitialHlsResponse()
         rememberPlaybackPosition()
         val hadSource = videoPlayer.mediaItemCount > 0
@@ -360,7 +362,8 @@ class Media3VideoPlayer(
         updatePositionJob = null
         val uri = Uri.parse(currentChannelLine.playableUrl)
         val resolvedContentType = Media3ContentType.resolve(uri, currentChannelLine.manifestType, contentType)
-        val mediaSource = getMediaSource(resolvedContentType)
+        val mediaSource = getMediaSource(resolvedContentType)?.let(::SampleStatsMediaSource)
+        statsSource = mediaSource
 
         if (mediaSource != null) {
             contentTypeAttempts[resolvedContentType] = true
@@ -708,9 +711,8 @@ class Media3VideoPlayer(
         return (video ?: Metadata.Video()).copy(
             width = width,
             height = height,
-            color = colorInfo?.toLogString(),
+            color = colorInfo?.toVideoColor(),
             frameRate = frameRate,
-            // TODO 帧率、比特率目前是从tag中获取，有的返回空，后续需要实时计算
             bitrate = bitrate,
             mimeType = sampleMimeType,
         )
@@ -792,6 +794,7 @@ class Media3VideoPlayer(
     }
 
     override fun release() {
+        statsSource = null
         initialHlsResponse.close()
         aribCaptions?.close()
         aribCaptions = null
@@ -904,7 +907,11 @@ class Media3VideoPlayer(
         return videoPlayer.volume
     }
 
+    internal override fun realtimeStats(): RealtimeStats =
+        statsSource?.takeIf { videoPlayer.isPlaying }?.stats() ?: RealtimeStats()
+
     override fun stop() {
+        statsSource = null
         resetInitialHlsResponse()
         triggerCues(ImmutableList.of())
         videoPlayer.stop()
