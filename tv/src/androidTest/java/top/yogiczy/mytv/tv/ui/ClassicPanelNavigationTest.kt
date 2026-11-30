@@ -17,6 +17,9 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -31,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import top.yogiczy.mytv.core.data.entities.channel.Channel
@@ -62,6 +66,7 @@ class ClassicPanelNavigationTest {
     private fun showScreen(
         favorites: ChannelList = ChannelList(listOf(current)),
         favoriteMode: Boolean = false,
+        channelGroups: ChannelGroupList = groups,
     ) {
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f)) {
@@ -69,7 +74,7 @@ class ClassicPanelNavigationTest {
                     Box(Modifier.width(960.dp).height(540.dp)) {
                         PopupContent(visibleProvider = { true }) {
                             ClassicChannelScreen(
-                                channelGroupListProvider = { groups },
+                                channelGroupListProvider = { channelGroups },
                                 currentChannelProvider = { current },
                                 favoriteChannelListProvider = { favorites },
                                 channelFavoriteEnabledProvider = { true },
@@ -225,6 +230,49 @@ class ClassicPanelNavigationTest {
         focus(second.first().name)
         compose.onNodeWithText("频道分组").assertDoesNotExist()
         compose.onNodeWithText("分组二").assertIsDisplayed()
+    }
+
+    @Test fun groupFocusStaysOnTheSecondVisibleRowBetweenTheListEnds() {
+        val extraGroups = List(30) { index ->
+            ChannelGroup("测试分组 ${index + 1}", ChannelList(listOf(Channel(name = "测试频道 ${index + 1}"))))
+        }
+        val names = listOf("我的收藏") + (groups + extraGroups).map { it.name }
+        showScreen(channelGroups = ChannelGroupList(groups + extraGroups))
+
+        fun groupTop(index: Int): Float {
+            val name = names[index]
+            focus(name)
+            val withGroup = hasAnyDescendant(hasText(name))
+            val list = compose.onNode(hasScrollToIndexAction() and withGroup, useUnmergedTree = true)
+            val group = compose.onNode(isFocused() and withGroup, useUnmergedTree = true)
+            return group.fetchSemanticsNode().boundsInRoot.top - list.fetchSemanticsNode().boundsInRoot.top
+        }
+
+        press(Key.DirectionLeft)
+        val secondRow = groupTop(1)
+        press(Key.DirectionUp)
+        val firstRow = groupTop(0)
+        assertTrue(firstRow < secondRow)
+
+        for (index in 1..names.lastIndex) {
+            press(Key.DirectionDown)
+            val top = groupTop(index)
+            if (index in 1..12) assertEquals(secondRow, top, 2f)
+            if (index == names.lastIndex) assertTrue(top > secondRow)
+        }
+        for (index in names.lastIndex - 1 downTo 0) {
+            press(Key.DirectionUp)
+            val top = groupTop(index)
+            if (index in 1..12) assertEquals(secondRow, top, 2f)
+            if (index == 0) assertEquals(firstRow, top, 2f)
+        }
+
+        repeat(8) { press(Key.DirectionDown) }
+        assertEquals(secondRow, groupTop(8), 2f)
+        press(Key.DirectionRight)
+        focus(extraGroups[5].channelList.first().name)
+        press(Key.DirectionLeft)
+        assertEquals(secondRow, groupTop(8), 2f)
     }
 
     @Test fun touchCanOpenTheHeaderAndSelectAGroupWithOneTap() {

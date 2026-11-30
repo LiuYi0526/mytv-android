@@ -47,7 +47,7 @@ private fun PreserveVerticalFocusPadding(
                 val contentOffset = offset - leading
                 val contentHeight = (containerSize - leading - trailing).coerceAtLeast(0f)
                 if (rowSpacing != null && size * 2 + rowSpacing <= contentHeight) {
-                    // Leave a full row above the focused card. The grid clamps scrolling at its ends.
+                    // Leave a full row above the focused item. The layout clamps scrolling at its ends.
                     return contentOffset - (size + rowSpacing)
                 }
                 return baseSpec.calculateScrollDistance(contentOffset, size, contentHeight)
@@ -71,9 +71,14 @@ fun PaddedLazyColumn(
     horizontalAlignment: Alignment.Horizontal = Alignment.Start,
     flingBehavior: FlingBehavior = ScrollableDefaults.flingBehavior(),
     userScrollEnabled: Boolean = true,
+    focusOnSecondRow: Boolean = false,
     content: LazyListScope.() -> Unit,
 ) {
-    PreserveVerticalFocusPadding(contentPadding, reverseLayout) {
+    PreserveVerticalFocusPadding(
+        contentPadding,
+        reverseLayout,
+        focusRowSpacing = verticalArrangement.spacing.takeIf { focusOnSecondRow },
+    ) {
         androidx.compose.foundation.lazy.LazyColumn(
             modifier = modifier,
             state = state,

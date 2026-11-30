@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -34,20 +33,20 @@ import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroup
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList
+import top.yogiczy.mytv.tv.ui.material.PaddedLazyColumn
 import top.yogiczy.mytv.tv.ui.material.rememberDebounceState
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import top.yogiczy.mytv.tv.ui.screensold.components.awaitPanelDirection
 import top.yogiczy.mytv.tv.ui.screensold.components.focusVisibleItem
-import top.yogiczy.mytv.tv.ui.utils.focusOnLaunchedSaveable
 import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
 import top.yogiczy.mytv.tv.ui.utils.ifElse
 import top.yogiczy.mytv.tv.ui.utils.saveFocusRestorer
 import top.yogiczy.mytv.tv.ui.utils.saveRequestFocus
-import kotlin.math.max
 
 @Composable
 fun ClassicChannelGroupItemList(
@@ -58,6 +57,7 @@ fun ClassicChannelGroupItemList(
     onChannelGroupSelected: (ChannelGroup) -> Unit = {},
     onUserAction: () -> Unit = {},
     focusOnEntry: Boolean = true,
+    focusRequestKey: Int = 0,
     awaitDirection: Boolean = false,
 ) {
     val channelGroupList = channelGroupListProvider()
@@ -71,7 +71,15 @@ fun ClassicChannelGroupItemList(
         onChannelGroupFocused(focusedChannelGroup)
     }
 
-    val listState = rememberLazyListState(max(0, channelGroupList.indexOf(initialChannelGroup) - 2))
+    val listState = rememberLazyListState((channelGroupList.indexOf(initialChannelGroup) - 1).coerceAtLeast(0))
+    LaunchedEffect(focusOnEntry, focusRequestKey, itemFocusRequesterList) {
+        if (!focusOnEntry) return@LaunchedEffect
+        val index = channelGroupList.indexOf(initialChannelGroupProvider())
+        val requester = itemFocusRequesterList.getOrNull(index) ?: return@LaunchedEffect
+        listState.scrollToItem((index - 1).coerceAtLeast(0))
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo }.first { items -> items.any { it.index == index } }
+        requester.saveRequestFocus()
+    }
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }
             .distinctUntilChanged()
@@ -98,7 +106,7 @@ fun ClassicChannelGroupItemList(
         }
     }
 
-    LazyColumn(
+    PaddedLazyColumn(
         modifier = Modifier
             .awaitPanelDirection(awaitDirection) {
                 listState.focusVisibleItem(channelGroupList.indexOf(focusedChannelGroup), itemFocusRequesterList)
@@ -115,13 +123,13 @@ fun ClassicChannelGroupItemList(
         state = listState,
         contentPadding = PaddingValues(8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
+        focusOnSecondRow = true,
     ) {
         itemsIndexed(channelGroupList) { index, channelGroup ->
             val isSelected by remember { derivedStateOf { channelGroup == focusedChannelGroup } }
 
             ClassicChannelGroupItem(
                 modifier = Modifier
-                    .ifElse(focusOnEntry && channelGroup == initialChannelGroup, Modifier.focusOnLaunchedSaveable())
                     .focusRequester(itemFocusRequesterList[index])
                     .ifElse(
                         index == 0,
