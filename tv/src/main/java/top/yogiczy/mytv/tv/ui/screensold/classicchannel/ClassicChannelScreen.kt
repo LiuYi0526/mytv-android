@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -31,8 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.pointer.pointerInput
@@ -68,7 +65,6 @@ import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import top.yogiczy.mytv.tv.ui.theme.SAFE_AREA_VERTICAL_PADDING
 import top.yogiczy.mytv.tv.ui.theme.SAFE_AREA_HORIZONTAL_PADDING
 import top.yogiczy.mytv.tv.ui.tooling.PreviewWithLayoutGrids
-import top.yogiczy.mytv.tv.ui.utils.saveRequestFocus
 
 private enum class ClassicChannelPanel { Channels, Groups, ProgrammeGuide }
 
@@ -129,15 +125,11 @@ fun ClassicChannelScreen(
     }
 
     var channelListWidth by remember { mutableIntStateOf(0) }
-    val groupFocusRequester = remember { FocusRequester() }
     var channelFocusRequest by remember { mutableIntStateOf(0) }
     var groupFocusRequest by remember { mutableIntStateOf(0) }
     var epgOpenCount by remember { mutableIntStateOf(0) }
     var focusOnGroupEntry by remember { mutableStateOf(true) }
     var focusOnEpgEntry by remember { mutableStateOf(true) }
-    LaunchedEffect(groupListVisible, groupFocusRequest) {
-        if (groupListVisible && focusOnGroupEntry) groupFocusRequester.saveRequestFocus()
-    }
     fun showGroups(byDirectionKey: Boolean = false) {
         focusOnGroupEntry = focusOptimize || byDirectionKey
         panel = ClassicChannelPanel.Groups
@@ -193,7 +185,6 @@ fun ClassicChannelScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
-                            .focusRequester(groupFocusRequester)
                             .classicPanelDirections(onLeft = { returnToChannels() }),
                         channelGroupListProvider = {
                             if (channelFavoriteEnabledProvider())
@@ -202,6 +193,7 @@ fun ClassicChannelScreen(
                                 channelGroupList
                         },
                         focusOnEntry = groupListVisible && focusOnGroupEntry,
+                        focusRequestKey = groupFocusRequest,
                         awaitDirection = groupListVisible && !focusOnGroupEntry,
                         initialChannelGroupProvider = {
                             focusedChannelGroup

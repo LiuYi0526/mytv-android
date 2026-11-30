@@ -132,6 +132,68 @@ class ChannelsNavigationTest {
             ChannelsScreen(modifier = modifier, channelGroupListProvider = { groups })
         }
 
+    @Test fun allChannelsKeepTheFocusedGroupSecondAndPreserveItsPositionWhenReturning() =
+        verifySecondVisibleGroupFocus { modifier, groups ->
+            ChannelsScreen(modifier = modifier, channelGroupListProvider = { groups })
+        }
+
+    @Test fun favoritesKeepTheFocusedSourceSecondAndPreserveItsPositionWhenReturning() =
+        verifySecondVisibleGroupFocus(leadingGroupName = "全部") { modifier, groups ->
+            val favorites = ChannelFavoriteList(groups.map { group ->
+                ChannelFavorite(group.channelList.single(), group.name, "测试分组")
+            })
+            FavoritesScreen(modifier = modifier, channelFavoriteListProvider = { favorites })
+        }
+
+    private fun verifySecondVisibleGroupFocus(
+        leadingGroupName: String? = null,
+        screen: @Composable (Modifier, ChannelGroupList) -> Unit,
+    ) {
+        val manyGroups = ChannelGroupList(List(18) { index ->
+            val name = "分组 ${index + 1}" + "频道".repeat(index % 4)
+            ChannelGroup(name, ChannelList(listOf(Channel(name = "测试频道 ${index + 1}"))))
+        })
+        val groupNames = listOfNotNull(leadingGroupName) + manyGroups.map { it.name }
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                MyTvTheme {
+                    screen(Modifier.size(width = 640.dp, height = 480.dp), manyGroups)
+                }
+            }
+        }
+
+        fun chipLeft(index: Int): Float {
+            val name = groupNames[index]
+            val chip = SemanticsMatcher.keyIsDefined(SemanticsProperties.Focused) and hasAnyDescendant(hasText(name))
+            return compose.onNode(chip, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
+        }
+
+        awaitFocus("测试频道 1")
+        press(Key.DirectionUp)
+        awaitFocus(groupNames.first())
+        val start = chipLeft(0)
+
+        fun moveTo(index: Int, direction: Key) {
+            press(direction)
+            awaitFocus(groupNames[index])
+            if (index in 1..7) assertEquals(start, chipLeft(index - 1), 2f)
+        }
+
+        for (index in 1..7) moveTo(index, Key.DirectionRight)
+        val beforeReturn = chipLeft(7)
+        press(Key.DirectionDown)
+        val selectedGroup = manyGroups.single { it.name == groupNames[7] }
+        awaitFocus(selectedGroup.channelList.single().name)
+        press(Key.DirectionUp)
+        awaitFocus(groupNames[7])
+        assertEquals(beforeReturn, chipLeft(7), 2f)
+
+        for (index in 8..groupNames.lastIndex) moveTo(index, Key.DirectionRight)
+        assertTrue(chipLeft(groupNames.lastIndex) > beforeReturn)
+        for (index in groupNames.lastIndex - 1 downTo 0) moveTo(index, Key.DirectionLeft)
+        assertEquals(start, chipLeft(0), 2f)
+    }
+
     @Test fun favoritesKeepTheFocusedCardOnTheSecondVisibleRowUntilTheGridEnds() =
         verifySecondVisibleRowFocus { modifier, channels ->
             val favorites = ChannelFavoriteList(channels.map { ChannelFavorite(it, "测试订阅", "测试分组") })
