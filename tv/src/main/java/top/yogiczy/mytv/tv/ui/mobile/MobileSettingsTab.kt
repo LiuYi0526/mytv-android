@@ -254,6 +254,13 @@ internal fun MobileSettingsTab(
                 )
 
                 SuperSwitch(
+                    title = "左右滑动调节进度",
+                    summary = "默认关闭以防误触；开启后在回看／时移频道可横滑预览跳转",
+                    checked = settingsViewModel.videoPlayerHorizontalSwipeSeek,
+                    onCheckedChange = { settingsViewModel.videoPlayerHorizontalSwipeSeek = it },
+                )
+
+                SuperSwitch(
                     title = "多线路自动测速",
                     summary = "打开线路面板时测量各线路首字节响应耗时",
                     checked = settingsViewModel.videoPlayerLineProbeEnabled,

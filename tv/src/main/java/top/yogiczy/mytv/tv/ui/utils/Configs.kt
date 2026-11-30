@@ -198,6 +198,7 @@ object Configs {
         VIDEO_PLAYER_LINE_PROBE_ENABLED,
         VIDEO_PLAYER_PLAYBACK_RELOAD,
         VIDEO_PLAYER_SEEK_STEPS,
+        VIDEO_PLAYER_HORIZONTAL_SWIPE_SEEK,
 
         /** 播放器 显示模式 */
         VIDEO_PLAYER_DISPLAY_MODE,
@@ -630,6 +631,10 @@ object Configs {
         }.getOrDefault(PlaybackSeekSteps.DEFAULT)
         set(value) = SP.putString(KEY.VIDEO_PLAYER_SEEK_STEPS.name, Globals.json.encodeToString(value.validated()))
 
+    var videoPlayerHorizontalSwipeSeek: Boolean
+        get() = SP.getBoolean(KEY.VIDEO_PLAYER_HORIZONTAL_SWIPE_SEEK.name, false)
+        set(value) = SP.putBoolean(KEY.VIDEO_PLAYER_HORIZONTAL_SWIPE_SEEK.name, value)
+
     /** 播放器 显示模式 */
     var videoPlayerDisplayMode: VideoPlayerDisplayMode
         get() = VideoPlayerDisplayMode.fromValue(
@@ -847,6 +852,7 @@ object Configs {
             videoPlayerLineProbeEnabled = videoPlayerLineProbeEnabled,
             videoPlayerPlaybackReload = videoPlayerPlaybackReload,
             videoPlayerSeekSteps = videoPlayerSeekSteps,
+            videoPlayerHorizontalSwipeSeek = videoPlayerHorizontalSwipeSeek,
             videoPlayerDisplayMode = videoPlayerDisplayMode,
             videoPlayerChannelDisplayModes = videoPlayerChannelDisplayModes,
             videoPlayerForceAudioSoftDecode = videoPlayerForceAudioSoftDecode,
@@ -925,6 +931,7 @@ object Configs {
         configs.videoPlayerLineProbeEnabled?.let { videoPlayerLineProbeEnabled = it }
         configs.videoPlayerPlaybackReload?.let { videoPlayerPlaybackReload = it }
         configs.videoPlayerSeekSteps?.let { videoPlayerSeekSteps = it }
+        configs.videoPlayerHorizontalSwipeSeek?.let { videoPlayerHorizontalSwipeSeek = it }
         configs.videoPlayerDisplayMode?.let { videoPlayerDisplayMode = it }
         configs.videoPlayerChannelDisplayModes?.let { videoPlayerChannelDisplayModes = it }
         configs.videoPlayerForceAudioSoftDecode?.let { videoPlayerForceAudioSoftDecode = it }
@@ -1002,6 +1009,7 @@ object Configs {
         val videoPlayerLineProbeEnabled: Boolean? = null,
         val videoPlayerPlaybackReload: Boolean? = null,
         val videoPlayerSeekSteps: PlaybackSeekSteps? = null,
+        val videoPlayerHorizontalSwipeSeek: Boolean? = null,
         val videoPlayerDisplayMode: VideoPlayerDisplayMode? = null,
         val videoPlayerChannelDisplayModes: ChannelDisplayModeList? = null,
         val videoPlayerForceAudioSoftDecode: Boolean? = null,

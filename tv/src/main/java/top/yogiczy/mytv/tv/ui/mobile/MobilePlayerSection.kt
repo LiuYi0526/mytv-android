@@ -1,10 +1,17 @@
 package top.yogiczy.mytv.tv.ui.mobile
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.media.AudioManager
+import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,15 +19,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -29,9 +41,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.BrightnessHigh
+import androidx.compose.material.icons.rounded.BrightnessLow
+import androidx.compose.material.icons.rounded.BrightnessMedium
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -51,6 +72,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,6 +80,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,6 +101,11 @@ import top.yogiczy.mytv.core.data.entities.timing.TimingCloseTimer
 import top.yogiczy.mytv.core.data.media.PlaybackControllerTimeline
 import top.yogiczy.mytv.core.data.utils.ChannelPlayback
 import top.yogiczy.mytv.core.data.utils.ChannelUtil
+import top.yogiczy.mytv.core.data.utils.PlayerDragAxis
+import top.yogiczy.mytv.core.data.utils.computeHorizontalSeekTargetMs
+import top.yogiczy.mytv.core.data.utils.computeVerticalLevelFraction
+import top.yogiczy.mytv.core.data.utils.isInGestureSafeZone
+import top.yogiczy.mytv.core.data.utils.lockPlayerDragAxis
 import top.yogiczy.mytv.tv.ui.material.Visibility
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screen.timingclose.LocalTimingCloseViewModel
@@ -89,6 +121,7 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
@@ -116,11 +149,14 @@ internal fun MobilePlayerSection(
     settingsViewModel: SettingsViewModel,
     isFavorite: Boolean?,
     isFullscreen: Boolean,
+    isScreenLocked: Boolean = false,
+    revealLockTrigger: Int = 0,
     inPictureInPicture: Boolean,
     compact: Boolean,
     nowMillis: Long,
     onToggleFavorite: () -> Unit,
     onToggleFullscreen: (Boolean) -> Unit,
+    onToggleScreenLock: () -> Unit = {},
     onExitCompact: () -> Unit,
 ) {
     var controlsVisible by remember { mutableStateOf(true) }
@@ -257,7 +293,7 @@ internal fun MobilePlayerSection(
 
             if (!inPictureInPicture && !compact) {
                 MobilePlayerTouchOverlay(
-                    visible = controlsVisible || videoPlayerState.error != null,
+                    visible = !isScreenLocked && (controlsVisible || videoPlayerState.error != null),
                     channel = channel,
                     lineIndex = mainContentState.currentChannelLineIdx,
                     activeProgramme = activeProgramme,
@@ -268,13 +304,23 @@ internal fun MobilePlayerSection(
                     settingsViewModel = settingsViewModel,
                     isFavorite = isFavorite,
                     isFullscreen = isFullscreen,
+                    isScreenLocked = isScreenLocked && isFullscreen,
+                    revealLockTrigger = revealLockTrigger,
                     nowMillis = nowMillis,
-                    onTapBackground = {
+                    onToggleControls = {
                         controlsVisible = !controlsVisible
                         interactionTick++
                     },
+                    onShowControls = {
+                        controlsVisible = true
+                        interactionTick++
+                    },
+                    onHideControls = {
+                        controlsVisible = false
+                    },
                     onUserInteract = { interactionTick++ },
                     onExitFullscreen = { onToggleFullscreen(false) },
+                    onToggleScreenLock = onToggleScreenLock,
                     onToggleFavorite = onToggleFavorite,
                     onOpenLineSheet = {
                         interactionTick++
@@ -436,6 +482,35 @@ internal fun MobilePlayerSection(
     )
 }
 
+private sealed interface PlayerGestureHud {
+    data class Brightness(val fraction: Float) : PlayerGestureHud
+    data class Volume(val fraction: Float) : PlayerGestureHud
+    data class Seek(val targetMs: Long, val deltaSeconds: Int, val absolute: Boolean) : PlayerGestureHud
+    data class Status(val icon: ImageVector, val label: String, val seq: Int) : PlayerGestureHud
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+private fun readCurrentBrightnessFraction(activity: Activity?): Float {
+    val attr = activity?.window?.attributes?.screenBrightness ?: -1f
+    if (attr in 0.01f..1f) return attr
+    val sys = activity?.contentResolver?.let { resolver ->
+        runCatching { Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS) }.getOrNull()
+    } ?: 128
+    return (sys / 255f).coerceIn(0.01f, 1f)
+}
+
+private fun applyWindowBrightness(activity: Activity?, fraction: Float) {
+    val win = activity?.window ?: return
+    val lp = win.attributes
+    lp.screenBrightness = fraction.coerceIn(0.01f, 1f)
+    win.attributes = lp
+}
+
 @Composable
 private fun MobilePlayerTouchOverlay(
     visible: Boolean,
@@ -449,10 +524,15 @@ private fun MobilePlayerTouchOverlay(
     settingsViewModel: SettingsViewModel,
     isFavorite: Boolean?,
     isFullscreen: Boolean,
+    isScreenLocked: Boolean,
+    revealLockTrigger: Int,
     nowMillis: Long,
-    onTapBackground: () -> Unit,
+    onToggleControls: () -> Unit,
+    onShowControls: () -> Unit,
+    onHideControls: () -> Unit,
     onUserInteract: () -> Unit,
     onExitFullscreen: () -> Unit,
+    onToggleScreenLock: () -> Unit,
     onToggleFavorite: () -> Unit,
     onOpenLineSheet: () -> Unit,
     onOpenMoreSheet: () -> Unit,
@@ -466,17 +546,226 @@ private fun MobilePlayerTouchOverlay(
     onNextChannel: () -> Unit,
     onToggleFullscreen: () -> Unit,
 ) {
-    val tapInteraction = remember { MutableInteractionSource() }
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val activity = remember(context) { context.findActivity() }
+    val audioManager = remember(context) {
+        context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    }
+    val edgeInsetPx = with(density) { 24.dp.toPx() }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .clickable(
-                interactionSource = tapInteraction,
-                indication = null,
-                onClick = onTapBackground,
-            ),
-    ) {
+    var gestureHud by remember { mutableStateOf<PlayerGestureHud?>(null) }
+    var statusSeq by remember { mutableIntStateOf(0) }
+    var lockButtonVisible by remember { mutableStateOf(false) }
+    var lockRevealTick by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(isScreenLocked) {
+        if (isScreenLocked) {
+            lockButtonVisible = true
+            lockRevealTick++
+        } else {
+            lockButtonVisible = false
+        }
+    }
+
+    LaunchedEffect(revealLockTrigger) {
+        if (revealLockTrigger > 0 && isScreenLocked) {
+            lockButtonVisible = true
+            lockRevealTick++
+        }
+    }
+
+    LaunchedEffect(isScreenLocked, lockButtonVisible, lockRevealTick) {
+        if (isScreenLocked && lockButtonVisible) {
+            delay(3_000L)
+            lockButtonVisible = false
+        }
+    }
+
+    LaunchedEffect(gestureHud) {
+        if (gestureHud is PlayerGestureHud.Status) {
+            delay(800L)
+            if (gestureHud is PlayerGestureHud.Status) {
+                gestureHud = null
+            }
+        }
+    }
+
+    val currentLocked by rememberUpdatedState(isScreenLocked)
+    val currentHorizontalSwipeSeek by rememberUpdatedState(settingsViewModel.videoPlayerHorizontalSwipeSeek)
+    val currentTimeline by rememberUpdatedState(timeline)
+    val currentNowMillis by rememberUpdatedState(nowMillis)
+    val currentPlayRequested by rememberUpdatedState(videoPlayerState.playRequested)
+    val currentOnToggleControls by rememberUpdatedState(onToggleControls)
+    val currentOnTogglePlayPause by rememberUpdatedState(onTogglePlayPause)
+    val currentOnSeekTo by rememberUpdatedState(onSeekTo)
+    val currentOnUserInteract by rememberUpdatedState(onUserInteract)
+
+    val cutoutHorizontalModifier = if (isFullscreen) {
+        Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+    } else {
+        Modifier
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Background gesture surface: sits underneath interactive controls so Slider/IconButtons
+        // consume their own touches without leaking, while open video regions handle single-tap,
+        // double-tap, left-side brightness drag, right-side volume drag, and horizontal seek drag.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(edgeInsetPx) {
+                    awaitEachGesture {
+                        val firstEvent = awaitPointerEvent(PointerEventPass.Main)
+                        val down = firstEvent.changes.firstOrNull { it.changedToDown() }
+                            ?: return@awaitEachGesture
+                        if (down.isConsumed || currentLocked) return@awaitEachGesture
+
+                        val widthPx = size.width.toFloat()
+                        val heightPx = size.height.toFloat()
+                        if (!isInGestureSafeZone(down.position.x, down.position.y, widthPx, heightPx, edgeInsetPx)) {
+                            return@awaitEachGesture
+                        }
+
+                        val pointerId = down.id
+                        val startPos = down.position
+                        val touchSlop = viewConfiguration.touchSlop
+                        var lockedAxis: PlayerDragAxis? = null
+                        var startBrightness = 0.5f
+                        var startVolume = 0.5f
+                        var maxMusicVolume = 15
+                        var startSeekPositionMs = 0L
+                        var rangeStartMs = 0L
+                        var maxSeekEndMs = 0L
+                        var seekAbsolute = false
+                        var lastSeekTargetMs = 0L
+                        var pointerUpCleanly = false
+
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                            if (!change.pressed) {
+                                pointerUpCleanly = !change.isConsumed
+                                break
+                            }
+                            if (change.isConsumed && lockedAxis == null) break
+
+                            val totalDx = change.position.x - startPos.x
+                            val totalDy = change.position.y - startPos.y
+
+                            if (lockedAxis == null) {
+                                val tl = currentTimeline
+                                val canSeek = currentHorizontalSwipeSeek &&
+                                    tl.seekEnabled &&
+                                    tl.range.second > tl.range.first
+                                val candidate = lockPlayerDragAxis(
+                                    startX = startPos.x,
+                                    width = widthPx,
+                                    totalDx = totalDx,
+                                    totalDy = totalDy,
+                                    touchSlop = touchSlop,
+                                    seekEnabled = canSeek,
+                                )
+                                if (candidate != null) {
+                                    lockedAxis = candidate
+                                    when (candidate) {
+                                        PlayerDragAxis.VERTICAL_BRIGHTNESS -> {
+                                            startBrightness = readCurrentBrightnessFraction(activity)
+                                        }
+                                        PlayerDragAxis.VERTICAL_VOLUME -> {
+                                            maxMusicVolume = (audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 15)
+                                                .coerceAtLeast(1)
+                                            val curVol = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0
+                                            startVolume = (curVol.toFloat() / maxMusicVolume.toFloat()).coerceIn(0f, 1f)
+                                        }
+                                        PlayerDragAxis.HORIZONTAL_SEEK -> {
+                                            rangeStartMs = tl.range.first
+                                            maxSeekEndMs = if (tl.absolute) {
+                                                minOf(currentNowMillis, tl.range.second).coerceAtLeast(rangeStartMs)
+                                            } else {
+                                                tl.range.second
+                                            }
+                                            seekAbsolute = tl.absolute
+                                            startSeekPositionMs = tl.position.coerceIn(rangeStartMs, maxSeekEndMs)
+                                            lastSeekTargetMs = startSeekPositionMs
+                                        }
+                                    }
+                                }
+                            }
+
+                            when (lockedAxis) {
+                                PlayerDragAxis.VERTICAL_BRIGHTNESS -> {
+                                    change.consume()
+                                    currentOnUserInteract()
+                                    val level = computeVerticalLevelFraction(startBrightness, totalDy, heightPx, 0.01f, 1f)
+                                    applyWindowBrightness(activity, level)
+                                    gestureHud = PlayerGestureHud.Brightness(level)
+                                }
+                                PlayerDragAxis.VERTICAL_VOLUME -> {
+                                    change.consume()
+                                    currentOnUserInteract()
+                                    val level = computeVerticalLevelFraction(startVolume, totalDy, heightPx, 0f, 1f)
+                                    val targetVol = (level * maxMusicVolume).roundToInt().coerceIn(0, maxMusicVolume)
+                                    audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, 0)
+                                    gestureHud = PlayerGestureHud.Volume(level)
+                                }
+                                PlayerDragAxis.HORIZONTAL_SEEK -> {
+                                    change.consume()
+                                    currentOnUserInteract()
+                                    val targetMs = computeHorizontalSeekTargetMs(
+                                        startPositionMs = startSeekPositionMs,
+                                        totalDxPx = totalDx,
+                                        containerWidthPx = widthPx,
+                                        rangeStartMs = rangeStartMs,
+                                        maxSeekableEndMs = maxSeekEndMs,
+                                    )
+                                    lastSeekTargetMs = targetMs
+                                    val deltaSec = ((targetMs - startSeekPositionMs) / 1_000L).toInt()
+                                    gestureHud = PlayerGestureHud.Seek(targetMs, deltaSec, seekAbsolute)
+                                }
+                                null -> Unit
+                            }
+                        }
+
+                        if (lockedAxis == PlayerDragAxis.HORIZONTAL_SEEK && pointerUpCleanly) {
+                            currentOnSeekTo(lastSeekTargetMs)
+                        }
+                        if (lockedAxis != null) {
+                            gestureHud = null
+                        }
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = {
+                            if (currentLocked) {
+                                lockButtonVisible = !lockButtonVisible
+                                if (lockButtonVisible) lockRevealTick++
+                            } else {
+                                currentOnToggleControls()
+                            }
+                        },
+                        onDoubleTap = {
+                            if (currentLocked) {
+                                lockButtonVisible = true
+                                lockRevealTick++
+                                statusSeq++
+                                gestureHud = PlayerGestureHud.Status(Icons.Rounded.Lock, "屏幕已锁定", statusSeq)
+                            } else {
+                                val willPause = currentPlayRequested
+                                currentOnTogglePlayPause()
+                                statusSeq++
+                                gestureHud = PlayerGestureHud.Status(
+                                    icon = if (willPause) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    label = if (willPause) "已暂停" else "继续播放",
+                                    seq = statusSeq,
+                                )
+                            }
+                        },
+                    )
+                },
+        )
+
         if (videoPlayerState.isBuffering && !visible && videoPlayerState.error == null) {
             InfiniteProgressIndicator(
                 modifier = Modifier.align(Alignment.Center),
@@ -506,6 +795,7 @@ private fun MobilePlayerTouchOverlay(
                                 listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent),
                             ),
                         )
+                        .then(cutoutHorizontalModifier)
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -672,6 +962,7 @@ private fun MobilePlayerTouchOverlay(
                                 listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f)),
                             ),
                         )
+                        .then(cutoutHorizontalModifier)
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 ) {
                     val (rangeStart, rangeEnd) = timeline.range
@@ -789,6 +1080,176 @@ private fun MobilePlayerTouchOverlay(
                             )
                         }
                     }
+                }
+            }
+        }
+
+        // Fullscreen touch-lock toggle button (left middle, avoids camera cutout)
+        if (isFullscreen) {
+            AnimatedVisibility(
+                visible = if (isScreenLocked) lockButtonVisible else visible,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .then(cutoutHorizontalModifier)
+                    .padding(start = 14.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isScreenLocked) MiuixTheme.colorScheme.primary.copy(alpha = 0.88f)
+                            else Color.Black.copy(alpha = 0.52f),
+                        )
+                        .clickable {
+                            val locking = !isScreenLocked
+                            onToggleScreenLock()
+                            statusSeq++
+                            if (locking) {
+                                onHideControls()
+                                gestureHud = PlayerGestureHud.Status(Icons.Rounded.Lock, "已锁定屏幕", statusSeq)
+                            } else {
+                                onShowControls()
+                                gestureHud = PlayerGestureHud.Status(Icons.Rounded.LockOpen, "已解锁屏幕", statusSeq)
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (isScreenLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                        contentDescription = if (isScreenLocked) "解锁屏幕" else "锁定屏幕",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+
+        // Floating HUD for brightness, volume, horizontal seek, and double-tap/lock feedback
+        val hud = gestureHud
+        if (hud != null) {
+            PlayerGestureHudCard(
+                hud = hud,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = if (isFullscreen) 44.dp else 20.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerGestureHudCard(
+    hud: PlayerGestureHud,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color.Black.copy(alpha = 0.76f))
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        when (hud) {
+            is PlayerGestureHud.Brightness -> {
+                val pct = (hud.fraction * 100f).roundToInt().coerceIn(1, 100)
+                val icon = when {
+                    hud.fraction < 0.34f -> Icons.Rounded.BrightnessLow
+                    hud.fraction < 0.68f -> Icons.Rounded.BrightnessMedium
+                    else -> Icons.Rounded.BrightnessHigh
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = "亮度 $pct%",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White,
+                    )
+                }
+                LinearProgressIndicator(
+                    progress = hud.fraction.coerceIn(0f, 1f),
+                    modifier = Modifier.width(116.dp),
+                    height = 4.dp,
+                )
+            }
+
+            is PlayerGestureHud.Volume -> {
+                val pct = (hud.fraction * 100f).roundToInt().coerceIn(0, 100)
+                val muted = pct == 0
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = if (muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = if (muted) "静音" else "音量 $pct%",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White,
+                    )
+                }
+                LinearProgressIndicator(
+                    progress = hud.fraction.coerceIn(0f, 1f),
+                    modifier = Modifier.width(116.dp),
+                    height = 4.dp,
+                )
+            }
+
+            is PlayerGestureHud.Seek -> {
+                val deltaText = if (hud.deltaSeconds >= 0) "+${hud.deltaSeconds}秒" else "${hud.deltaSeconds}秒"
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = if (hud.deltaSeconds >= 0) Icons.Rounded.FastForward else Icons.Rounded.FastRewind,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = "${formatTimelinePoint(hud.targetMs, hud.absolute)} ($deltaText)",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White,
+                    )
+                }
+            }
+
+            is PlayerGestureHud.Status -> {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = hud.icon,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = hud.label,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White,
+                    )
                 }
             }
         }
@@ -971,6 +1432,13 @@ private fun MobilePlayerMoreSheet(
                     onSelectedIndexChange = { idx ->
                         timingCloseViewModel.selectMinutes(timerMinutesOptions[idx])
                     },
+                )
+
+                SuperSwitch(
+                    title = "左右滑动调节进度",
+                    summary = "默认关闭以防误触；开启后在回看／时移频道可横滑预览跳转",
+                    checked = settingsViewModel.videoPlayerHorizontalSwipeSeek,
+                    onCheckedChange = { settingsViewModel.videoPlayerHorizontalSwipeSeek = it },
                 )
 
                 SuperSwitch(

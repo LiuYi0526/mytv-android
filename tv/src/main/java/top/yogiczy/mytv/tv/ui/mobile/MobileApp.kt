@@ -111,6 +111,7 @@ fun MobileApp(
     mainViewModel: MainViewModel = mainVM,
     isFullscreen: Boolean = false,
     onFullscreenChange: (Boolean) -> Unit = {},
+    onAutoRotateAllowedChange: (Boolean) -> Unit = {},
     onStatusBarDarkBackgroundChange: (Boolean) -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
@@ -126,6 +127,20 @@ fun MobileApp(
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var openSourceSheetTrigger by remember { mutableIntStateOf(0) }
     var startupUpdateChecked by rememberSaveable { mutableStateOf(false) }
+    var isPlayerScreenLocked by rememberSaveable { mutableStateOf(false) }
+    var revealLockTrigger by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(isFullscreen) {
+        if (!isFullscreen) isPlayerScreenLocked = false
+    }
+
+    val autoRotateAllowed = settingsViewModel.appAgreementAgreed &&
+        !inPictureInPicture &&
+        (selectedTab != 3 || isFullscreen) &&
+        !isPlayerScreenLocked
+    LaunchedEffect(autoRotateAllowed) {
+        onAutoRotateAllowedChange(autoRotateAllowed)
+    }
 
     val topHasBlackPlayer = settingsViewModel.appAgreementAgreed && (selectedTab != 3 || isFullscreen)
     LaunchedEffect(topHasBlackPlayer, darkTheme) {
@@ -211,6 +226,10 @@ fun MobileApp(
 
     BackHandler(enabled = !inPictureInPicture) {
         when {
+            isFullscreen && isPlayerScreenLocked -> {
+                revealLockTrigger++
+                Snackbar.show("已锁定全屏，点击左侧锁图标解锁")
+            }
             isFullscreen -> onFullscreenChange(false)
             selectedTab != 0 -> selectedTab = 0
             doubleBackExitState.allowExit -> onBackPressed()
@@ -373,11 +392,14 @@ fun MobileApp(
                                     settingsViewModel = settingsViewModel,
                                     isFavorite = isCurrentFavorite,
                                     isFullscreen = isFullscreen,
+                                    isScreenLocked = isPlayerScreenLocked,
+                                    revealLockTrigger = revealLockTrigger,
                                     inPictureInPicture = inPictureInPicture,
                                     compact = selectedTab == 3,
                                     nowMillis = nowMillis,
                                     onToggleFavorite = { toggleFavorite(mainContentState.currentChannel) },
                                     onToggleFullscreen = onFullscreenChange,
+                                    onToggleScreenLock = { isPlayerScreenLocked = !isPlayerScreenLocked },
                                     onExitCompact = { selectedTab = 0 },
                                 )
 

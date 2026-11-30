@@ -522,6 +522,15 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
+    private var _videoPlayerHorizontalSwipeSeek by mutableStateOf(false)
+    var videoPlayerHorizontalSwipeSeek: Boolean
+        get() = _videoPlayerHorizontalSwipeSeek
+        set(value) {
+            _videoPlayerHorizontalSwipeSeek = value
+            Configs.videoPlayerHorizontalSwipeSeek = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
     var videoPlayerRtspTcp: Boolean
         get() = _videoPlayerRtspTcp
         set(value) {
@@ -757,6 +766,7 @@ class SettingsViewModel : ViewModel() {
         _videoPlayerLineProbeEnabled = Configs.videoPlayerLineProbeEnabled
         _videoPlayerPlaybackReload = Configs.videoPlayerPlaybackReload
         _videoPlayerSeekSteps = Configs.videoPlayerSeekSteps
+        _videoPlayerHorizontalSwipeSeek = Configs.videoPlayerHorizontalSwipeSeek
         _videoPlayerDisplayMode = Configs.videoPlayerDisplayMode
         channelDisplayModes = Configs.videoPlayerChannelDisplayModes
         _videoPlayerForceAudioSoftDecode = Configs.videoPlayerForceAudioSoftDecode

@@ -10,11 +10,16 @@ import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.database.ContentObserver
 import android.media.session.PlaybackState
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
+import android.provider.Settings
 import android.util.Rational
+import android.view.OrientationEventListener
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -23,12 +28,14 @@ import androidx.activity.viewModels
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -45,6 +52,9 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.media.PlaybackControllerTimeline
+import top.yogiczy.mytv.core.data.utils.DeviceTilt
+import top.yogiczy.mytv.core.data.utils.classifySensorDegrees
+import top.yogiczy.mytv.core.data.utils.resolveAutoFullscreenTarget
 import top.yogiczy.mytv.core.data.utils.shouldUseMobilePortrait
 import top.yogiczy.mytv.tv.ui.App
 import top.yogiczy.mytv.tv.ui.mobile.MobileApp
@@ -190,8 +200,67 @@ class MainActivity : ComponentActivity() {
             val settingsViewModel = settingsVM
             val useMobilePortrait = shouldUseMobilePortrait(settingsViewModel.uiLayoutMode)
             var mobileFullscreen by rememberSaveable { mutableStateOf(false) }
+            var mobileAutoRotateAllowed by remember { mutableStateOf(false) }
             var statusBarDarkBackground by remember { mutableStateOf(true) }
             val isDarkTheme = isSystemInDarkTheme()
+
+            var systemAutoRotateEnabled by remember {
+                mutableStateOf(
+                    Settings.System.getInt(contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0) == 1
+                )
+            }
+            DisposableEffect(Unit) {
+                val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                    override fun onChange(selfChange: Boolean) {
+                        systemAutoRotateEnabled =
+                            Settings.System.getInt(contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0) == 1
+                    }
+                }
+                contentResolver.registerContentObserver(
+                    Settings.System.getUriFor(Settings.System.ACCELEROMETER_ROTATION),
+                    false,
+                    observer,
+                )
+                onDispose {
+                    contentResolver.unregisterContentObserver(observer)
+                }
+            }
+
+            val currentFullscreen by rememberUpdatedState(mobileFullscreen)
+            val currentAutoRotateAllowed by rememberUpdatedState(
+                useMobilePortrait &&
+                    mobileAutoRotateAllowed &&
+                    systemAutoRotateEnabled &&
+                    !playbackInPictureInPicture
+            )
+            DisposableEffect(useMobilePortrait, playbackActivityStarted) {
+                if (!useMobilePortrait || !playbackActivityStarted) {
+                    onDispose { }
+                } else {
+                    var lastTilt: DeviceTilt? = null
+                    val orientationListener = object : OrientationEventListener(this@MainActivity) {
+                        override fun onOrientationChanged(orientation: Int) {
+                            val newTilt = classifySensorDegrees(orientation, lastTilt)
+                            val target = resolveAutoFullscreenTarget(
+                                previousTilt = lastTilt,
+                                newTilt = newTilt,
+                                currentFullscreen = currentFullscreen,
+                                autoRotateAllowed = currentAutoRotateAllowed,
+                            )
+                            lastTilt = newTilt
+                            if (target != null) {
+                                mobileFullscreen = target
+                            }
+                        }
+                    }
+                    if (orientationListener.canDetectOrientation()) {
+                        orientationListener.enable()
+                    }
+                    onDispose {
+                        orientationListener.disable()
+                    }
+                }
+            }
 
             LaunchedEffect(useMobilePortrait) {
                 if (!useMobilePortrait) mobileFullscreen = false
@@ -254,6 +323,7 @@ class MainActivity : ComponentActivity() {
                         settingsViewModel = settingsViewModel,
                         isFullscreen = mobileFullscreen,
                         onFullscreenChange = { mobileFullscreen = it },
+                        onAutoRotateAllowedChange = { mobileAutoRotateAllowed = it },
                         onStatusBarDarkBackgroundChange = { statusBarDarkBackground = it },
                         onBackPressed = ::closeApp,
                     )
