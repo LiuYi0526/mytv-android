@@ -18,6 +18,7 @@ import androidx.media3.extractor.ExtractorInput
 import androidx.media3.extractor.ExtractorOutput
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.TrackOutput
+import androidx.media3.extractor.mp4.FragmentedMp4Extractor
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory
 import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
@@ -27,8 +28,10 @@ import androidx.media3.extractor.ts.TsExtractor
 import androidx.media3.extractor.ts.TsPayloadReader
 import top.yogiczy.mytv.core.data.media.Av3aHeader
 import top.yogiczy.mytv.core.data.media.Av3aStreamParser
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.ClearKeyCbcsExtractor
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.dolby.DolbyVisionPayloadReaderFactory
 import java.io.EOFException
+import java.util.UUID
 
 /** Adds AV3A and signalled Dolby Vision; all other stream types use Media3 defaults. */
 @OptIn(UnstableApi::class)
@@ -96,6 +99,7 @@ class Av3aExtractorsFactory : ExtractorsFactory {
 @OptIn(UnstableApi::class)
 class Av3aHlsExtractorFactory(
     private val delegate: DefaultHlsExtractorFactory = DefaultHlsExtractorFactory(),
+    private val clearKeys: Map<UUID, ByteArray> = emptyMap(),
 ) : HlsExtractorFactory by delegate {
     private var subtitleParserFactory: SubtitleParser.Factory = DefaultSubtitleParserFactory()
     private var parseSubtitlesDuringExtraction = true
@@ -158,6 +162,25 @@ class Av3aHlsExtractorFactory(
             sniffingExtractorInput.resetPeekPosition()
         }
         if (isTs) return BundledHlsMediaChunkExtractor(ts, format, timestampAdjuster)
+        if (clearKeys.isNotEmpty()) {
+            var mp4Flags = FragmentedMp4Extractor.FLAG_ENABLE_EMSG_TRACK or
+                FragmentedMp4Extractor.codecsToParseWithinGopSampleDependenciesAsFlags(
+                    C.VIDEO_CODEC_FLAG_H264 or C.VIDEO_CODEC_FLAG_H265,
+                )
+            if (!parseSubtitlesDuringExtraction) mp4Flags = mp4Flags or FragmentedMp4Extractor.FLAG_EMIT_RAW_SUBTITLE_DATA
+            val mp4 = ClearKeyCbcsExtractor(
+                if (parseSubtitlesDuringExtraction) subtitleParserFactory else SubtitleParser.Factory.UNSUPPORTED,
+                mp4Flags, timestampAdjuster, muxedCaptionFormats.orEmpty(), clearKeys,
+            )
+            val isMp4 = try {
+                mp4.sniff(sniffingExtractorInput)
+            } catch (_: EOFException) {
+                false
+            } finally {
+                sniffingExtractorInput.resetPeekPosition()
+            }
+            if (isMp4) return BundledHlsMediaChunkExtractor(mp4, format, timestampAdjuster)
+        }
         return delegate.createExtractor(uri, format, muxedCaptionFormats, timestampAdjuster,
             responseHeaders, sniffingExtractorInput, playerId)
     }

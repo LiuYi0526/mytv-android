@@ -7,6 +7,24 @@ import kotlinx.serialization.json.*
 
 /** Converts the inline Kodi KID:key form to a ClearKey JWK response. */
 object ClearKeyLicense {
+    fun keyMaterial(response: ByteArray): Map<java.util.UUID, ByteArray> = buildMap {
+        val keys = Json.parseToJsonElement(response.toString(Charsets.UTF_8))
+            .jsonObject.getValue("keys").jsonArray
+        for (element in keys) {
+            val key = element.jsonObject
+            fun read(name: String): ByteArray {
+                val bytes = key.getValue(name).jsonPrimitive.content.decodeBase64()
+                require(bytes?.size == 16) { "Invalid ClearKey key size" }
+                return bytes!!.toByteArray()
+            }
+            val id = java.nio.ByteBuffer.wrap(read("kid"))
+            val uuid = java.util.UUID(id.long, id.long)
+            val material = read("k")
+            val previous = put(uuid, material)
+            require(previous == null || previous.contentEquals(material)) { "Conflicting ClearKey entries for one KID" }
+        }
+    }
+
     fun keyIds(response: ByteArray): List<java.util.UUID> =
         Json.parseToJsonElement(response.toString(Charsets.UTF_8)).jsonObject.getValue("keys").jsonArray.map {
             val bytes = it.jsonObject.getValue("kid").jsonPrimitive.content.decodeBase64()

@@ -32,6 +32,7 @@ import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.dash.DashMediaSource
+import androidx.media3.exoplayer.dash.DefaultDashChunkSource
 import androidx.media3.exoplayer.drm.DefaultDrmSessionManager
 import androidx.media3.exoplayer.drm.FrameworkMediaDrm
 import androidx.media3.exoplayer.drm.HttpMediaDrmCallback
@@ -235,15 +236,18 @@ class Media3VideoPlayer(
     private data class ClearKeyPlayback(
         val sessionManager: DefaultDrmSessionManager,
         val keyIds: () -> List<UUID>,
+        val sampleKeys: Map<UUID, ByteArray>,
     )
 
-    private fun createClearKeyPlayback(): ClearKeyPlayback? {
+    private fun createClearKeyPlayback(readSampleKeys: Boolean = false): ClearKeyPlayback? {
         val licenseKey = currentChannelLine.licenseKey
         val keyIds: () -> List<UUID>
+        var sampleKeys = emptyMap<UUID, ByteArray>()
         val callback = try {
             val licenseUrl = ClearKeyLicense.remoteUrl(licenseKey)
             if (licenseUrl == null) {
                 val response = ClearKeyLicense.response(licenseKey)
+                if (readSampleKeys) sampleKeys = ClearKeyLicense.keyMaterial(response)
                 keyIds = { ClearKeyLicense.keyIds(response) }
                 LocalMediaDrmCallback(response)
             } else {
@@ -283,7 +287,7 @@ class Media3VideoPlayer(
             .setMultiSession(true)
             .setUuidAndExoMediaDrmProvider(C.CLEARKEY_UUID, FrameworkMediaDrm.DEFAULT_PROVIDER)
             .build(callback)
-        return ClearKeyPlayback(manager, keyIds)
+        return ClearKeyPlayback(manager, keyIds, sampleKeys)
     }
 
     private fun getMediaSource(contentType: Int): MediaSource? {
@@ -298,13 +302,15 @@ class Media3VideoPlayer(
         val dataSourceFactory = getDataSourceFactory()
         return when (contentType) {
             C.CONTENT_TYPE_HLS -> {
+                val clearKey = if (ClearKeyLicense.isSupported(currentChannelLine.licenseType))
+                    createClearKeyPlayback(readSampleKeys = true) ?: return null
+                else null
                 val factory = HlsMediaSource.Factory(initialHlsResponse.replayingFactory(dataSourceFactory))
                     .setPlaylistParserFactory(HlsPlaylistParserFactoryCompat())
-                    .setExtractorFactory(Av3aHlsExtractorFactory())
+                    .setExtractorFactory(Av3aHlsExtractorFactory(clearKeys = clearKey?.sampleKeys.orEmpty()))
                     // Some playlists omit AV3A from CODECS; discover all tracks from the TS PMT.
                     .setAllowChunklessPreparation(false)
-                if (ClearKeyLicense.isSupported(currentChannelLine.licenseType)) {
-                    val clearKey = createClearKeyPlayback() ?: return null
+                if (clearKey != null) {
                     // The fMP4 extractor supplies the real Common PSSH from the init segment.
                     factory.setDrmSessionManagerProvider { clearKey.sessionManager }
                 }
@@ -312,12 +318,19 @@ class Media3VideoPlayer(
             }
 
             C.CONTENT_TYPE_DASH -> {
-                val factory = DashMediaSource.Factory(dataSourceFactory)
-                    .setSubtitleParserFactory(DashSubtitleParserFactory())
+                val clearKey = if (ClearKeyLicense.isSupported(currentChannelLine.licenseType))
+                    createClearKeyPlayback(readSampleKeys = true) ?: return null
+                else null
+                val sampleKeys = clearKey?.sampleKeys.orEmpty()
+                val factory = if (sampleKeys.isEmpty()) DashMediaSource.Factory(dataSourceFactory)
+                    else DashMediaSource.Factory(
+                        DefaultDashChunkSource.Factory(ClearKeyDashChunkExtractorFactory(sampleKeys), dataSourceFactory, 1),
+                        dataSourceFactory,
+                    )
+                factory.setSubtitleParserFactory(DashSubtitleParserFactory())
                 var dashMediaItem = mediaItem
-                if (ClearKeyLicense.isSupported(currentChannelLine.licenseType)) {
-                    val clearKey = createClearKeyPlayback() ?: return null
-                    factory.setManifestParser(ClearKeyDashManifestParser(clearKey.keyIds))
+                if (clearKey != null) {
+                    factory.setManifestParser(ClearKeyDashManifestParser(sampleKeys.isNotEmpty(), clearKey.keyIds))
                     factory.setDrmSessionManagerProvider { clearKey.sessionManager }
                 } else if (WidevineDrm.isSupported(currentChannelLine.licenseType)) {
                     val headers = currentChannelLine.httpRequestHeaders(Configs.videoPlayerHeaders.toHeaders())

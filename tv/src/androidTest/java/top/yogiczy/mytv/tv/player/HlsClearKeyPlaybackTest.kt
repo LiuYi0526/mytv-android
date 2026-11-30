@@ -1,5 +1,8 @@
 package top.yogiczy.mytv.tv.player
 
+import android.graphics.SurfaceTexture
+import android.view.Surface
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CoroutineScope
@@ -25,11 +28,32 @@ class HlsClearKeyPlaybackTest {
     fun encryptedFmp4PlaysWithClearKey() {
         val url = InstrumentationRegistry.getArguments().getString("hlsClearKeyUrl")
         assumeNotNull(url)
+        // Public Shaka Angel One ClearKey fixture remuxed into an HLS playlist.
+        verifyPlayback(requireNotNull(url),
+            """{"feedf00deedeadbeeff0baadf00dd00d":"00112233445566778899aabbccddeeff"}""")
+    }
+
+    @Test
+    fun cbcsFmp4RendersVideoAndPlaysAudioWithSeparateKeys() {
+        val url = InstrumentationRegistry.getArguments().getString("hlsClearKeyCbcsUrl")
+        assumeNotNull(url)
+        verifyPlayback(
+            requireNotNull(url),
+            """{"00112233445566778899aabbccddeeff":"231b8aa234d685ce11787bd2f569c9a1","102132435465768798a9bacbdcedfe0f":"7a0fc59a4efb3b63e9adba5a1fe17b27"}""",
+            requireVideo = true,
+        )
+    }
+
+    private fun verifyPlayback(url: String, license: String, requireVideo: Boolean = false) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val advanced = CountDownLatch(1)
+        val firstFrame = CountDownLatch(if (requireVideo) 1 else 0)
         val error = AtomicReference<VideoPlayer.PlaybackException>()
         var player: Media3VideoPlayer? = null
+        var texture: SurfaceTexture? = null
+        var surface: Surface? = null
+        var exo: ExoPlayer? = null
 
         try {
             instrumentation.runOnMainSync {
@@ -38,25 +62,38 @@ class HlsClearKeyPlaybackTest {
                 player = engine
                 engine.initialize()
                 engine.setVolume(0f)
+                if (requireVideo) {
+                    texture = SurfaceTexture(0)
+                    surface = Surface(texture)
+                    val field = Media3VideoPlayer::class.java.getDeclaredField("videoPlayer").apply { isAccessible = true }
+                    exo = (field.get(engine) as ExoPlayer).also { it.setVideoSurface(surface) }
+                    engine.onFirstFrame { firstFrame.countDown() }
+                }
                 engine.onCurrentPositionChanged { if (it >= 1_000) advanced.countDown() }
                 engine.onError {
                     if (it != null) {
                         error.set(it)
                         advanced.countDown()
+                        firstFrame.countDown()
                     }
                 }
-                // Public Shaka Angel One ClearKey fixture remuxed into an HLS playlist.
                 engine.prepare(ChannelLine(
-                    url = requireNotNull(url),
+                    url = url,
                     licenseType = "org.w3.clearkey",
-                    licenseKey = """{"feedf00deedeadbeeff0baadf00dd00d":"00112233445566778899aabbccddeeff"}""",
+                    licenseKey = license,
                 ))
             }
             assertTrue("Encrypted HLS playback did not advance", advanced.await(20, TimeUnit.SECONDS))
-            assertNull("Encrypted HLS playback failed: ${error.get()?.errorCodeName}", error.get())
+            assertTrue("Encrypted HLS video did not render", firstFrame.await(5, TimeUnit.SECONDS))
+            assertNull("Encrypted HLS playback failed: ${error.get()?.displayMessage}", error.get())
+            if (requireVideo) instrumentation.runOnMainSync {
+                assertTrue("Encrypted HLS audio track was not selected", exo?.audioFormat != null)
+            }
         } finally {
             instrumentation.runOnMainSync {
                 player?.release()
+                surface?.release()
+                texture?.release()
                 scope.cancel()
                 SP.init(instrumentation.targetContext)
             }
