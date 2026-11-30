@@ -30,6 +30,7 @@ import top.yogiczy.mytv.core.data.utils.SP
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screensold.quickop.components.QuickOpBtnList
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
+import top.yogiczy.mytv.tv.ui.screensold.videotracks.components.VideoTrackItemList
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 
 /** Exercise the real toolbar input and lazy focus scrolling without changing user preferences. */
@@ -100,6 +101,35 @@ class QuickOpToolbarTest {
             compose.onRoot().performKeyInput { pressKey(key) }
             compose.waitForIdle()
         }
+    }
+
+    @Test fun videoTrackMenuStartsWithOffAndFocusesTheDefaultTrack() {
+        val highTrack = video.copy(isSelected = true)
+        val lowTrack = video.copy(width = 1280, height = 720, bitrate = 2_000_000, isSelected = false)
+        metadata.value = allTracks.copy(
+            videoTracks = listOf(highTrack, lowTrack),
+            supportsAdaptiveVideo = true,
+        )
+        compose.setContent {
+            MyTvTheme {
+                VideoTrackItemList(
+                    metadataProvider = { metadata.value },
+                    onAdaptiveSelected = { actions += "adaptive" },
+                    onSelected = { actions += if (it == null) "disabled" else "fixed" },
+                )
+            }
+        }
+        compose.onNodeWithText("最高画质").assertDoesNotExist()
+        compose.onNodeWithText("关闭").assertIsDisplayed()
+        compose.onNodeWithText("自动（随网速）").assertIsDisplayed()
+        compose.onNode(isFocused() and hasAnyDescendant(hasText(highTrack.shortLabel)), useUnmergedTree = true)
+            .assertExists()
+        press(Key.DirectionCenter)
+        press(Key.DirectionUp)
+        press(Key.DirectionCenter)
+        press(Key.DirectionUp)
+        press(Key.DirectionCenter)
+        compose.runOnIdle { assertEquals(listOf("fixed", "adaptive", "disabled"), actions) }
     }
 
     @Test fun remoteReachesTheLastItemAndReturnsWithoutClippingTheFirst() {

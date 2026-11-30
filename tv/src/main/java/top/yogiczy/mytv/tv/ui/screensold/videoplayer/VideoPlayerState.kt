@@ -132,6 +132,10 @@ class VideoPlayerState(
         instance.selectVideoTrack(track)
     }
 
+    fun setAdaptiveVideoTrackSelection(adaptive: Boolean) {
+        instance.setAdaptiveVideoTrackSelection(adaptive)
+    }
+
     fun selectAudioTrack(track: VideoPlayer.Metadata.Audio?) {
         instance.selectAudioTrack(track)
     }

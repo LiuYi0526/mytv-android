@@ -18,7 +18,8 @@ import top.yogiczy.mytv.tv.ui.utils.gridColumns
 @Composable
 fun VideoTracksScreen(
     modifier: Modifier = Modifier,
-    trackListProvider: () -> List<VideoPlayer.Metadata.Video> = { emptyList() },
+    metadataProvider: () -> VideoPlayer.Metadata = { VideoPlayer.Metadata() },
+    onAdaptiveSelected: () -> Unit = {},
     onTrackChanged: (VideoPlayer.Metadata.Video?) -> Unit = {},
     onClose: () -> Unit = {},
 ) {
@@ -32,7 +33,8 @@ fun VideoTracksScreen(
     ) {
         VideoTrackItemList(
             modifier = Modifier.width(4.5f.gridColumns()),
-            trackListProvider = trackListProvider,
+            metadataProvider = metadataProvider,
+            onAdaptiveSelected = onAdaptiveSelected,
             onSelected = onTrackChanged,
             onUserAction = { screenAutoCloseState.active() },
         )
@@ -45,8 +47,8 @@ private fun VideoTracksScreenPreview() {
     MyTvTheme {
         PreviewWithLayoutGrids {
             VideoTracksScreen(
-                trackListProvider = {
-                    listOf(
+                metadataProvider = {
+                    VideoPlayer.Metadata(videoTracks = listOf(
                         VideoPlayer.Metadata.Video(
                             width = 1920,
                             height = 1080,
@@ -59,7 +61,7 @@ private fun VideoTracksScreenPreview() {
                             bitrate = 1_000_000,
                             isSelected = true,
                         )
-                    )
+                    ), supportsAdaptiveVideo = true)
                 },
             )
         }

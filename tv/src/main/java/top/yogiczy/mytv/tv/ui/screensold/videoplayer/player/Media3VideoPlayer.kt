@@ -44,6 +44,8 @@ import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.trackselection.ExoTrackSelection
+import androidx.media3.exoplayer.trackselection.MappingTrackSelector.MappedTrackInfo
 import androidx.media3.exoplayer.util.EventLogger
 import androidx.media3.extractor.metadata.id3.PrivFrame
 import com.google.common.collect.ImmutableList
@@ -66,11 +68,13 @@ import top.yogiczy.mytv.core.data.network.TransparentGzipInterceptor
 import top.yogiczy.mytv.core.data.network.TrustAllSSLSocketFactory
 import top.yogiczy.mytv.core.util.utils.toHeaders
 import top.yogiczy.mytv.tv.ui.utils.Configs
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer.Metadata.VideoTrackMode
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.mmt.MmtExtractorsFactory
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.av3a.Av3aHlsExtractorFactory
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.rtsp.RtspSourceFactory
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.arib.AribCaptionController
 import java.util.concurrent.TimeUnit
+import android.util.Pair as AndroidPair
 
 @OptIn(UnstableApi::class)
 class Media3VideoPlayer(
@@ -137,7 +141,20 @@ class Media3VideoPlayer(
                 }
                 .setEnableDecoderFallback(true)
 
-        val trackSelector = DefaultTrackSelector(context).apply {
+        val trackSelector = object : DefaultTrackSelector(context) {
+            override fun selectAudioTrack(
+                mappedTrackInfo: MappedTrackInfo,
+                rendererFormatSupports: Array<Array<IntArray>>,
+                mixedMimeTypeSupports: IntArray,
+                params: Parameters,
+            ): AndroidPair<ExoTrackSelection.Definition, Int>? = super.selectAudioTrack(
+                mappedTrackInfo,
+                rendererFormatSupports,
+                mixedMimeTypeSupports,
+                // The adaptive option is for video. Retain the existing default audio policy.
+                params.buildUpon().setForceHighestSupportedBitrate(true).build(),
+            )
+        }.apply {
             parameters = buildUponParameters()
                 .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
                 .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
@@ -634,8 +651,8 @@ class Media3VideoPlayer(
             )
             triggerMetadata(metadata)
 
-            val videoFormats = videoPlayer.currentTracks.groups
-                .filter { it.mediaTrackGroup.type == C.TRACK_TYPE_VIDEO }
+            val videoGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
+            val videoFormats = videoGroups
                 .flatMap { group ->
                     List(group.mediaTrackGroup.length) { trackIndex ->
                         group.mediaTrackGroup
@@ -648,7 +665,14 @@ class Media3VideoPlayer(
                     metadata.copy(index = index)
                 }
 
-            metadata = metadata.copy(videoTracks = videoFormats)
+            metadata = metadata.copy(
+                videoTracks = videoFormats,
+                supportsAdaptiveVideo = videoGroups.any { group ->
+                    group.isAdaptiveSupported && (0 until group.length).count { index ->
+                        group.isTrackSupported(index) && group.getTrackFormat(index).bitrate > 0
+                    } >= 2
+                },
+            )
 
             val audioFormats = videoPlayer.currentTracks.groups
                 .filter { it.mediaTrackGroup.type == C.TRACK_TYPE_AUDIO }
@@ -840,7 +864,11 @@ class Media3VideoPlayer(
 
         contentTypeAttempts.clear()
         resetInitialHlsResponse()
-        currentChannelLine = line.resolveHttpOptions()
+        val nextLine = line.resolveHttpOptions()
+        if (nextLine.playableUrl != currentChannelLine.playableUrl && metadata.videoTrackMode != VideoTrackMode.HIGHEST) {
+            setAdaptiveVideoTrackSelection(false)
+        }
+        currentChannelLine = nextLine
         // A new channel/programme must not inherit another playback's authenticated session.
         // Internal reconnects and decoder fallback reuse the current jar.
         playbackCookies = PlaybackCookieJar()
@@ -939,21 +967,28 @@ class Media3VideoPlayer(
 
     override fun selectVideoTrack(track: Metadata.Video?) {
         if (track?.index == null) {
-            videoPlayer.trackSelectionParameters = videoPlayer.trackSelectionParameters
-                .buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
-                .build()
-
+            updateVideoTrackSelection(VideoTrackMode.DISABLED)
             return
         }
 
         val (group, trackIndex) = track.index.fromIndexFindTrack(C.TRACK_TYPE_VIDEO)
+        updateVideoTrackSelection(VideoTrackMode.FIXED, TrackSelectionOverride(group, trackIndex))
+    }
 
-        videoPlayer.trackSelectionParameters = videoPlayer.trackSelectionParameters
+    override fun setAdaptiveVideoTrackSelection(adaptive: Boolean) {
+        updateVideoTrackSelection(if (adaptive) VideoTrackMode.ADAPTIVE else VideoTrackMode.HIGHEST)
+    }
+
+    private fun updateVideoTrackSelection(mode: VideoTrackMode, trackOverride: TrackSelectionOverride? = null) {
+        val selection = videoPlayer.trackSelectionParameters
             .buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
-            .setOverrideForType(TrackSelectionOverride(group, trackIndex))
-            .build()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, mode == VideoTrackMode.DISABLED)
+            .setForceHighestSupportedBitrate(mode != VideoTrackMode.ADAPTIVE)
+            .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+        trackOverride?.let(selection::setOverrideForType)
+        videoPlayer.trackSelectionParameters = selection.build()
+        metadata = metadata.copy(videoTrackMode = mode)
+        triggerMetadata(metadata)
     }
 
     override fun selectAudioTrack(track: Metadata.Audio?) {

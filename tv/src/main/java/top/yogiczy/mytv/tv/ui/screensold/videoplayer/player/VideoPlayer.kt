@@ -69,6 +69,8 @@ abstract class VideoPlayer(
 
     abstract fun selectVideoTrack(track: Metadata.Video?)
 
+    open fun setAdaptiveVideoTrackSelection(adaptive: Boolean) {}
+
     abstract fun selectAudioTrack(track: Metadata.Audio?)
 
     abstract fun selectSubtitleTrack(track: Metadata.Subtitle?)
@@ -260,7 +262,11 @@ abstract class VideoPlayer(
         val videoTracks: List<Video> = emptyList(),
         val audioTracks: List<Audio> = emptyList(),
         val subtitleTracks: List<Subtitle> = emptyList(),
+        val videoTrackMode: VideoTrackMode = VideoTrackMode.HIGHEST,
+        val supportsAdaptiveVideo: Boolean = false,
     ) {
+        enum class VideoTrackMode { HIGHEST, ADAPTIVE, FIXED, DISABLED }
+
         data class Video(
             val index: Int? = null,
             val isSelected: Boolean? = null,

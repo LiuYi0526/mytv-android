@@ -450,7 +450,11 @@ fun MainContent(
         onDismissRequest = { closeToolbarChild("video") { mainContentState.isVideoTracksScreenVisible = false } },
     ) {
         VideoTracksScreen(
-            trackListProvider = { videoPlayerState.metadata.videoTracks },
+            metadataProvider = { videoPlayerState.metadata },
+            onAdaptiveSelected = {
+                videoPlayerState.setAdaptiveVideoTrackSelection(true)
+                closeToolbarChild("video") { mainContentState.isVideoTracksScreenVisible = false }
+            },
             onTrackChanged = {
                 videoPlayerState.selectVideoTrack(it)
                 closeToolbarChild("video") { mainContentState.isVideoTracksScreenVisible = false }
