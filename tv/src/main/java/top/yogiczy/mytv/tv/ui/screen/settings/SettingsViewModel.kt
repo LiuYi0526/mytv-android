@@ -25,6 +25,7 @@ import top.yogiczy.mytv.tv.ui.screen.Screens
 import top.yogiczy.mytv.tv.ui.screen.components.AppThemeDef
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerDisplayMode
 import top.yogiczy.mytv.core.data.media.PlaybackSeekSteps
+import top.yogiczy.mytv.core.data.utils.UiLayoutMode
 import top.yogiczy.mytv.tv.ui.utils.Configs
 
 class SettingsViewModel : ViewModel() {
@@ -440,6 +441,14 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
+    private var _uiLayoutMode by mutableStateOf(UiLayoutMode.AUTO)
+    var uiLayoutMode: UiLayoutMode
+        get() = _uiLayoutMode
+        set(value) {
+            _uiLayoutMode = value
+            Configs.uiLayoutMode = value
+        }
+
     private var _updateForceRemind by mutableStateOf(false)
     var updateForceRemind: Boolean
         get() = _updateForceRemind
@@ -736,6 +745,7 @@ class SettingsViewModel : ViewModel() {
         _uiTimeShowSeconds = Configs.uiTimeShowSeconds
         _uiFocusOptimize = Configs.uiFocusOptimize
         _uiScreenAutoCloseDelay = Configs.uiScreenAutoCloseDelay
+        _uiLayoutMode = Configs.uiLayoutMode
         _updateForceRemind = Configs.updateForceRemind
         _updateChannel = Configs.updateChannel
         _videoPlayerCore = Configs.videoPlayerCore

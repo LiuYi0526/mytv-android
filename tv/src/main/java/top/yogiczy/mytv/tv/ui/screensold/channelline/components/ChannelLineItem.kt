@@ -40,7 +40,7 @@ import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.SocketTimeoutException
 
-private sealed interface LineProbeStatus {
+internal sealed interface LineProbeStatus {
     data class Measured(val millis: Long) : LineProbeStatus
     data object Unsupported : LineProbeStatus
     data class Failed(val label: String) : LineProbeStatus
@@ -105,7 +105,7 @@ fun ChannelLineItem(
 }
 
 @Composable
-private fun rememberProbeStatus(line: ChannelLine): LineProbeStatus? {
+internal fun rememberProbeStatus(line: ChannelLine): LineProbeStatus? {
     val context = LocalContext.current
     var status by remember(line) { mutableStateOf<LineProbeStatus?>(null) }
 

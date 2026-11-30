@@ -21,10 +21,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.annotation.RequiresApi
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -40,7 +45,10 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.media.PlaybackControllerTimeline
+import top.yogiczy.mytv.core.data.utils.shouldUseMobilePortrait
 import top.yogiczy.mytv.tv.ui.App
+import top.yogiczy.mytv.tv.ui.mobile.MobileApp
+import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.screen.timingclose.LocalTimingCloseViewModel
 import top.yogiczy.mytv.tv.ui.screen.timingclose.TimingCloseViewModel
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerState
@@ -136,7 +144,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        requestedOrientation = if (shouldUseMobilePortrait(Configs.uiLayoutMode)) {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
 
         ContextCompat.registerReceiver(
             this,
@@ -175,12 +187,60 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            WindowCompat.setDecorFitsSystemWindows(window, false)
-            WindowCompat.getInsetsController(window, window.decorView).let { insetsController ->
-                insetsController.hide(WindowInsetsCompat.Type.statusBars())
-                insetsController.hide(WindowInsetsCompat.Type.navigationBars())
-                insetsController.systemBarsBehavior =
-                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            val settingsViewModel = settingsVM
+            val useMobilePortrait = shouldUseMobilePortrait(settingsViewModel.uiLayoutMode)
+            var mobileFullscreen by rememberSaveable { mutableStateOf(false) }
+            var statusBarDarkBackground by remember { mutableStateOf(true) }
+            val isDarkTheme = isSystemInDarkTheme()
+
+            LaunchedEffect(useMobilePortrait) {
+                if (!useMobilePortrait) mobileFullscreen = false
+            }
+
+            val hideSystemBars = !useMobilePortrait || mobileFullscreen || playbackInPictureInPicture
+            val targetOrientation = when {
+                !useMobilePortrait -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                mobileFullscreen -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            }
+
+            SideEffect {
+                WindowCompat.setDecorFitsSystemWindows(window, false)
+                if (!isInPictureInPictureMode && requestedOrientation != targetOrientation) {
+                    requestedOrientation = targetOrientation
+                }
+                if (hideSystemBars) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+                } else {
+                    window.clearFlags(
+                        WindowManager.LayoutParams.FLAG_FULLSCREEN or
+                            WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS or
+                            WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION,
+                    )
+                    window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+                    @Suppress("DEPRECATION")
+                    run {
+                        window.statusBarColor = android.graphics.Color.TRANSPARENT
+                        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        window.isNavigationBarContrastEnforced = false
+                        window.isStatusBarContrastEnforced = false
+                    }
+                }
+                WindowCompat.getInsetsController(window, window.decorView).let { insetsController ->
+                    if (hideSystemBars) {
+                        insetsController.hide(WindowInsetsCompat.Type.statusBars())
+                        insetsController.hide(WindowInsetsCompat.Type.navigationBars())
+                        insetsController.systemBarsBehavior =
+                            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    } else {
+                        insetsController.show(WindowInsetsCompat.Type.statusBars())
+                        insetsController.show(WindowInsetsCompat.Type.navigationBars())
+                        insetsController.isAppearanceLightStatusBars = !statusBarDarkBackground
+                        insetsController.isAppearanceLightNavigationBars = !isDarkTheme
+                    }
+                }
             }
 
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -189,8 +249,21 @@ class MainActivity : ComponentActivity() {
                 LocalTimingCloseViewModel provides timingCloseViewModel,
                 LocalPictureInPictureHost provides this,
             ) {
-                MyTvTheme {
-                    App(onBackPressed = ::closeApp)
+                if (useMobilePortrait && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    MobileApp(
+                        settingsViewModel = settingsViewModel,
+                        isFullscreen = mobileFullscreen,
+                        onFullscreenChange = { mobileFullscreen = it },
+                        onStatusBarDarkBackgroundChange = { statusBarDarkBackground = it },
+                        onBackPressed = ::closeApp,
+                    )
+                } else {
+                    MyTvTheme {
+                        App(
+                            settingsViewModel = settingsViewModel,
+                            onBackPressed = ::closeApp,
+                        )
+                    }
                 }
             }
         }

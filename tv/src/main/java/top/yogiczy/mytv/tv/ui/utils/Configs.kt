@@ -17,6 +17,7 @@ import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
 import top.yogiczy.mytv.core.data.utils.Constants
 import top.yogiczy.mytv.core.data.utils.Globals
 import top.yogiczy.mytv.core.data.utils.SP
+import top.yogiczy.mytv.core.data.utils.UiLayoutMode
 import top.yogiczy.mytv.tv.sync.CloudSyncProvider
 import top.yogiczy.mytv.tv.ui.screen.Screens
 import top.yogiczy.mytv.tv.ui.screen.components.AppThemeDef
@@ -166,6 +167,9 @@ object Configs {
 
         /** 自动关闭界面延时 */
         UI_SCREEN_AUTO_CLOSE_DELAY,
+
+        /** 界面布局模式（自动 / 电视横屏 / 手机竖屏） */
+        UI_LAYOUT_MODE,
 
         /** ==================== 更新 ==================== */
         /** 更新强提醒 */
@@ -498,6 +502,11 @@ object Configs {
         )
 
     /** ==================== 界面 ==================== */
+    /** 界面布局模式 */
+    var uiLayoutMode: UiLayoutMode
+        get() = UiLayoutMode.fromValue(SP.getInt(KEY.UI_LAYOUT_MODE.name, UiLayoutMode.AUTO.value))
+        set(value) = SP.putInt(KEY.UI_LAYOUT_MODE.name, value.value)
+
     /** 显示节目进度 */
     var uiShowEpgProgrammeProgress: Boolean
         get() = SP.getBoolean(KEY.UI_SHOW_EPG_PROGRAMME_PROGRESS.name, true)
@@ -826,6 +835,7 @@ object Configs {
             uiTimeShowSeconds = uiTimeShowSeconds,
             uiFocusOptimize = uiFocusOptimize,
             uiScreenAutoCloseDelay = uiScreenAutoCloseDelay,
+            uiLayoutMode = uiLayoutMode,
             updateForceRemind = updateForceRemind,
             updateChannel = updateChannel,
             videoPlayerCore = videoPlayerCore,
@@ -903,6 +913,7 @@ object Configs {
         configs.uiTimeShowSeconds?.let { uiTimeShowSeconds = it }
         configs.uiFocusOptimize?.let { uiFocusOptimize = it }
         configs.uiScreenAutoCloseDelay?.let { uiScreenAutoCloseDelay = it }
+        configs.uiLayoutMode?.let { uiLayoutMode = it }
         configs.updateForceRemind?.let { updateForceRemind = it }
         configs.updateChannel?.let { updateChannel = it }
         configs.videoPlayerCore?.let { videoPlayerCore = it }
@@ -979,6 +990,7 @@ object Configs {
         val uiTimeShowSeconds: Boolean? = null,
         val uiFocusOptimize: Boolean? = null,
         val uiScreenAutoCloseDelay: Long? = null,
+        val uiLayoutMode: UiLayoutMode? = null,
         val updateForceRemind: Boolean? = null,
         val updateChannel: String? = null,
         val videoPlayerCore: VideoPlayerCore? = null,
@@ -1022,6 +1034,7 @@ object Configs {
             iptvChannelLastPlay = null,
             iptvChannelHistory = null,
             videoPlayerChannelDisplayModes = null,
+            uiLayoutMode = null,
             iptvChannelLinePlayableHostList = null,
             iptvChannelLinePlayableUrlList = null,
         )

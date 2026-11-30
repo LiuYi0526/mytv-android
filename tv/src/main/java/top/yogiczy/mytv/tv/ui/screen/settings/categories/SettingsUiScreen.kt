@@ -1,11 +1,13 @@
 package top.yogiczy.mytv.tv.ui.screen.settings.categories
 
+import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
+import top.yogiczy.mytv.core.data.utils.UiLayoutMode
 import top.yogiczy.mytv.core.util.utils.humanizeMs
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
@@ -149,6 +151,21 @@ fun SettingsUiScreen(
                 onSelect = toUiFontScaleRatioScreen,
                 link = true,
             )
+        }
+
+        if (Build.VERSION.SDK_INT >= UiLayoutMode.MIN_MIUIX_SDK_INT) {
+            item {
+                val layoutMode = settingsViewModel.uiLayoutMode
+
+                SettingsListItem(
+                    headlineContent = "界面模式",
+                    supportingContent = "自动识别电视／手机，或固定使用横屏电视／竖屏手机界面",
+                    trailingContent = layoutMode.label,
+                    onSelect = {
+                        settingsViewModel.uiLayoutMode = layoutMode.next()
+                    },
+                )
+            }
         }
 
         item {

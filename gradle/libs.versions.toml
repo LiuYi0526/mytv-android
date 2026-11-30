@@ -12,6 +12,7 @@ kotlinxCollectionsImmutable = "0.3.8"
 lifecycleRuntimeKtx = "2.8.6"
 activityCompose = "1.9.3"
 composeBom = "2026.02.00"
+miuix = "0.7.2"
 media3 = "1.11.1"
 okhttp = "4.12.0"
 qrose = "1.0.1"
@@ -64,6 +65,7 @@ androidx-ui-graphics = { group = "androidx.compose.ui", name = "ui-graphics" }
 androidx-material3 = { group = "androidx.compose.material3", name = "material3" }
 androidx-ui = { group = "androidx.compose.ui", name = "ui" }
 androidx-navigation-compose = { module = "androidx.navigation:navigation-compose", version.ref = "navigationCompose" }
+miuix-android = { module = "top.yukonga.miuix.kmp:miuix-android", version.ref = "miuix" }
 rhino = { module = "org.mozilla:rhino", version.ref = "rhino" }
 tinypinyin = { module = "io.github.biezhi:TinyPinyin", version.ref = "tinypinyin" }
 
