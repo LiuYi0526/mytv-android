@@ -25,13 +25,13 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.text.Cue
-import androidx.media3.ui.SubtitleView
 import com.google.common.collect.ImmutableList
 import top.yogiczy.mytv.tv.ui.material.Visibility
 import top.yogiczy.mytv.tv.ui.rememberChildPadding
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.components.VideoPlayerError
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.components.VideoPlayerMetadata
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.components.createSystemSubtitleView
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.Media3VideoPlayer
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
@@ -99,7 +99,7 @@ fun VideoPlayerScreen(
             }
             AndroidView(
                 modifier = Modifier.align(Alignment.Center).then(displayModeModifier).clipToBounds(),
-                factory = { SubtitleView(context) },
+                factory = ::createSystemSubtitleView,
                 update = {
                     it.visibility = if (surfaceVisible) View.VISIBLE else View.INVISIBLE
                     it.setCues(cues)
