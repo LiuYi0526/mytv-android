@@ -314,6 +314,11 @@ class MainContentState(
         val url = playbackRequest?.line?.url ?: selectedLine.playableUrl
 
         settingsViewModel.iptvChannelLastPlay = channel
+        if (settingsViewModel.iptvChannelFavoriteListVisible &&
+            (!settingsViewModel.iptvChannelFavoriteEnable || channel !in favoriteChannelListProvider())
+        ) {
+            settingsViewModel.iptvChannelFavoriteListVisible = false
+        }
 
         val positionChanged = channel.groupName != _currentChannel.groupName || channel.index != _currentChannel.index
         // Reuse the stream for another occurrence, but retain the existing

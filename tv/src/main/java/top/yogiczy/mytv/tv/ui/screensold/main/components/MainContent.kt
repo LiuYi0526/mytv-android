@@ -170,6 +170,7 @@ fun MainContent(
     val channelNumberSelectState = rememberChannelNumberSelectState {
         val idx = it.toInt() - 1
         filteredChannelGroupListProvider().channelList.getOrNull(idx)?.let { channel ->
+            settingsViewModel.iptvChannelFavoriteListVisible = false
             mainContentState.changeCurrentChannel(channel)
         }
     }
@@ -568,7 +569,11 @@ fun MainContent(
             currentPlaybackEpgProgrammeProvider = { mainContentState.currentPlaybackEpgProgramme },
             videoPlayerMetadataProvider = { videoPlayerState.metadata },
             channelFavoriteEnabledProvider = { settingsViewModel.iptvChannelFavoriteEnable },
-            channelFavoriteListVisibleProvider = { settingsViewModel.iptvChannelFavoriteListVisible },
+            channelFavoriteListVisibleProvider = {
+                settingsViewModel.iptvChannelFavoriteEnable &&
+                    settingsViewModel.iptvChannelFavoriteListVisible &&
+                    mainContentState.currentChannel in favoriteChannelListProvider()
+            },
             onChannelFavoriteListVisibleChange = {
                 settingsViewModel.iptvChannelFavoriteListVisible = it
             },
@@ -608,7 +613,11 @@ fun MainContent(
             },
             videoPlayerMetadataProvider = { videoPlayerState.metadata },
             channelFavoriteEnabledProvider = { settingsViewModel.iptvChannelFavoriteEnable },
-            channelFavoriteListVisibleProvider = { settingsViewModel.iptvChannelFavoriteListVisible },
+            channelFavoriteListVisibleProvider = {
+                settingsViewModel.iptvChannelFavoriteEnable &&
+                    settingsViewModel.iptvChannelFavoriteListVisible &&
+                    mainContentState.currentChannel in favoriteChannelListProvider()
+            },
             onChannelFavoriteListVisibleChange = {
                 settingsViewModel.iptvChannelFavoriteListVisible = it
             },
@@ -621,6 +630,7 @@ fun MainContent(
         onConfirmReserve = { reserve ->
             filteredChannelGroupListProvider().channelList.firstOrNull { it.name == reserve.channel }
                 ?.let {
+                    settingsViewModel.iptvChannelFavoriteListVisible = false
                     mainContentState.changeCurrentChannel(it)
                 }
         },

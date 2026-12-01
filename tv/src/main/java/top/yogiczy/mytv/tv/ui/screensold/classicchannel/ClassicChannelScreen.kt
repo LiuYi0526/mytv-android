@@ -156,7 +156,6 @@ fun ClassicChannelScreen(
                 favoriteChannelListProvider().firstOrNull() ?: Channel()
             else group.channelList.firstOrNull() ?: Channel()
         }
-        onChannelFavoriteListVisibleChange(group == ClassicPanelScreenFavoriteChannelGroup)
     }
     // Focus can move to programme details without affecting the panel transition.
     val transition = updateTransition(panel, label = "Classic channel panel")
@@ -245,7 +244,12 @@ fun ClassicChannelScreen(
                         channelListProvider = { visibleChannels },
                         epgListProvider = epgListProvider,
                         initialChannelProvider = currentChannelProvider,
-                        onChannelSelected = onChannelSelected,
+                        onChannelSelected = { channel ->
+                            onChannelFavoriteListVisibleChange(
+                                focusedChannelGroup == ClassicPanelScreenFavoriteChannelGroup
+                            )
+                            onChannelSelected(channel)
+                        },
                         onChannelFavoriteToggle = onChannelFavoriteToggle,
                         isChannelFavoriteProvider = { channelFavoriteEnabledProvider() && it in favoriteChannelListProvider() },
                         focusEmptyList = !groupListVisible,
@@ -294,8 +298,18 @@ fun ClassicChannelScreen(
                             if (focusedChannel == currentChannelProvider()) currentPlaybackEpgProgrammeProvider() else null
                         },
                         isPlayingChannelProvider = { focusedChannel == currentChannelProvider() },
-                        onEpgProgrammePlayback = { onEpgProgrammePlayback(focusedChannel, it) },
-                        onLive = { onChannelSelected(focusedChannel) },
+                        onEpgProgrammePlayback = {
+                            onChannelFavoriteListVisibleChange(
+                                focusedChannelGroup == ClassicPanelScreenFavoriteChannelGroup
+                            )
+                            onEpgProgrammePlayback(focusedChannel, it)
+                        },
+                        onLive = {
+                            onChannelFavoriteListVisibleChange(
+                                focusedChannelGroup == ClassicPanelScreenFavoriteChannelGroup
+                            )
+                            onChannelSelected(focusedChannel)
+                        },
                         onEpgProgrammeReserve = { onEpgProgrammeReserve(focusedChannel, it) },
                         onUserAction = { screenAutoCloseState.active() },
                     )

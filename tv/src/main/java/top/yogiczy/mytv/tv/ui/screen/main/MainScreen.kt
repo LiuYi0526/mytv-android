@@ -105,7 +105,10 @@ fun MainScreen(
         }
     }
 
-    fun onChannelSelected(channel: Channel) {
+    fun onChannelSelected(channel: Channel, clearFavoriteMode: Boolean = true) {
+        if (clearFavoriteMode) {
+            settingsViewModel.iptvChannelFavoriteListVisible = false
+        }
         settingsViewModel.iptvChannelLastPlay = channel
         navigateWithChannels(Screens.Live())
     }
@@ -328,7 +331,7 @@ fun MainScreen(
             composable(Screens.Favorites()) {
                 FavoritesScreen(
                     channelFavoriteListProvider = { orderedFavorites },
-                    onChannelSelected = { onChannelSelected(it) },
+                    onChannelSelected = { onChannelSelected(it, clearFavoriteMode = false) },
                     onChannelFavoriteToggle = { onChannelFavoriteToggle(it) },
                     onChannelFavoriteClear = { onChannelFavoriteClear() },
                     epgListProvider = epgListProvider,
