@@ -114,7 +114,9 @@ fun SimplePopup(
             key = key,
             composableReference = {
                 PopupContent(
-                    modifier = currentModifier.focusProperties { onExit = { cancelFocusChange() } },
+                    modifier = currentModifier.focusProperties {
+                        onExit = { if (currentVisible) cancelFocusChange() }
+                    },
                     visibleProvider = { currentVisible },
                     onDismissRequest = { currentDismiss?.invoke() },
                     withBackground = true,

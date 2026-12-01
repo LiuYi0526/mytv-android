@@ -1,0 +1,514 @@
+package top.yogiczy.mytv.tv.ui
+
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.isNotFocused
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import top.yogiczy.mytv.core.data.entities.channel.ChannelGroup
+import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList
+import top.yogiczy.mytv.core.data.entities.channel.ChannelList
+import top.yogiczy.mytv.core.data.entities.epgsource.EpgSource
+import top.yogiczy.mytv.core.data.entities.epgsource.EpgSourceList
+import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
+import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
+import top.yogiczy.mytv.core.data.utils.SP
+import top.yogiczy.mytv.tv.ui.material.LocalPopupManager
+import top.yogiczy.mytv.tv.ui.material.LocalPopupState
+import top.yogiczy.mytv.tv.ui.material.PopupHandleableApplication
+import top.yogiczy.mytv.tv.ui.material.PopupManager
+import top.yogiczy.mytv.tv.ui.screen.settings.SettingsSplitScreen
+import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
+import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
+import top.yogiczy.mytv.tv.ui.utils.Configs
+
+@OptIn(ExperimentalTestApi::class)
+class SettingsSplitNavigationTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private var originalFocusOptimize = true
+
+    @Before fun setupIsolatedSp() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        SP.init(instrumentation.context)
+        originalFocusOptimize = Configs.uiFocusOptimize
+        Configs.uiFocusOptimize = true
+    }
+
+    @After fun restoreTargetSp() {
+        Configs.uiFocusOptimize = originalFocusOptimize
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        SP.init(instrumentation.targetContext)
+    }
+
+    private fun press(key: Key) = compose.onRoot().performKeyInput { pressKey(key) }
+
+    private fun assertFocused(title: String) {
+        val matcher = isFocused() and (hasText(title) or hasAnyDescendant(hasText(title)))
+        try {
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+        } catch (ex: Throwable) {
+            val focusedNodes = compose.onAllNodes(isFocused(), useUnmergedTree = true)
+                .fetchSemanticsNodes()
+                .map { it.config }
+            throw AssertionError("Expected '$title' to be focused, but focused nodes were: $focusedNodes", ex)
+        }
+        compose.onNode(matcher, useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test fun sidebarLiveSwitchesRightPaneAndRoundTripsFocusWithRightLeftAndBack() {
+        var exits = 0
+        val vm = SettingsViewModel().apply { uiFocusOptimize = true }
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(1f),
+                LocalPopupManager provides remember { PopupManager() },
+                LocalPopupState provides remember { mutableStateListOf() },
+            ) {
+                MyTvTheme {
+                    PopupHandleableApplication {
+                        Box(Modifier.width(960.dp).height(540.dp)) {
+                            SettingsSplitScreen(
+                                settingsViewModel = vm,
+                                onBackPressed = { exits++ },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Initial focus lands on first category ("应用"), right pane shows "开机自启"
+        assertFocused("应用")
+        compose.onNodeWithText("开机自启").assertIsDisplayed()
+
+        // Pressing Up on first category ("应用") reaches "返回", and Down returns to "应用"
+        press(Key.DirectionUp)
+        assertFocused("返回")
+        press(Key.DirectionDown)
+        assertFocused("应用")
+
+        // Moving down in sidebar live-switches right pane to "订阅源" -> "节目单"
+        press(Key.DirectionDown)
+        assertFocused("订阅源")
+        compose.onNodeWithText("相似频道合并").assertIsDisplayed()
+
+        press(Key.DirectionDown)
+        assertFocused("节目单")
+        compose.onNodeWithText("节目单启用").assertIsDisplayed()
+
+        // Pressing Right enters the right pane's first row ("节目单启用")
+        press(Key.DirectionRight)
+        assertFocused("节目单启用")
+
+        // Pressing Left returns focus to the selected sidebar item ("节目单")
+        press(Key.DirectionLeft)
+        assertFocused("节目单")
+
+        // Enter right pane again, move down, then press Back -> returns to sidebar without exiting
+        press(Key.DirectionRight)
+        assertFocused("节目单启用")
+        press(Key.DirectionDown)
+        assertFocused("节目单管理")
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        assertFocused("节目单")
+        compose.runOnIdle { assertEquals(0, exits) }
+
+        // Pressing Back from sidebar exits settings
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.runOnIdle { assertEquals(1, exits) }
+    }
+
+    @Test fun touchingAnotherCategoryMovesFocusAndHighlightTogether() {
+        val vm = SettingsViewModel().apply { uiFocusOptimize = true }
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(1f),
+                LocalPopupManager provides remember { PopupManager() },
+                LocalPopupState provides remember { mutableStateListOf() },
+            ) {
+                MyTvTheme {
+                    PopupHandleableApplication {
+                        Box(Modifier.width(960.dp).height(540.dp)) {
+                            SettingsSplitScreen(settingsViewModel = vm)
+                        }
+                    }
+                }
+            }
+        }
+
+        assertFocused("应用")
+        compose.onNodeWithText("订阅源").performTouchInput { click() }
+        assertFocused("订阅源")
+        compose.onNode(isNotFocused() and hasAnyDescendant(hasText("应用")), useUnmergedTree = true)
+            .assertIsDisplayed()
+        compose.onNodeWithText("相似频道合并").assertIsDisplayed()
+
+        compose.onNodeWithText("播放器").performTouchInput { click() }
+        assertFocused("播放器")
+        compose.onNode(isNotFocused() and hasAnyDescendant(hasText("订阅源")), useUnmergedTree = true)
+            .assertIsDisplayed()
+        compose.onNodeWithText("强制音频软解").assertIsDisplayed()
+    }
+
+    @Test fun iptvAndEpgSourceListsOpenInlineInRightPaneAndReturnOnBack() {
+        val vm = SettingsViewModel().apply {
+            uiFocusOptimize = true
+            iptvSourceList = IptvSourceList(listOf(IptvSource("测试直播源", "https://example.test/live.m3u")))
+            iptvSourceCurrent = iptvSourceList.first()
+            epgSourceList = EpgSourceList(listOf(EpgSource("测试节目单", "https://example.test/epg.xml")))
+            epgSourceCurrent = epgSourceList.first()
+        }
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(1f),
+                LocalPopupManager provides remember { PopupManager() },
+                LocalPopupState provides remember { mutableStateListOf() },
+            ) {
+                MyTvTheme {
+                    PopupHandleableApplication {
+                        Box(Modifier.width(960.dp).height(540.dp)) {
+                            SettingsSplitScreen(settingsViewModel = vm)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Move to IPTV category and enter right pane's first item ("订阅源")
+        press(Key.DirectionDown)
+        assertFocused("订阅源")
+        press(Key.DirectionRight)
+        press(Key.Enter)
+
+        // IPTV source list opens inline in right pane while left sidebar ("节目单", "播放器") remains visible!
+        compose.onNodeWithText("订阅源 / 订阅源管理").assertIsDisplayed()
+        compose.onNodeWithText("测试直播源").assertIsDisplayed()
+        compose.onNodeWithText("播放器").assertIsDisplayed()
+
+        // Pressing Back returns from inline IPTV source list to IPTV category root
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("相似频道合并").assertIsDisplayed()
+        assertFocused("订阅源")
+
+        // Switch to EPG category and open "节目单管理" inline
+        press(Key.DirectionLeft)
+        press(Key.DirectionDown)
+        assertFocused("节目单")
+        press(Key.DirectionRight)
+        press(Key.DirectionDown)
+        assertFocused("节目单管理")
+        press(Key.Enter)
+
+        compose.onNodeWithText("节目单 / 节目单管理").assertIsDisplayed()
+        compose.onNodeWithText("测试节目单").assertIsDisplayed()
+        compose.onNodeWithText("播放器").assertIsDisplayed()
+
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("刷新时间阈值").assertIsDisplayed()
+        assertFocused("节目单管理")
+    }
+
+    @Test fun sourceDetailEditorAllowsRemoteButtonsFreeRowTraversalAndSingleTopLeftBack() {
+        var exits = 0
+        val vm = SettingsViewModel().apply {
+            uiFocusOptimize = true
+            iptvSourceList = IptvSourceList(listOf(IptvSource("测试直播源", "https://example.test/live.m3u")))
+            iptvSourceCurrent = iptvSourceList.first()
+        }
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(1f),
+                LocalPopupManager provides remember { PopupManager() },
+                LocalPopupState provides remember { mutableStateListOf() },
+            ) {
+                MyTvTheme {
+                    PopupHandleableApplication {
+                        Box(Modifier.width(960.dp).height(540.dp)) {
+                            SettingsSplitScreen(
+                                settingsViewModel = vm,
+                                onBackPressed = { exits++ },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Enter IPTV -> 订阅源管理 -> 编辑订阅源
+        press(Key.DirectionDown)
+        assertFocused("订阅源")
+        press(Key.DirectionRight)
+        press(Key.DirectionCenter)
+        compose.onNodeWithText("订阅源 / 订阅源管理").assertIsDisplayed()
+        compose.onAllNodes(hasContentDescription("返回上一级"), useUnmergedTree = true).assertCountEquals(0)
+
+        assertFocused("测试直播源")
+        press(Key.DirectionCenter)
+        compose.onNodeWithText("订阅源 / 编辑订阅源").assertIsDisplayed()
+        compose.onAllNodes(hasContentDescription("返回上一级"), useUnmergedTree = true).assertCountEquals(0)
+
+        // Open "订阅源名称" editor -> press Down to reach "确定", Right to reach "取消", Up back to input, Down -> Right -> Center to cancel
+        assertFocused("订阅源名称")
+        press(Key.DirectionCenter)
+        press(Key.DirectionDown)
+        assertFocused("确定")
+        press(Key.DirectionRight)
+        assertFocused("取消")
+        press(Key.DirectionUp)
+        press(Key.DirectionDown)
+        assertFocused("确定")
+        press(Key.DirectionRight)
+        assertFocused("取消")
+        press(Key.DirectionCenter)
+
+        // After cancelling editor, focus returns to "订阅源名称" and freely moves across sibling rows!
+        assertFocused("订阅源名称")
+        press(Key.DirectionDown)
+        assertFocused("订阅源链接")
+        press(Key.DirectionDown)
+        assertFocused("节目单")
+        press(Key.DirectionUp)
+        assertFocused("订阅源链接")
+        press(Key.DirectionUp)
+        assertFocused("订阅源名称")
+
+        // Reopen "订阅源名称", replace text, press Down -> Center on "确定" -> draft updates
+        press(Key.DirectionCenter)
+        compose.onNode(hasSetTextAction()).performTextReplacement("新直播源名称")
+        press(Key.DirectionDown)
+        assertFocused("确定")
+        press(Key.DirectionCenter)
+        compose.onNodeWithText("新直播源名称").assertIsDisplayed()
+        assertFocused("订阅源名称")
+
+        // Clicking single top-left "返回" steps back level-by-level: detail -> list -> category root -> exit
+        compose.onNodeWithText("返回").performTouchInput { click() }
+        compose.onNodeWithText("订阅源 / 订阅源管理").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, exits) }
+
+        compose.onNodeWithText("返回").performTouchInput { click() }
+        compose.onNodeWithText("相似频道合并").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, exits) }
+
+        compose.onNodeWithText("返回").performTouchInput { click() }
+        compose.runOnIdle { assertEquals(1, exits) }
+    }
+
+    @Test fun optionPickersAndRemainingInlineSubPagesKeepSplitPaneAndRestoreFocus() {
+        var reloads = 0
+        var exits = 0
+        val groups = ChannelGroupList(
+            listOf(
+                ChannelGroup(name = "央视", channelList = ChannelList()),
+                ChannelGroup(name = "卫视", channelList = ChannelList()),
+                ChannelGroup(name = "地方", channelList = ChannelList()),
+            )
+        )
+        val vm = SettingsViewModel().apply {
+            uiFocusOptimize = true
+            iptvSourceCacheTime = 0L
+            iptvChannelGroupHiddenList = emptySet()
+        }
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(1f),
+                LocalPopupManager provides remember { PopupManager() },
+                LocalPopupState provides remember { mutableStateListOf() },
+            ) {
+                MyTvTheme {
+                    PopupHandleableApplication {
+                        Box(Modifier.width(960.dp).height(540.dp)) {
+                            SettingsSplitScreen(
+                                channelGroupListProvider = { groups },
+                                settingsViewModel = vm,
+                                onReload = { reloads++ },
+                                onBackPressed = { exits++ },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Move to IPTV -> enter right pane -> Down to "订阅源缓存时间" -> open option picker -> select "1小时"
+        press(Key.DirectionDown)
+        assertFocused("订阅源")
+        press(Key.DirectionRight)
+        press(Key.DirectionDown)
+        assertFocused("订阅源缓存时间")
+        press(Key.DirectionCenter)
+        assertFocused("不缓存")
+        press(Key.DirectionRight)
+        assertFocused("1小时")
+        press(Key.DirectionCenter)
+
+        // Option picker closes, value updates, focus returns to "订阅源缓存时间", and Down reaches "频道分组管理"
+        assertFocused("订阅源缓存时间")
+        compose.onNodeWithText("1小时").assertIsDisplayed()
+        press(Key.DirectionDown)
+        assertFocused("频道分组管理")
+
+        // Open "频道分组管理" inline -> 3-column grid moves Right/Left across columns before Left exits to sidebar
+        press(Key.DirectionCenter)
+        compose.onNodeWithText("订阅源 / 频道分组管理").assertIsDisplayed()
+        compose.onNodeWithText("播放器").assertIsDisplayed()
+        assertFocused("央视")
+        press(Key.DirectionRight)
+        assertFocused("卫视")
+        press(Key.DirectionCenter) // hide "卫视"
+        press(Key.DirectionLeft)
+        assertFocused("央视")
+        press(Key.DirectionLeft)
+        assertFocused("订阅源")
+
+        // Re-enter right pane, step back to IPTV category root via Back, verify hidden count updated without premature reload
+        press(Key.DirectionRight)
+        assertFocused("央视")
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("共3个分组，已隐藏1个分组").assertIsDisplayed()
+        assertFocused("频道分组管理")
+        compose.runOnIdle { assertEquals(0, reloads) }
+
+        // Open Control -> "按键操作映射" inline in right pane while sidebar stays visible
+        press(Key.DirectionLeft)
+        press(Key.DirectionDown) // 节目单
+        press(Key.DirectionDown) // 界面
+        press(Key.DirectionDown) // 控制
+        assertFocused("控制")
+        press(Key.DirectionRight)
+        assertFocused("按键操作映射")
+        press(Key.DirectionCenter)
+        compose.onNodeWithText("控制 / 按键操作映射").assertIsDisplayed()
+        compose.onNodeWithText("播放器").assertIsDisplayed()
+        assertFocused("恢复默认映射")
+
+        // Step back from "按键操作映射" -> exit Settings -> triggers reload because channel group visibility changed
+        compose.onNodeWithText("返回").performTouchInput { click() }
+        assertFocused("按键操作映射")
+        compose.onNodeWithText("返回").performTouchInput { click() }
+        compose.runOnIdle {
+            assertEquals(1, reloads)
+            assertEquals(0, exits)
+        }
+    }
+
+    @Test fun switchingCategoriesKeepsFocusInSidebarUntilPressingRightToRestoreRememberedRow() {
+        val vm = SettingsViewModel().apply { uiFocusOptimize = true }
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(1f),
+                LocalPopupManager provides remember { PopupManager() },
+                LocalPopupState provides remember { mutableStateListOf() },
+            ) {
+                MyTvTheme {
+                    PopupHandleableApplication {
+                        Box(Modifier.width(960.dp).height(540.dp)) {
+                            SettingsSplitScreen(settingsViewModel = vm)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Enter "应用" right pane and move down to "画中画" (3rd item)
+        assertFocused("应用")
+        press(Key.DirectionRight)
+        assertFocused("开机自启")
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        assertFocused("画中画")
+        press(Key.DirectionCenter)
+
+        // Return Left to "应用", switch Down to "订阅源", then Up back to "应用"
+        press(Key.DirectionLeft)
+        assertFocused("应用")
+        press(Key.DirectionDown)
+        assertFocused("订阅源")
+        press(Key.DirectionUp)
+
+        // Focus MUST remain on "应用" in the left sidebar (not auto-jumping to "画中画")!
+        assertFocused("应用")
+        compose.onNode(isNotFocused() and hasAnyDescendant(hasText("画中画")), useUnmergedTree = true)
+            .assertIsDisplayed()
+
+        // Only when pressing Right does focus jump directly to the remembered "画中画" row!
+        press(Key.DirectionRight)
+        assertFocused("画中画")
+    }
+
+    @Test fun themeCategorySixRightsThenLeftAndReentryNeverLosesFocus() {
+        val vm = SettingsViewModel().apply { uiFocusOptimize = true }
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(1f),
+                LocalPopupManager provides remember { PopupManager() },
+                LocalPopupState provides remember { mutableStateListOf() },
+            ) {
+                MyTvTheme {
+                    PopupHandleableApplication {
+                        Box(Modifier.width(960.dp).height(540.dp)) {
+                            SettingsSplitScreen(settingsViewModel = vm)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Navigate down sidebar to "主题" (index 8: 应用, 订阅源, 节目单, 界面, 控制, 播放器, 更新, 网络, 主题)
+        repeat(8) { press(Key.DirectionDown) }
+        assertFocused("主题")
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasText("地海蔚蓝"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Press Right 6 times consecutively: enters row -> reaches 5th card "龙行绚烂" and stays there (does not jump to "恢复默认")
+        repeat(6) { press(Key.DirectionRight) }
+        assertFocused("龙行绚烂")
+
+        // Press Left -> moves to 4th card "夏绿成荫", then Right -> back to "龙行绚烂"
+        press(Key.DirectionLeft)
+        assertFocused("夏绿成荫")
+        press(Key.DirectionRight)
+        assertFocused("龙行绚烂")
+
+        // Even if returning to "主题" sidebar via Back (or Up to "恢复默认" -> Left to "主题") while row is scrolled to end, pressing Right restores "龙行绚烂"!
+        press(Key.DirectionUp)
+        assertFocused("恢复默认")
+        press(Key.DirectionLeft)
+        assertFocused("主题")
+        press(Key.DirectionRight)
+        assertFocused("龙行绚烂")
+    }
+}

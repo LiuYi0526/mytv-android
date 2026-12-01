@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.CloudUpload
@@ -32,6 +33,8 @@ import top.yogiczy.mytv.tv.ui.screen.components.AppScaffoldHeaderBtn
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
+import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsOptionPickerItem
+import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsPickerOption
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import java.text.SimpleDateFormat
@@ -41,11 +44,21 @@ import java.util.Locale
 fun SettingsCloudSyncScreen(
     modifier: Modifier = Modifier,
     settingsViewModel: SettingsViewModel = settingsVM,
-    toCloudSyncProviderScreen: () -> Unit = {},
     onReload: () -> Unit = {},
     onBackPressed: () -> Unit = {},
     debugInitialSyncData: CloudSyncData? = null,
 ) {
+    val providerOptions = remember {
+        CloudSyncProvider.entries.map { provider ->
+            val pullText = if (provider.supportPull) "支持拉取" else "不支持拉取"
+            val pushText = if (provider.supportPush) "支持推送" else "不支持推送"
+            SettingsPickerOption(
+                value = provider,
+                label = provider.label,
+                supportingText = "$pullText · $pushText",
+            )
+        }
+    }
     val coroutineScope = rememberCoroutineScope()
     var syncData by remember { mutableStateOf(debugInitialSyncData) }
 
@@ -160,11 +173,14 @@ fun SettingsCloudSyncScreen(
         }
 
         item {
-            SettingsListItem(
-                headlineContent = "云同步服务商",
-                trailingContent = settingsViewModel.cloudSyncProvider.label,
-                onSelect = toCloudSyncProviderScreen,
-                link = true,
+            val currentProvider = settingsViewModel.cloudSyncProvider
+            SettingsOptionPickerItem(
+                title = "云同步服务商",
+                valueText = currentProvider.label,
+                options = providerOptions,
+                isSelected = { it == currentProvider },
+                columns = GridCells.Fixed(1),
+                onSelected = { settingsViewModel.cloudSyncProvider = it },
             )
         }
 

@@ -1,5 +1,6 @@
 package top.yogiczy.mytv.tv.ui.screen.settings.subcategories
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,6 +22,10 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.Icons
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +50,9 @@ import top.yogiczy.mytv.tv.ui.material.PaddedLazyVerticalGrid
 import top.yogiczy.mytv.tv.ui.material.LocalPopupManager
 import top.yogiczy.mytv.tv.ui.material.SimplePopup
 import top.yogiczy.mytv.tv.ui.material.Snackbar
+import top.yogiczy.mytv.tv.ui.screen.settings.components.LocalSettingsCategoryTitle
+import top.yogiczy.mytv.tv.ui.screen.settings.components.LocalSettingsSplitPane
+import top.yogiczy.mytv.tv.ui.screen.settings.components.LocalSettingsSubPageBackRegistrar
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
@@ -53,6 +61,7 @@ import top.yogiczy.mytv.tv.ui.theme.colors
 import top.yogiczy.mytv.tv.ui.utils.clickableNoIndication
 import top.yogiczy.mytv.tv.ui.utils.focusOnLaunchedSaveable
 import top.yogiczy.mytv.tv.ui.utils.ifElse
+import top.yogiczy.mytv.tv.ui.utils.saveRequestFocus
 
 @Composable
 fun SettingsControlKeyActionsScreen(
@@ -79,45 +88,72 @@ internal fun SettingsControlKeyActionsContent(
 ) {
     var selectedKey by remember { mutableStateOf<ControlKey?>(null) }
     val popupManager = LocalPopupManager.current
+    val inSplitPane = LocalSettingsSplitPane.current
+    val subPageBackRegistrar = LocalSettingsSubPageBackRegistrar.current
+    val resetFocusRequester = remember { FocusRequester() }
     fun actionFor(key: ControlKey) = ControlKeyActions.actionFor(key, overrides, flipChannels)
 
-    SettingsCategoryScreen(
-        modifier = modifier,
-        header = { Text("设置 / 控制 / 按键操作映射") },
-        onBackPressed = onBackPressed,
-    ) { firstItemFocusRequester ->
-        item {
-            SettingsListItem(
-                modifier = Modifier.focusRequester(firstItemFocusRequester),
-                headlineContent = "恢复默认映射",
-                supportingContent = "仅作用于直播界面。菜单键、双击屏幕打开快捷操作；返回键保持不变。",
-                onSelect = {
-                    onOverridesChange(emptyMap())
-                    Snackbar.show("已恢复默认按键映射")
-                },
-            )
+    if (inSplitPane) {
+        val focusOptimize = settingsVM.uiFocusOptimize
+        SideEffect {
+            subPageBackRegistrar?.invoke(onBackPressed)
         }
-        val sections = listOf(
-            "遥控器 / 键盘" to ControlKey.entries.take(11),
-            "屏幕点击" to ControlKey.entries.drop(11).take(11),
-            "屏幕长按" to ControlKey.entries.drop(22),
-        )
-        sections.forEach { (title, keys) ->
-            item { Text(title, modifier = Modifier.padding(top = 12.dp)) }
-            items(keys, key = { it.name }) { key ->
-                val returnFocusRequester = remember { FocusRequester() }
+        DisposableEffect(subPageBackRegistrar) {
+            onDispose {
+                subPageBackRegistrar?.invoke(null)
+            }
+        }
+        LaunchedEffect(focusOptimize) {
+            if (focusOptimize) {
+                resetFocusRequester.saveRequestFocus()
+            }
+        }
+        BackHandler(onBack = onBackPressed)
+    }
+
+    CompositionLocalProvider(
+        LocalSettingsCategoryTitle provides if (inSplitPane) "控制 / 按键操作映射" else null,
+    ) {
+        SettingsCategoryScreen(
+            modifier = modifier,
+            header = { Text("设置 / 控制 / 按键操作映射") },
+            onBackPressed = onBackPressed,
+        ) { firstItemFocusRequester ->
+            item {
                 SettingsListItem(
-                    modifier = Modifier.focusRequester(returnFocusRequester),
-                    headlineContent = key.label,
-                    supportingContent = if (overrides.containsKey(key.name)) "自定义" else "默认",
-                    trailingContent = actionFor(key).label,
-                    // This opens an inline popup, not another settings page.
-                    trailingIcon = Icons.Default.ChevronRight,
+                    modifier = Modifier
+                        .focusRequester(firstItemFocusRequester)
+                        .focusRequester(resetFocusRequester),
+                    headlineContent = "恢复默认映射",
+                    supportingContent = "仅作用于直播界面。菜单键、双击屏幕打开快捷操作；返回键保持不变。",
                     onSelect = {
-                        popupManager.push(returnFocusRequester, emitter = true)
-                        selectedKey = key
+                        onOverridesChange(emptyMap())
+                        Snackbar.show("已恢复默认按键映射")
                     },
                 )
+            }
+            val sections = listOf(
+                "遥控器 / 键盘" to ControlKey.entries.take(11),
+                "屏幕点击" to ControlKey.entries.drop(11).take(11),
+                "屏幕长按" to ControlKey.entries.drop(22),
+            )
+            sections.forEach { (title, keys) ->
+                item { Text(title, modifier = Modifier.padding(top = 12.dp)) }
+                items(keys, key = { it.name }) { key ->
+                    val returnFocusRequester = remember { FocusRequester() }
+                    SettingsListItem(
+                        modifier = Modifier.focusRequester(returnFocusRequester),
+                        headlineContent = key.label,
+                        supportingContent = if (overrides.containsKey(key.name)) "自定义" else "默认",
+                        trailingContent = actionFor(key).label,
+                        // This opens an inline popup, not another settings page.
+                        trailingIcon = Icons.Default.ChevronRight,
+                        onSelect = {
+                            popupManager.push(returnFocusRequester, emitter = true)
+                            selectedKey = key
+                        },
+                    )
+                }
             }
         }
     }

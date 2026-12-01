@@ -252,7 +252,7 @@ fun MainScreen(
                             settingsViewModel.iptvSourceCurrent, filteredChannelGroupListProvider().channelList,
                         )
                     },
-                    toSettingsCategoryScreen = { navController.navigateSingleTop(Screens.Settings.withArgs(it.name)) },
+                    toSettingsScreen = { navController.navigateSingleTop(Screens.Settings()) },
                     currentIptvSourceProvider = { settingsViewModel.iptvSourceCurrent },
                     channelFavoriteListProvider = { orderedFavorites },
                     onChannelSelected = { onChannelSelected(it) },
@@ -263,7 +263,6 @@ fun MainScreen(
                     toSearchScreen = { navigateWithChannels(Screens.Search()) },
                     toMultiViewScreen = { navigateWithChannels(Screens.MultiView()) },
                     toPushScreen = { navController.navigateSingleTop(Screens.Push()) },
-                    toAboutScreen = { navController.navigateSingleTop(Screens.About()) },
                     toSettingsIptvSourceScreen = {
                         navController.navigateSingleTop(
                             Screens.Settings.withArgs(SettingsSubCategories.IPTV_SOURCE)
@@ -368,6 +367,8 @@ fun MainScreen(
                         else startDestination
                     },
                     channelGroupListProvider = channelGroupListProvider,
+                    latestVersionProvider = { updateViewModel.latestRelease.version },
+                    toUpdateScreen = { navController.navigateSingleTop(Screens.Update()) },
                     onCheckUpdate = { checkUpdate(false) },
                     onReload = { reload() },
                     onBackPressed = {

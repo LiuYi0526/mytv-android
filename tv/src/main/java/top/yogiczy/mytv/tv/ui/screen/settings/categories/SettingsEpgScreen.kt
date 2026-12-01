@@ -1,6 +1,7 @@
 package top.yogiczy.mytv.tv.ui.screen.settings.categories
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.tooling.preview.Preview
@@ -9,6 +10,8 @@ import androidx.tv.material3.Text
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
+import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsOptionPickerItem
+import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsPickerOption
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 
@@ -17,9 +20,14 @@ fun SettingsEpgScreen(
     modifier: Modifier = Modifier,
     settingsViewModel: SettingsViewModel = settingsVM,
     toEpgSourceScreen: () -> Unit = {},
-    toEpgRefreshTimeThresholdScreen: () -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
+    val thresholdOptions = remember {
+        (0..<13).map { hour ->
+            SettingsPickerOption(value = hour, label = "${hour}:00")
+        }
+    }
+
     SettingsCategoryScreen(
         modifier = modifier,
         header = { Text("设置 / 节目单") },
@@ -50,12 +58,13 @@ fun SettingsEpgScreen(
         item {
             val epgRefreshTimeThreshold = settingsViewModel.epgRefreshTimeThreshold
 
-            SettingsListItem(
-                headlineContent = "刷新时间阈值",
-                trailingContent = { Text("${epgRefreshTimeThreshold}:00") },
+            SettingsOptionPickerItem(
+                title = "刷新时间阈值",
                 supportingContent = "支持条件请求的来源在每次冷启动时检查，其余每天 ${epgRefreshTimeThreshold}:00 后检查",
-                onSelect = toEpgRefreshTimeThresholdScreen,
-                link = true,
+                valueText = "${epgRefreshTimeThreshold}:00",
+                options = thresholdOptions,
+                isSelected = { it == epgRefreshTimeThreshold },
+                onSelected = { settingsViewModel.epgRefreshTimeThreshold = it },
             )
         }
     }

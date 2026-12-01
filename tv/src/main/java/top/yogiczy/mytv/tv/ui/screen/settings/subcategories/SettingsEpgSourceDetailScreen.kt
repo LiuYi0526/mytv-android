@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
@@ -32,6 +33,8 @@ internal fun SettingsEpgSourceDetailScreen(
     val updateProgress = remember { MutableStateFlow(EpgUpdateProgress()) }
     val progress by updateProgress.collectAsState()
     val scope = rememberCoroutineScope()
+    val popupManager = LocalPopupManager.current
+    val deleteFocus = remember { FocusRequester() }
     SourceDetailLayout(
         adding = original == null, headerExtra = null, onBackPressed = onBackPressed,
         addTitle = "添加节目单", editTitle = "节目单", qrUrlSuffix = "/#epg",
@@ -92,7 +95,13 @@ internal fun SettingsEpgSourceDetailScreen(
                 supportingContent = if (isDefault) "未单独指定节目单的订阅源使用此节目单" else null,
                 onSelect = { if (!isDefault) onSetDefault() }) }
             item { SettingsListItem(headlineContent = "清除缓存", onSelect = onClearCache) }
-            item { SettingsListItem(headlineContent = "删除节目单", onSelect = { deleting = true }) }
+            item {
+                SettingsListItem(
+                    modifier = Modifier.focusRequester(deleteFocus),
+                    headlineContent = "删除节目单",
+                    onSelect = { popupManager.push(deleteFocus, true); deleting = true },
+                )
+            }
         }
     }
     SimplePopup(visibleProvider = { deleting }, onDismissRequest = { deleting = false }) {

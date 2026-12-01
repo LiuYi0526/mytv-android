@@ -22,7 +22,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 
-internal class ScreenFocusState(private val saved: MutableState<String>, initialTarget: String) {
+internal class ScreenFocusState(
+    private val saved: MutableState<String>,
+    initialTarget: String,
+    private val autoRestore: Boolean = true,
+) {
+    private val requesters = mutableMapOf<String, FocusRequester>()
+
     var target by mutableStateOf(initialTarget)
         private set
     val currentKey get() = saved.value
@@ -30,6 +36,23 @@ internal class ScreenFocusState(private val saved: MutableState<String>, initial
         private set
     var leaving by mutableStateOf(false)
         private set
+
+    fun register(key: String, requester: FocusRequester) {
+        requesters[key] = requester
+    }
+
+    fun unregister(key: String, requester: FocusRequester) {
+        if (requesters[key] === requester) {
+            requesters.remove(key)
+        }
+    }
+
+    fun requestSavedFocus(): Boolean {
+        val key = saved.value
+        if (key.isEmpty()) return false
+        val requester = requesters[key] ?: return false
+        return requester.saveRequestFocus().getOrDefault(false)
+    }
 
     fun selected(key: String) {
         leaving = true
@@ -43,6 +66,7 @@ internal class ScreenFocusState(private val saved: MutableState<String>, initial
     }
 
     fun leave() {
+        if (!autoRestore) return
         if (!leaving) target = saved.value
         leaving = true
         restoring = target.isNotEmpty()
@@ -66,20 +90,29 @@ internal val LocalScreenFocus = staticCompositionLocalOf<ScreenFocusState?> { nu
 internal fun FocusReturnScope(
     defaultKey: String = "",
     keys: List<String>? = null,
+    autoRestoreOnEntry: Boolean = true,
     content: @Composable (ScreenFocusState) -> Unit,
 ) {
-    val state = rememberScreenFocus(defaultKey, keys)
+    val state = rememberScreenFocus(defaultKey, keys, autoRestoreOnEntry)
     CompositionLocalProvider(LocalScreenFocus provides state) { content(state) }
 }
 
 @Composable
-internal fun rememberScreenFocus(defaultKey: String = "", keys: List<String>? = null): ScreenFocusState {
+internal fun rememberScreenFocus(
+    defaultKey: String = "",
+    keys: List<String>? = null,
+    autoRestoreOnEntry: Boolean = true,
+): ScreenFocusState {
     val saved = rememberSaveable { mutableStateOf(defaultKey) }
     val state = remember {
-        val target = saved.value.takeIf { keys == null || it in keys }
-            ?: keys?.firstOrNull { it.substringBefore('/') == saved.value.substringBefore('/') }
-            ?: defaultKey
-        ScreenFocusState(saved, target)
+        val target = if (autoRestoreOnEntry) {
+            saved.value.takeIf { keys == null || it in keys }
+                ?: keys?.firstOrNull { it.substringBefore('/') == saved.value.substringBefore('/') }
+                ?: defaultKey
+        } else {
+            ""
+        }
+        ScreenFocusState(saved, target, autoRestore = autoRestoreOnEntry)
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, state) {
@@ -102,6 +135,10 @@ internal fun Modifier.screenFocus(key: String): Modifier {
     val requester = remember { FocusRequester() }
     var placed by remember { mutableStateOf(false) }
     val windowFocused = LocalWindowInfo.current.isWindowFocused
+    DisposableEffect(state, key, requester) {
+        state.register(key, requester)
+        onDispose { state.unregister(key, requester) }
+    }
     LaunchedEffect(placed, windowFocused, state.restoring, state.leaving, state.target, key) {
         if (placed && windowFocused && state.restoring && !state.leaving && state.target == key) {
             // A retained page can already have focus, so no new focus event is guaranteed.

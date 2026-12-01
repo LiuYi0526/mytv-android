@@ -1,6 +1,7 @@
 package top.yogiczy.mytv.tv.ui.screen.settings.categories
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.tooling.preview.Preview
@@ -10,20 +11,47 @@ import top.yogiczy.mytv.core.util.utils.humanizeMs
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
+import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsOptionPickerItem
+import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsPickerOption
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import java.text.DecimalFormat
+import kotlin.math.abs
 
 @Composable
 fun SettingsUiScreen(
     modifier: Modifier = Modifier,
     settingsViewModel: SettingsViewModel = settingsVM,
     toUiTimeShowModeScreen: () -> Unit = {},
-    toUiScreenAutoCloseDelayScreen: () -> Unit = {},
-    toUiDensityScaleRatioScreen: () -> Unit = {},
-    toUiFontScaleRatioScreen: () -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
+    val autoCloseOptions = remember {
+        (listOf(5, 10, 15, 20, 25, 30).map { it.toLong() * 1000 } + Long.MAX_VALUE).map { ms ->
+            SettingsPickerOption(
+                value = ms,
+                label = if (ms == Long.MAX_VALUE) "不关闭" else ms.humanizeMs(),
+            )
+        }
+    }
+    val densityScaleOptions = remember {
+        val format = DecimalFormat("#.#")
+        (listOf(0f) + (5..20).map { it * 0.1f }).map { ratio ->
+            SettingsPickerOption(
+                value = ratio,
+                label = if (ratio == 0f) "自适应" else "×${format.format(ratio)}",
+            )
+        }
+    }
+    val fontScaleOptions = remember {
+        val format = DecimalFormat("#.#")
+        (5..20).map { it * 0.1f }.map { ratio ->
+            SettingsPickerOption(
+                value = ratio,
+                label = "×${format.format(ratio)}",
+            )
+        }
+    }
+
     SettingsCategoryScreen(
         modifier = modifier,
         header = { Text("设置 / 界面") },
@@ -115,39 +143,42 @@ fun SettingsUiScreen(
         item {
             val delay = settingsViewModel.uiScreenAutoCloseDelay
 
-            SettingsListItem(
-                headlineContent = "超时自动关闭界面",
-                trailingContent = when (delay) {
+            SettingsOptionPickerItem(
+                title = "超时自动关闭界面",
+                valueText = when (delay) {
                     Long.MAX_VALUE -> "不关闭"
                     else -> delay.humanizeMs()
                 },
-                onSelect = toUiScreenAutoCloseDelayScreen,
-                link = true,
+                options = autoCloseOptions,
+                isSelected = { it == delay },
+                onSelected = { settingsViewModel.uiScreenAutoCloseDelay = it },
             )
         }
 
         item {
             val scaleRatio = settingsViewModel.uiDensityScaleRatio
 
-            SettingsListItem(
-                headlineContent = "界面整体缩放比例",
-                trailingContent = when (scaleRatio) {
+            SettingsOptionPickerItem(
+                title = "界面整体缩放比例",
+                valueText = when (scaleRatio) {
                     0f -> "自适应"
                     else -> "×${DecimalFormat("#.#").format(scaleRatio)}"
                 },
-                onSelect = toUiDensityScaleRatioScreen,
-                link = true,
+                options = densityScaleOptions,
+                isSelected = { abs(it - scaleRatio) < 0.01f },
+                onSelected = { settingsViewModel.uiDensityScaleRatio = it },
             )
         }
 
         item {
             val scaleRatio = settingsViewModel.uiFontScaleRatio
 
-            SettingsListItem(
-                headlineContent = "界面字体缩放比例",
-                trailingContent = "×${DecimalFormat("#.#").format(scaleRatio)}",
-                onSelect = toUiFontScaleRatioScreen,
-                link = true,
+            SettingsOptionPickerItem(
+                title = "界面字体缩放比例",
+                valueText = "×${DecimalFormat("#.#").format(scaleRatio)}",
+                options = fontScaleOptions,
+                isSelected = { abs(it - scaleRatio) < 0.01f },
+                onSelected = { settingsViewModel.uiFontScaleRatio = it },
             )
         }
 

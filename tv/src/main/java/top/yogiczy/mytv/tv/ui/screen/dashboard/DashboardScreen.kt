@@ -9,12 +9,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.filled.SyncAlt
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.SyncAlt
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -22,12 +22,12 @@ import androidx.compose.runtime.saveable.mapSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
@@ -45,9 +45,7 @@ import top.yogiczy.mytv.tv.ui.screen.components.AppScreen
 import top.yogiczy.mytv.tv.ui.screen.dashboard.components.DashboardFavoriteList
 import top.yogiczy.mytv.tv.ui.screen.dashboard.components.DashboardHistoryList
 import top.yogiczy.mytv.tv.ui.screen.dashboard.components.DashboardModuleList
-import top.yogiczy.mytv.tv.ui.screen.dashboard.components.DashboardSettingsList
 import top.yogiczy.mytv.tv.ui.screen.dashboard.components.DashboardTime
-import top.yogiczy.mytv.tv.ui.screen.settings.SettingsCategories
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
@@ -60,7 +58,7 @@ fun DashboardScreen(
     onChannelSelected: (Channel) -> Unit = {},
     onChannelFavoriteToggle: (Channel) -> Unit = {},
     recentChannelsProvider: () -> List<Channel> = { emptyList() },
-    toSettingsCategoryScreen: (SettingsCategories) -> Unit = {},
+    toSettingsScreen: () -> Unit = {},
     epgListProvider: () -> EpgList = { EpgList() },
     toLiveScreen: () -> Unit = {},
     toChannelsScreen: () -> Unit = {},
@@ -68,7 +66,6 @@ fun DashboardScreen(
     toSearchScreen: () -> Unit = {},
     toMultiViewScreen: () -> Unit = {},
     toPushScreen: () -> Unit = {},
-    toAboutScreen: () -> Unit = {},
     toSettingsIptvSourceScreen: () -> Unit = {},
     onReload: () -> Unit = {},
     onBackPressed: () -> Unit = {},
@@ -79,9 +76,16 @@ fun DashboardScreen(
     val recentChannels = recentChannelsProvider()
     val listState = rememberLazyListState()
     val focus = rememberDashboardFocus(
-        listOf("source", "module/live", "module/channels", "module/favorites", "module/search",
-            "module/multiview", "module/push", "module/about") +
-            SettingsCategories.entries.map { "settings/${it.name}" } +
+        listOf(
+            "source",
+            "module/live",
+            "module/channels",
+            "module/favorites",
+            "module/search",
+            "module/multiview",
+            "module/settings",
+            "module/push",
+        ) +
             favorites.map(::dashboardFavoriteKey) +
             recentChannels.map { dashboardChannelKey("history", it) },
     )
@@ -97,7 +101,6 @@ fun DashboardScreen(
         add("module")
         if (favorites.isNotEmpty()) add("favorite")
         if (recentChannels.isNotEmpty()) add("history")
-        add("settings")
     }
     val verticalKeys = Modifier.onPreviewKeyEvent { verticalFocus.onKeyEvent(it, rowOrder) }
 
@@ -105,61 +108,60 @@ fun DashboardScreen(
         LocalDashboardFocus provides focus,
         LocalDashboardVerticalFocus provides verticalFocus,
     ) {
-    AppScreen(
-        modifier = modifier,
-        header = {
-            DashboardScreeIptvSource(
-                modifier = verticalKeys.dashboardFocus("source"),
-                currentIptvSourceProvider = currentIptvSourceProvider,
-                toSettingsIptvSourceScreen = { focus.selected("source"); toSettingsIptvSourceScreen() },
-                clearCurrentIptvSourceCache = {
-                    coroutineScope.launch {
-                        IptvRepository(Configs.iptvSourceCurrent).clearCache()
-                        onReload()
-                    }
-                },
-            )
-        },
-        headerExtra = { DashboardTime() },
-        onBackPressed = onBackPressed,
-    ) {
-        PaddedLazyColumn(
-            modifier = verticalKeys,
-            state = listState,
-            contentPadding = PaddingValues(top = 10.dp, bottom = childPadding.bottom),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+        AppScreen(
+            modifier = modifier,
+            header = {
+                DashboardScreeIptvSource(
+                    modifier = verticalKeys.dashboardFocus("source"),
+                    currentIptvSourceProvider = currentIptvSourceProvider,
+                    toSettingsIptvSourceScreen = { focus.selected("source"); toSettingsIptvSourceScreen() },
+                    clearCurrentIptvSourceCache = {
+                        coroutineScope.launch {
+                            IptvRepository(Configs.iptvSourceCurrent).clearCache()
+                            onReload()
+                        }
+                    },
+                )
+            },
+            headerExtra = { DashboardTime() },
+            onBackPressed = onBackPressed,
         ) {
-            item(key = "module") {
-                DashboardModuleList(
-                    toLiveScreen = toLiveScreen,
-                    toChannelsScreen = toChannelsScreen,
-                    toFavoritesScreen = toFavoritesScreen,
-                    toSearchScreen = toSearchScreen,
-                    toMultiViewScreen = toMultiViewScreen,
-                    toPushScreen = toPushScreen,
-                    toAboutScreen = toAboutScreen,
-                )
-            }
+            PaddedLazyColumn(
+                modifier = verticalKeys,
+                state = listState,
+                contentPadding = PaddingValues(top = 10.dp, bottom = childPadding.bottom),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                item(key = "module") {
+                    DashboardModuleList(
+                        toLiveScreen = toLiveScreen,
+                        toChannelsScreen = toChannelsScreen,
+                        toFavoritesScreen = toFavoritesScreen,
+                        toSearchScreen = toSearchScreen,
+                        toMultiViewScreen = toMultiViewScreen,
+                        toSettingsScreen = toSettingsScreen,
+                        toPushScreen = toPushScreen,
+                    )
+                }
 
-            if (favorites.isNotEmpty()) item(key = "favorite") {
-                DashboardFavoriteList(
-                    channelFavoriteListProvider = { favorites },
-                    onChannelSelected = onChannelSelected,
-                    onChannelUnFavorite = onChannelFavoriteToggle,
-                    epgListProvider = epgListProvider,
-                )
-            }
-            if (recentChannels.isNotEmpty()) item(key = "history") {
-                DashboardHistoryList(
-                    channels = recentChannels, epgListProvider = epgListProvider,
-                    onChannelSelected = onChannelSelected, onChannelFavoriteToggle = onChannelFavoriteToggle,
-                )
-            }
-            item(key = "settings") {
-                DashboardSettingsList(toSettingsCategoryScreen)
+                if (favorites.isNotEmpty()) item(key = "favorite") {
+                    DashboardFavoriteList(
+                        channelFavoriteListProvider = { favorites },
+                        onChannelSelected = onChannelSelected,
+                        onChannelUnFavorite = onChannelFavoriteToggle,
+                        epgListProvider = epgListProvider,
+                    )
+                }
+                if (recentChannels.isNotEmpty()) item(key = "history") {
+                    DashboardHistoryList(
+                        channels = recentChannels,
+                        epgListProvider = epgListProvider,
+                        onChannelSelected = onChannelSelected,
+                        onChannelFavoriteToggle = onChannelFavoriteToggle,
+                    )
+                }
             }
         }
-    }
     }
 }
 
@@ -195,7 +197,7 @@ fun DashboardScreeIptvSource(
                 onLongSelect = clearCurrentIptvSourceCache,
             )
             .alpha(alpha.value)
-            .background(Color.Transparent,RectangleShape),
+            .background(Color.Transparent, RectangleShape),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -216,6 +218,5 @@ private fun DashboardScreenScreen() {
             channelFavoriteListProvider = { ChannelFavoriteList.EXAMPLE },
             epgListProvider = { EpgList.example(ChannelList.EXAMPLE) },
         )
-        // PreviewWithLayoutGrids { }
     }
 }

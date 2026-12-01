@@ -12,8 +12,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.tv.material3.Button
 import androidx.tv.material3.ListItem
+import androidx.tv.material3.ListItemDefaults
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -31,13 +35,18 @@ import top.yogiczy.mytv.tv.ui.screen.components.AppScreen
 import top.yogiczy.mytv.tv.ui.screen.components.LAN_SERVER_UNAVAILABLE
 import top.yogiczy.mytv.tv.ui.screen.components.Qrcode
 import top.yogiczy.mytv.tv.ui.screen.components.rememberLanServerUrl
+import top.yogiczy.mytv.tv.ui.screen.settings.components.LocalSettingsCategoryTitle
+import top.yogiczy.mytv.tv.ui.screen.settings.components.LocalSettingsRightPaneEnterRegistrar
+import top.yogiczy.mytv.tv.ui.screen.settings.components.LocalSettingsSplitPane
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
+import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsSplitRightHeader
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsTextEditor
 import top.yogiczy.mytv.tv.ui.utils.clickableNoIndication
 import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.ui.utils.focusOnLaunched
 import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
+import top.yogiczy.mytv.tv.ui.utils.saveRequestFocus
 
 @Composable
 fun SettingsIptvSourceDetailScreen(
@@ -205,36 +214,63 @@ internal fun SourceDetailLayout(
         return
     }
     val padding = rememberChildPadding()
+    val inSplitPane = LocalSettingsSplitPane.current
+    val categoryTitle = LocalSettingsCategoryTitle.current
+    val enterRegistrar = LocalSettingsRightPaneEnterRegistrar.current
     val firstFocus = remember { FocusRequester() }
     val qrUrl = rememberLanServerUrl()?.plus(qrUrlSuffix)
-    AppScreen(header = { Text(addTitle) }, canBack = showBackButton, onBackPressed = onBackPressed) {
+
+    val addBody: @Composable (PaddingValues) -> Unit = { bodyPadding ->
         Row(
-            Modifier.fillMaxSize().padding(padding.copy(top = 10.dp).paddingValues),
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            Modifier.fillMaxSize().padding(bodyPadding),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            BoxWithConstraints(Modifier.weight(0.42f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                val qrSize = minOf(maxWidth - 24.dp, maxHeight - 110.dp, 250.dp).coerceAtLeast(64.dp)
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            BoxWithConstraints(Modifier.weight(if (inSplitPane) 0.38f else 0.42f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                val qrSize = minOf(maxWidth - 16.dp, maxHeight - 100.dp, if (inSplitPane) 200.dp else 250.dp).coerceAtLeast(64.dp)
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("扫码添加", style = MaterialTheme.typography.titleMedium)
                     if (qrUrl == null) {
                         Text(LAN_SERVER_UNAVAILABLE, textAlign = TextAlign.Center)
                     } else {
                         Qrcode(Modifier.size(qrSize), text = qrUrl)
-                        Text(qrDescription, style = MaterialTheme.typography.bodyMedium)
+                        Text(qrDescription, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
                         Text(qrUrl, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
             Box(Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)))
-            Column(Modifier.weight(0.58f).fillMaxHeight()) {
-                Text("手动配置", Modifier.padding(start = 12.dp, bottom = 12.dp), style = MaterialTheme.typography.titleMedium)
+            Column(Modifier.weight(if (inSplitPane) 0.62f else 0.58f).fillMaxHeight()) {
+                Text("手动配置", Modifier.padding(start = 12.dp, bottom = 10.dp), style = MaterialTheme.typography.titleMedium)
                 PaddedLazyColumn(
                     modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) { content(firstFocus) }
             }
         }
+    }
+
+    if (inSplitPane) {
+        SideEffect {
+            enterRegistrar?.invoke { firstFocus.saveRequestFocus() }
+        }
+        DisposableEffect(enterRegistrar) {
+            onDispose { enterRegistrar?.invoke(null) }
+        }
+        Column(modifier = Modifier.fillMaxSize()) {
+            SettingsSplitRightHeader(
+                title = categoryTitle ?: addTitle,
+                headerExtra = headerExtra,
+            )
+            Box(modifier = Modifier.weight(1f)) {
+                addBody(PaddingValues(start = 8.dp, top = 4.dp, end = padding.end, bottom = padding.bottom))
+            }
+        }
+        return
+    }
+
+    AppScreen(header = { Text(addTitle) }, canBack = showBackButton, onBackPressed = onBackPressed) {
+        addBody(padding.copy(top = 10.dp).paddingValues)
     }
 }
 
@@ -253,6 +289,14 @@ internal fun SourceEditField(
     if (compact) ListItem(
         modifier = modifier.focusRequester(focus).handleKeyEvents(onSelect = open),
         selected = false, onClick = {},
+        shape = ListItemDefaults.shape(shape = RoundedCornerShape(12.dp)),
+        scale = ListItemDefaults.scale(focusedScale = 1.01f),
+        colors = ListItemDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+            focusedContainerColor = MaterialTheme.colorScheme.onSurface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            focusedContentColor = MaterialTheme.colorScheme.surface,
+        ),
         headlineContent = { Text(title) },
         supportingContent = { Text(value.ifBlank { hint }, maxLines = if (multiline) 2 else 1, overflow = TextOverflow.Ellipsis) },
     ) else SettingsListItem(
@@ -264,7 +308,7 @@ internal fun SourceEditField(
                 color = LocalContentColor.current.copy(alpha = if (value.isBlank()) 0.5f else 1f),
             )
         },
-        link = true, onSelect = open,
+        trailingIcon = Icons.Default.ChevronRight, onSelect = open,
     )
     SimplePopup(visibleProvider = { visible }, onDismissRequest = { visible = false }) {
         SettingsTextEditor(title, value, multiline, uri, onDismiss = { visible = false }, onConfirm = { onChange(it); visible = false })
