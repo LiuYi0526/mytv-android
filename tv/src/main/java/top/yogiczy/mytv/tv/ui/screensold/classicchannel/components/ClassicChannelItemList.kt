@@ -428,6 +428,7 @@ private fun ClassicChannelItem(
                         if (displayedProgramme != null) Text(
                             text = displayedProgramme.title,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.ifElse(isFocused, Modifier.basicMarquee()),
                             style = MaterialTheme.typography.bodySmall.copy(
                                 LocalContentColor.current.copy(

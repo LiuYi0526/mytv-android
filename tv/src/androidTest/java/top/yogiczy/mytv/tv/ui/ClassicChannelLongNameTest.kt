@@ -49,15 +49,18 @@ class ClassicChannelLongNameTest {
     })
     private val current = channels[10]
     private val short = Channel(name = "CCTV-1", index = 20)
-    private fun showScreen(withGuide: Boolean = false, entries: ChannelList = channels) {
+    private fun showScreen(
+        entries: ChannelList = channels,
+        programmeTitle: ((Channel) -> String)? = null,
+    ) {
         val playing = entries[10]
         val groups = ChannelGroupList(listOf(
             ChannelGroup("热门比赛", entries), ChannelGroup("短名称", ChannelList(listOf(short))),
         ))
         val now = System.currentTimeMillis()
-        val epgs = if (withGuide) EpgList(entries.map {
-            Epg(listOf(it.name), programmeList = EpgProgrammeList(listOf(
-                EpgProgramme(now - 60_000, now + 3_600_000, "正在直播的比赛"),
+        val epgs = if (programmeTitle != null) EpgList(entries.map { channel ->
+            Epg(listOf(channel.name), programmeList = EpgProgrammeList(listOf(
+                EpgProgramme(now - 60_000, now + 3_600_000, programmeTitle(channel)),
             )))
         }) else EpgList()
         compose.setContent {
@@ -146,9 +149,28 @@ class ClassicChannelLongNameTest {
     }
 
     @Test fun currentProgrammeKeepsTheNameToOneLine() {
-        showScreen(withGuide = true)
+        showScreen { "正在直播的比赛" }
         compose.waitUntil(5_000) { textLayout(current.name).lineCount == 1 }
         assertEquals(1, textLayout(channels[11].name).lineCount)
         assertTrue(compose.onAllNodesWithText("正在直播的比赛").fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test fun longProgrammeTitleShowsEllipsisWhenUnfocused() {
+        val longTitle = "戀戀不忘的我們 第13集 - 頂配顏值男女共赴浪漫約會 回顧精彩片段 本週節目重播 "
+            .repeat(3).trimEnd()
+        val nextChannel = channels[11]
+        showScreen { if (it == nextChannel) longTitle else "正在直播的比赛" }
+
+        val layout = textLayout(longTitle)
+        assertEquals(1, layout.lineCount)
+        assertTrue(layout.isLineEllipsized(0))
+
+        press(Key.DirectionDown)
+        awaitFocus(nextChannel.name)
+        assertTrue("The focused title must lay out the full text for marquee", !textLayout(longTitle).hasVisualOverflow)
+
+        press(Key.DirectionUp)
+        awaitFocus(current.name)
+        assertTrue(textLayout(longTitle).isLineEllipsized(0))
     }
 }
