@@ -103,7 +103,9 @@ internal class AribCaptionController(
 
     fun select(index: Int?) {
         if (closed) return
-        desiredIndex = index?.takeIf { id -> tracks.any { it.index == id } }
+        val selection = index?.takeIf { id -> tracks.any { it.index == id } }
+        if (desiredIndex == selection) return
+        desiredIndex = selection
         presentation?.cancel()
         onCues(emptyList())
         onTracksChanged()

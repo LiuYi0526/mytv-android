@@ -25,6 +25,7 @@ import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList.Companion.ch
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLineList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelList
+import top.yogiczy.mytv.core.data.entities.channel.ChannelSubtitleSelection
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.displayGuide
@@ -43,6 +44,7 @@ import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerState
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerDisplayMode
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
+import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.rememberVideoPlayerState
 import kotlin.math.max
 import kotlin.math.min
@@ -328,7 +330,10 @@ class MainContentState(
             (lineIdx == _currentChannelLineIdx || positionChanged)) {
             _currentChannel = channel
             restoreDisplayMode()
-            if (positionChanged) settingsViewModel.recordChannelWatch(channel)
+            if (positionChanged) {
+                videoPlayerState.restoreSubtitleSelection(currentSubtitleSelection())
+                settingsViewModel.recordChannelWatch(channel)
+            }
             return
         }
 
@@ -355,7 +360,7 @@ class MainContentState(
             videoPlayerState.stop()
         } else {
             playbackRequestId++
-            videoPlayerState.prepare(line, playbackRequest?.range)
+            prepareCurrentChannel(line, playbackRequest?.range)
         }
         restoreDisplayMode()
     }
@@ -363,6 +368,21 @@ class MainContentState(
     private fun restoreDisplayMode() {
         videoPlayerState.displayMode = settingsViewModel.channelDisplayMode(
             currentChannel, channelGroupListProvider().channelList)
+    }
+
+    private fun prepareCurrentChannel(line: ChannelLine, playbackRange: PlaybackRange?) {
+        videoPlayerState.prepare(line, playbackRange, currentSubtitleSelection(), ChannelSubtitleSelection.lineId(currentChannelLine.url))
+    }
+
+    private fun currentSubtitleSelection() = Configs.channelSubtitleSelections.selection(
+        settingsViewModel.iptvSourceCurrent, currentChannel, channelGroupListProvider().channelList,
+    )
+
+    internal fun selectSubtitleTrack(track: VideoPlayer.Metadata.Subtitle?) {
+        val selection = videoPlayerState.selectSubtitleTrack(track) ?: return
+        Configs.channelSubtitleSelections = Configs.channelSubtitleSelections.remember(
+            settingsViewModel.iptvSourceCurrent, currentChannel, channelGroupListProvider().channelList, selection,
+        )
     }
 
     fun playProgrammeFromStart(programme: EpgProgramme) {
@@ -429,7 +449,7 @@ class MainContentState(
         if (playbackSessionStartAt == null) playbackSessionStartAt = programme.startAt
         _currentPlaybackEpgProgramme = programme
         playbackRequestId++
-        videoPlayerState.prepare(request.line, request.range)
+        prepareCurrentChannel(request.line, request.range)
         videoPlayerState.displayMode = displayMode
         if (!shouldPlay) videoPlayerState.pause()
         return true

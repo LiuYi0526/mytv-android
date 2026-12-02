@@ -225,6 +225,7 @@ class SettingsViewModel : ViewModel() {
         Configs.iptvChannelHistory = iptvChannelHistory
         channelDisplayModes = channelDisplayModes.updateSource(old, updated)
         Configs.videoPlayerChannelDisplayModes = channelDisplayModes
+        Configs.channelSubtitleSelections = Configs.channelSubtitleSelections.updateSource(old, updated)
     }
 
     fun recordChannelWatch(channel: Channel) {

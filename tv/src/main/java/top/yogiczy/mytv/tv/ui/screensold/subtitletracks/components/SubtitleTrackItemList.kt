@@ -28,11 +28,15 @@ fun SubtitleTrackItemList(
     trackListProvider: () -> List<VideoPlayer.Metadata.Subtitle> = { emptyList() },
     onSelected: (VideoPlayer.Metadata.Subtitle?) -> Unit = {},
     onUserAction: () -> Unit = {},
+    showDefault: Boolean = false,
 ) {
     val trackList = trackListProvider()
+    val activeTrack = trackList.indexOfFirst { it.isSelected == true }
+    val closed = activeTrack < 0
+    val defaultOff = showDefault && trackList.none { it.isDefault }
 
     val listState =
-        rememberLazyListState(max(0, trackList.indexOfFirst { it.isSelected == true } - 2))
+        rememberLazyListState(max(0, activeTrack - 2))
 
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }
@@ -50,15 +54,15 @@ fun SubtitleTrackItemList(
             ListItem(
                 modifier = modifier
                     .ifElse(
-                        trackList.all { it.isSelected != true },
+                        closed,
                         Modifier.focusOnLaunchedSaveable()
                     )
                     .handleKeyEvents(onSelect = { onSelected(null) }),
                 selected = false,
                 onClick = {},
-                headlineContent = { Text("关闭") },
+                headlineContent = { SubtitleOptionTitle("关闭", defaultOff) },
                 trailingContent = {
-                    RadioButton(selected = trackList.all { it.isSelected != true }, onClick = {})
+                    RadioButton(selected = closed, onClick = { onSelected(null) })
                 },
             )
         }
@@ -67,6 +71,7 @@ fun SubtitleTrackItemList(
             SubtitleTrackItem(
                 trackProvider = { track },
                 onSelected = { onSelected(track) },
+                showDefault = showDefault,
             )
         }
     }

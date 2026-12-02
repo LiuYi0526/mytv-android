@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelDisplayModeList
+import top.yogiczy.mytv.core.data.entities.channel.ChannelSubtitleSelectionList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelFavoriteList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelHistoryList
 import top.yogiczy.mytv.core.data.entities.control.ControlKeyActions
@@ -199,6 +200,7 @@ object Configs {
         VIDEO_PLAYER_DISPLAY_MODE,
 
         VIDEO_PLAYER_CHANNEL_DISPLAY_MODES,
+        VIDEO_PLAYER_CHANNEL_SUBTITLE_SELECTIONS,
 
         /** 播放器 强制音频软解 */
         VIDEO_PLAYER_FORCE_AUDIO_SOFT_DECODE,
@@ -634,6 +636,13 @@ object Configs {
                 SP.getString(KEY.VIDEO_PLAYER_CHANNEL_DISPLAY_MODES.name, "{}"))
         }.getOrDefault(ChannelDisplayModeList())
         set(value) = SP.putString(KEY.VIDEO_PLAYER_CHANNEL_DISPLAY_MODES.name, Globals.json.encodeToString(value))
+
+    internal var channelSubtitleSelections: ChannelSubtitleSelectionList
+        get() = runCatching {
+            Globals.json.decodeFromString<ChannelSubtitleSelectionList>(
+                SP.getString(KEY.VIDEO_PLAYER_CHANNEL_SUBTITLE_SELECTIONS.name, "{}"))
+        }.getOrDefault(ChannelSubtitleSelectionList())
+        set(value) = SP.putString(KEY.VIDEO_PLAYER_CHANNEL_SUBTITLE_SELECTIONS.name, Globals.json.encodeToString(value))
 
     /** 播放器 强制音频软解 */
     var videoPlayerForceAudioSoftDecode: Boolean

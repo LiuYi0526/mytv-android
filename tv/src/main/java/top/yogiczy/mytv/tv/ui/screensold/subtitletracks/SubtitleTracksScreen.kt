@@ -21,6 +21,7 @@ fun SubtitleTracksScreen(
     trackListProvider: () -> List<VideoPlayer.Metadata.Subtitle> = { emptyList() },
     onTrackChanged: (VideoPlayer.Metadata.Subtitle?) -> Unit = {},
     onClose: () -> Unit = {},
+    showDefault: Boolean = false,
 ) {
     val screenAutoCloseState = rememberScreenAutoCloseState(onTimeout = onClose)
 
@@ -35,6 +36,7 @@ fun SubtitleTracksScreen(
             trackListProvider = trackListProvider,
             onSelected = onTrackChanged,
             onUserAction = { screenAutoCloseState.active() },
+            showDefault = showDefault,
         )
     }
 }

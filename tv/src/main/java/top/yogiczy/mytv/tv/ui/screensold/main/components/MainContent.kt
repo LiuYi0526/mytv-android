@@ -55,6 +55,7 @@ import top.yogiczy.mytv.tv.ui.screensold.quickop.QuickOpScreen
 import top.yogiczy.mytv.tv.ui.screensold.quickop.QuickOpNavigationState
 import top.yogiczy.mytv.tv.ui.screensold.subtitletracks.SubtitleTracksScreen
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerScreen
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.Media3VideoPlayer
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.rememberVideoPlayerState
 import top.yogiczy.mytv.tv.ui.screensold.videoplayercontroller.VideoPlayerControllerScreen
@@ -485,9 +486,10 @@ fun MainContent(
         SubtitleTracksScreen(
             trackListProvider = { videoPlayerState.metadata.subtitleTracks },
             onTrackChanged = {
-                videoPlayerState.selectSubtitleTrack(it)
+                mainContentState.selectSubtitleTrack(it)
                 closeToolbarChild("subtitle") { mainContentState.isSubtitleTracksScreenVisible = false }
             },
+            showDefault = videoPlayerState.instance is Media3VideoPlayer && videoPlayerState.tracksReady,
             onClose = { closeToolbarChild("subtitle") { mainContentState.isSubtitleTracksScreenVisible = false } },
         )
     }
