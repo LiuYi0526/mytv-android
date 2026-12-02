@@ -2,6 +2,8 @@ package top.yogiczy.mytv.tv.ui.screensold.videoplayer.player
 
 import android.content.Context
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.view.SurfaceView
 import android.view.TextureView
 import androidx.annotation.OptIn
@@ -112,6 +114,11 @@ class Media3VideoPlayer(
 
     private val onCuesListeners = mutableListOf<(ImmutableList<Cue>) -> Unit>()
     private var currentCues = ImmutableList.of<Cue>()
+    @Volatile
+    internal var subtitleRevision = 0
+        private set
+    @Volatile private var subtitlePreviewListener: ((List<String>) -> Unit)? = null
+    private val subtitlePreviewHandler by lazy { Handler(Looper.getMainLooper()) }
     private var aribCaptions: AribCaptionController? = null
     private var subtitleSelection: ChannelSubtitleSelection? = null
     private var subtitleLineId: String? = null
@@ -124,10 +131,32 @@ class Media3VideoPlayer(
         onCuesListeners.forEach { it(cues) }
     }
 
+    private fun clearCues() {
+        subtitleRevision++
+        triggerCues(ImmutableList.of())
+    }
+
     fun onCues(listener: (ImmutableList<Cue>) -> Unit): () -> Unit {
         onCuesListeners.add(listener)
         listener(currentCues)
         return { onCuesListeners.remove(listener) }
+    }
+
+    internal fun onSubtitlePreview(listener: (List<String>) -> Unit): () -> Unit {
+        subtitlePreviewListener = listener
+        return { if (subtitlePreviewListener === listener) subtitlePreviewListener = null }
+    }
+
+    private fun subtitlePreviewFor(source: SampleStatsMediaSource): ((List<String>) -> Unit)? {
+        val listener = subtitlePreviewListener ?: return null
+        val revision = subtitleRevision
+        return { texts ->
+            subtitlePreviewHandler.post {
+                if (statsSource === source && subtitleRevision == revision && subtitlePreviewListener === listener) {
+                    listener(texts)
+                }
+            }
+        }
     }
 
     private fun getPlayer(): ExoPlayer {
@@ -206,7 +235,7 @@ class Media3VideoPlayer(
         val seekPosition = videoPlayer.currentPosition.takeIf {
             playbackRange == null && videoPlayer.isCurrentMediaItemSeekable && !videoPlayer.isCurrentMediaItemLive
         }
-        triggerCues(ImmutableList.of())
+        clearCues()
         videoPlayer.removeListener(playerListener)
         videoPlayer.removeAnalyticsListener(metadataListener)
         videoPlayer.removeAnalyticsListener(eventLogger)
@@ -419,7 +448,9 @@ class Media3VideoPlayer(
         updatePositionJob = null
         val uri = Uri.parse(currentChannelLine.playableUrl)
         val resolvedContentType = Media3ContentType.resolve(uri, currentChannelLine.manifestType, contentType)
-        val mediaSource = getMediaSource(resolvedContentType)?.let(::SampleStatsMediaSource)
+        val mediaSource = getMediaSource(resolvedContentType)?.let {
+            SampleStatsMediaSource(it, ::subtitlePreviewFor)
+        }
         statsSource = mediaSource
 
         if (mediaSource != null) {
@@ -520,6 +551,7 @@ class Media3VideoPlayer(
 
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
             if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) {
+                clearCues()
                 aribCaptions?.reset(keepSelection = true)
             }
         }
@@ -887,8 +919,9 @@ class Media3VideoPlayer(
         aribCaptions = null
         playbackCookies.clear()
         redirectHeaders.clear()
-        triggerCues(ImmutableList.of())
+        clearCues()
         onCuesListeners.clear()
+        subtitlePreviewListener = null
         videoPlayer.removeListener(playerListener)
         videoPlayer.removeAnalyticsListener(metadataListener)
         videoPlayer.removeAnalyticsListener(eventLogger)
@@ -909,7 +942,7 @@ class Media3VideoPlayer(
         subtitleTracksReady = false
         subtitleSelection = selection
         subtitleLineId = lineId
-        triggerCues(ImmutableList.of())
+        clearCues()
         if (Configs.videoPlayerStopPreviousMediaItem)
             videoPlayer.stop()
 
@@ -1005,7 +1038,7 @@ class Media3VideoPlayer(
     override fun stop() {
         statsSource = null
         resetInitialHlsResponse()
-        triggerCues(ImmutableList.of())
+        clearCues()
         videoPlayer.stop()
         updatePositionJob?.cancel()
         super.stop()
@@ -1102,7 +1135,7 @@ class Media3VideoPlayer(
         val changed = parameters != current || aribCaptions?.selectedIndex != aribIndex
         applyingSubtitleSelection = true
         try {
-            if (changed) triggerCues(ImmutableList.of())
+            if (changed) clearCues()
             if (parameters != current) videoPlayer.trackSelectionParameters = parameters
             aribCaptions?.select(aribIndex)
         } finally {

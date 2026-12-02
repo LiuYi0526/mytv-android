@@ -47,7 +47,7 @@ internal fun SettingsHeadersItem(value: String, onChange: (String) -> Unit) {
 }
 
 @Composable
-private fun SettingsRequestTextItem(
+internal fun SettingsRequestTextItem(
     title: String,
     value: String,
     description: String,
@@ -55,6 +55,9 @@ private fun SettingsRequestTextItem(
     multiline: Boolean = false,
     invalidValue: Boolean = false,
     validationError: (String) -> String? = { null },
+    uri: Boolean = false,
+    secret: Boolean = false,
+    allowRemoteConfig: Boolean = true,
     onChange: (String) -> Unit,
 ) {
     var visible by remember { mutableStateOf(false) }
@@ -68,7 +71,7 @@ private fun SettingsRequestTextItem(
         supportingContent = description,
         trailingContent = {
             Text(
-                text = value.ifBlank { "未设置" },
+                text = if (secret && value.isNotEmpty()) "已设置" else value.ifBlank { "未设置" },
                 modifier = Modifier.widthIn(max = 410.dp),
                 maxLines = if (multiline) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
@@ -90,8 +93,10 @@ private fun SettingsRequestTextItem(
                 title = title,
                 initial = value,
                 multiline = multiline,
+                uri = uri,
                 description = editorDescription,
-                onScanQrCode = { scanQrCode = true },
+                secret = secret,
+                onScanQrCode = if (allowRemoteConfig) ({ scanQrCode = true }) else null,
                 validationError = validationError,
                 onDismiss = { visible = false },
                 onConfirm = {

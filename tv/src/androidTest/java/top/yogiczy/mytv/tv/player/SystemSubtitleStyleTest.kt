@@ -18,10 +18,66 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.components.PlaybackSubtitleView
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.components.createSystemSubtitleView
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.translation.SubtitlePresentation
 
 @OptIn(UnstableApi::class)
 class SystemSubtitleStyleTest {
+    @Test
+    fun attributionOffsetsOnlyOverlappingCaptionsWithoutResizingThem() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val cue = Cue.Builder()
+                .setText("Ladies and gentlemen, would you join us\nfor the next part of the evening?\n各位，欢迎一起参加今晚的下一项活动。")
+                .setLine(1f, Cue.LINE_TYPE_FRACTION)
+                .setLineAnchor(Cue.ANCHOR_TYPE_END)
+                .build()
+            val view = PlaybackSubtitleView(instrumentation.targetContext)
+            val captions = view.getChildAt(0)
+            val attribution = view.getChildAt(1)
+            for ((width, height) in listOf(960 to 432, 2134 to 1200)) {
+                view.setPresentation(SubtitlePresentation(listOf(cue), needsGoogleAttribution = true))
+                render(view, width, height).recycle()
+                assertEquals(View.VISIBLE, attribution.visibility)
+                assertTrue(attribution.width > 0)
+                assertEquals(height, captions.height)
+                assertTrue("The caption should move above the attribution", captions.translationY < 0f)
+                val original = render(captions, width, height)
+                try {
+                    val lastCaptionRow = (height - 1 downTo 0).first { y ->
+                        (attribution.left until attribution.right).any { x ->
+                            Color.alpha(original.getPixel(x, y)) != 0
+                        }
+                    }
+                    assertTrue(lastCaptionRow >= attribution.top)
+                    assertTrue(lastCaptionRow + captions.translationY < attribution.top)
+                } finally {
+                    original.recycle()
+                }
+                assertTrue(attribution.bottom <= height)
+
+                val raisedCue = cue.buildUpon().setText("They are being paid for the videos.\n有人花钱请他们制作这些视频。")
+                    .setLine(-5f, Cue.LINE_TYPE_NUMBER).build()
+                view.setPresentation(SubtitlePresentation(listOf(raisedCue), needsGoogleAttribution = true))
+                render(view, width, height).recycle()
+                assertEquals(View.VISIBLE, attribution.visibility)
+                assertEquals("Leave the original viewport when the badge fits", height, captions.height)
+                assertEquals(0f, captions.translationY, 0f)
+
+                view.setPresentation(SubtitlePresentation(listOf(cue), needsGoogleAttribution = true))
+                render(view, width, height).recycle()
+                assertTrue(captions.translationY < 0f)
+
+                view.setPresentation(SubtitlePresentation(listOf(cue)))
+                render(view, width, height).recycle()
+                assertEquals(View.GONE, attribution.visibility)
+                assertEquals(height, captions.height)
+                assertEquals(0f, captions.translationY, 0f)
+            }
+        }
+    }
+
     @Test
     fun rendersSystemStyleOrMedia3DefaultAtPhoneAndTvViewportSizes() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()

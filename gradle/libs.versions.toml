@@ -13,7 +13,9 @@ lifecycleRuntimeKtx = "2.8.6"
 activityCompose = "1.9.3"
 composeBom = "2026.02.00"
 media3 = "1.11.1"
+mlkitTranslate = "17.0.3"
 okhttp = "4.12.0"
+opencc4j = "1.14.0"
 qrose = "1.0.1"
 kotlinx-serialization = "1.7.2"
 ksp = "2.0.0-1.0.21"
@@ -51,9 +53,11 @@ androidx-media3-exoplayer-dash = { group = "androidx.media3", name = "media3-exo
 androidx-media3-ui = { group = "androidx.media3", name = "media3-ui", version.ref = "media3" }
 androidx-media3-datasource-okhttp = { group = "androidx.media3", name = "media3-datasource-okhttp", version.ref = "media3" }
 androidx-media3-datasource-rtmp = { group = "androidx.media3", name = "media3-datasource-rtmp", version.ref = "media3" }
+mlkit-translate = { module = "com.google.mlkit:translate", version.ref = "mlkitTranslate" }
 kotlinx-collections-immutable = { module = "org.jetbrains.kotlinx:kotlinx-collections-immutable", version.ref = "kotlinxCollectionsImmutable" }
 kotlinx-serialization = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinx-serialization" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
+opencc4j = { module = "com.github.houbb:opencc4j", version.ref = "opencc4j" }
 mockwebserver = { module = "com.squareup.okhttp3:mockwebserver", version.ref = "okhttp" }
 qrose = { module = "io.github.alexzhirkevich:qrose", version.ref = "qrose" }
 androidasync = { module = "com.koushikdutta.async:androidasync", version.ref = "androidasync" }

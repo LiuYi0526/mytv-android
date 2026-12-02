@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
@@ -17,8 +18,11 @@ import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsOptionPickerIte
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsPickerOption
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsSeekStepItem
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsUserAgentItem
+import top.yogiczy.mytv.tv.ui.screen.settings.components.subtitleTranslationItems
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerDisplayMode
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.translation.OfflineSubtitleModel
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.translation.SubtitleTranslationSettings
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import top.yogiczy.mytv.tv.ui.utils.Configs
 
@@ -30,6 +34,9 @@ fun SettingsVideoPlayerScreen(
     onAutoOpenCorePickerConsumed: () -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
+    val context = LocalContext.current
+    val subtitleTranslation = remember(context) { SubtitleTranslationSettings.get(context) }
+    val offlineSubtitleModel = remember(context) { OfflineSubtitleModel.get(context) }
     val coreOptions = remember {
         Configs.VideoPlayerCore.entries.map { core ->
             SettingsPickerOption(
@@ -204,6 +211,7 @@ fun SettingsVideoPlayerScreen(
                 onChange = { settingsViewModel.videoPlayerHeaders = it },
             )
         }
+        subtitleTranslationItems(subtitleTranslation, offlineSubtitleModel)
     }
 }
 

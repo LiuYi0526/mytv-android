@@ -40,7 +40,9 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
@@ -56,14 +58,18 @@ internal fun SettingsTextEditor(
     multiline: Boolean = false,
     uri: Boolean = false,
     description: String? = null,
+    secret: Boolean = false,
     onScanQrCode: (() -> Unit)? = null,
     validationError: (String) -> String? = { null },
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
 ) {
-    var fieldValue by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+    val initialValue = {
         mutableStateOf(TextFieldValue(text = initial, selection = TextRange(initial.length)))
     }
+    var fieldValue by if (secret) remember(initialValue) else rememberSaveable(
+        stateSaver = TextFieldValue.Saver, init = initialValue,
+    )
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     val keyboard = LocalSoftwareKeyboardController.current
     val textFieldRequester = remember { FocusRequester() }
@@ -131,7 +137,16 @@ internal fun SettingsTextEditor(
                     },
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = color),
                 cursorBrush = SolidColor(color), singleLine = !multiline,
-                keyboardOptions = KeyboardOptions(keyboardType = if (uri) KeyboardType.Uri else KeyboardType.Text, imeAction = if (multiline) ImeAction.Default else ImeAction.Done),
+                visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = when {
+                        secret -> KeyboardType.Password
+                        uri -> KeyboardType.Uri
+                        else -> KeyboardType.Text
+                    },
+                    imeAction = if (multiline) ImeAction.Default else ImeAction.Done,
+                    autoCorrectEnabled = if (secret) false else null,
+                ),
                 keyboardActions = KeyboardActions(onDone = { confirm() }),
             )
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }

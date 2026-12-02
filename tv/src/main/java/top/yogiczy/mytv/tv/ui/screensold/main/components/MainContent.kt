@@ -7,8 +7,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.delay
 import top.yogiczy.mytv.tv.ChannelPlaybackControls
@@ -58,6 +61,7 @@ import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerScreen
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.Media3VideoPlayer
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.rememberVideoPlayerState
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.translation.SubtitleTranslationMode
 import top.yogiczy.mytv.tv.ui.screensold.videoplayercontroller.VideoPlayerControllerScreen
 import top.yogiczy.mytv.tv.ui.screensold.videoplayerdiaplaymode.VideoPlayerDisplayModeScreen
 import top.yogiczy.mytv.tv.ui.screensold.videotracks.VideoTracksScreen
@@ -83,6 +87,7 @@ fun MainContent(
     val pictureInPictureHost = LocalPictureInPictureHost.current
     val inPictureInPicture = pictureInPictureHost?.playbackInPictureInPicture == true
     val quickOpNavigation = remember { QuickOpNavigationState() }
+    var subtitleTranslationMode by rememberSaveable { mutableStateOf(SubtitleTranslationMode.OFF) }
 
     val videoPlayerState = rememberVideoPlayerState(
         defaultDisplayModeProvider = { settingsViewModel.videoPlayerDisplayMode },
@@ -235,6 +240,7 @@ fun MainContent(
             state = videoPlayerState,
             surfaceVisible = videoSurfaceVisible,
             showMetadataProvider = { !inPictureInPicture && settingsViewModel.debugShowVideoPlayerMetadata },
+            subtitleTranslationMode = subtitleTranslationMode,
         )
 
         Visibility({ mainContentState.currentChannelLine.url.startsWith("webview://") }) {
@@ -491,6 +497,11 @@ fun MainContent(
             },
             showDefault = videoPlayerState.instance is Media3VideoPlayer && videoPlayerState.tracksReady,
             onClose = { closeToolbarChild("subtitle") { mainContentState.isSubtitleTracksScreenVisible = false } },
+            translationMode = subtitleTranslationMode.takeIf { videoPlayerState.instance is Media3VideoPlayer },
+            onTranslationModeChanged = { mode ->
+                subtitleTranslationMode = mode
+                closeToolbarChild("subtitle") { mainContentState.isSubtitleTracksScreenVisible = false }
+            },
         )
     }
 
