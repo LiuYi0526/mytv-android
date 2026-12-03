@@ -161,8 +161,14 @@ class HlsManifestTypeTest {
     @Test fun ordinaryTsUrlStillPreparesAsProgressiveMedia() =
         checkPreparation(null, redirect = false, entryPath = "/entry.ts", sourceKind = C.CONTENT_TYPE_OTHER)
 
+    @Test fun redirectedTsReportsTheProgressiveEntryAddress() =
+        checkPreparation(null, redirect = true, entryPath = "/entry.ts", sourceKind = C.CONTENT_TYPE_OTHER)
+
     @Test fun explicitDashStillPreparesAnExtensionlessManifest() =
         checkPreparation("mpd", redirect = false, sourceKind = C.CONTENT_TYPE_DASH)
+
+    @Test fun redirectedDashReportsTheManifestEntryAddress() =
+        checkPreparation("mpd", redirect = true, sourceKind = C.CONTENT_TYPE_DASH)
 
     private fun checkPreparation(hint: String?, redirect: Boolean, entryPath: String = "/entry",
         expectedPrepares: Int = 1, invalidSegment: Boolean = false, sourceKind: Int = C.CONTENT_TYPE_HLS,
@@ -176,6 +182,7 @@ class HlsManifestTypeTest {
         val completed = CountDownLatch(1)
         val failure = AtomicReference<VideoPlayer.PlaybackException>()
         val manifest = AtomicReference<Any>()
+        val metadata = AtomicReference<VideoPlayer.Metadata>()
         val prepares = AtomicInteger()
         val prefs = SP.getInstance(instrumentation.context)
         var player: Media3VideoPlayer? = null
@@ -195,6 +202,7 @@ class HlsManifestTypeTest {
                     player = engine
                     engine.initialize()
                     engine.onPrepared { prepares.incrementAndGet() }
+                    engine.onMetadata { metadata.set(it) }
                     engine.onError { if (it != null) { failure.set(it); completed.countDown() } }
                     val field = Media3VideoPlayer::class.java.getDeclaredField("videoPlayer").apply { isAccessible = true }
                     val exo = field.get(engine) as ExoPlayer
@@ -233,6 +241,10 @@ class HlsManifestTypeTest {
                     }
                 }
                 assertEquals("Unexpected container re-preparation", expectedPrepares, prepares.get())
+                val host = server.url().substringBefore(entryPath).replace("user:pass@", "")
+                val finalHost = if (crossOrigin) host.replace("127.0.0.1", "localhost") else host
+                assertEquals("$host$entryPath?$ENTRY_QUERY", metadata.get().originalAddress)
+                assertEquals(if (redirect) "$finalHost/nested/playlist?session=first" else null, metadata.get().redirectedAddress)
                 val requests = synchronized(server.requests) { server.requests.toList() }
                 val entryRequests = requests.count { it.path == entryPath }
                 // Progressive TS may reopen for duration/position probing without changing
@@ -242,6 +254,7 @@ class HlsManifestTypeTest {
                 if (redirect) {
                     val loads = requests.count { it.path == "/nested/playlist" }
                     if (refresh) assertTrue("A live refresh incorrectly reused stale data", loads >= 2)
+                    else if (sourceKind == C.CONTENT_TYPE_OTHER) assertTrue(loads >= 1)
                     else assertEquals(1, loads)
                 }
                 if (master) assertEquals(1, requests.count { it.path == "/nested/variant" })
@@ -290,6 +303,10 @@ class HlsManifestTypeTest {
                     }) Thread.sleep(20)
                     val nextRequests = synchronized(server.requests) { server.requests.toList() }
                     assertTrue("Next channel did not load media", nextRequests.any { it.path.endsWith("segment.ts") })
+                    if (headerMode == HeaderMode.REDIRECT) {
+                        assertEquals("$host/plain", metadata.get().originalAddress)
+                        assertNull("The new channel inherited the last redirect", metadata.get().redirectedAddress)
+                    }
                     nextRequests.forEach {
                         assertEquals("https://global.test/", it.headers["referer"])
                         assertEquals("https://global.test", it.headers["origin"])
@@ -403,7 +420,11 @@ class HlsManifestTypeTest {
                 if (!server.isClosed) failure.set(error)
             }
         }
-        fun url() = "http://user:pass@127.0.0.1:${server.localPort}$entryPath?token=a=b"
+        fun url() = "http://user:pass@127.0.0.1:${server.localPort}$entryPath?$ENTRY_QUERY"
         override fun close() { server.close(); worker.join(1_000) }
+    }
+
+    private companion object {
+        const val ENTRY_QUERY = "token=a=b&mode=ts%2Fhls&token=extra&flag"
     }
 }

@@ -145,7 +145,12 @@ private fun VideoPlayerScreenCover(
     Box(modifier = modifier.fillMaxSize()) {
         Visibility(showMetadataProvider) {
             VideoPlayerMetadata(
-                modifier = Modifier.padding(start = childPadding.start, top = childPadding.top),
+                modifier = Modifier.padding(
+                    start = childPadding.start,
+                    top = childPadding.top,
+                    end = childPadding.end,
+                    bottom = childPadding.bottom,
+                ),
                 metadataProvider = metadataProvider,
                 statsProvider = statsProvider,
             )

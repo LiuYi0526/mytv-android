@@ -4,6 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -28,6 +31,7 @@ internal fun VideoPlayerMetadata(
     statsProvider: () -> VideoPlayer.RealtimeStats = { VideoPlayer.RealtimeStats() },
 ) {
     val metadata = metadataProvider()
+    val scrollState = rememberScrollState()
     val stats by produceState(VideoPlayer.RealtimeStats(), statsProvider) {
         while (true) {
             value = statsProvider()
@@ -45,7 +49,8 @@ internal fun VideoPlayerMetadata(
                     MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
                     MaterialTheme.shapes.medium,
                 )
-                .padding(8.dp),
+                .padding(8.dp)
+                .verticalScroll(scrollState, enabled = scrollState.maxValue > 0),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             metadata.video?.let { nnVideo ->
@@ -53,6 +58,7 @@ internal fun VideoPlayerMetadata(
                     Text("视频", style = MaterialTheme.typography.titleMedium)
                     Column(modifier = Modifier.padding(start = 10.dp)) {
                         nnVideo.width?.let { nnWidth -> Text("分辨率: ${nnWidth}x${nnVideo.height}") }
+                        Text("扫描方式: ${stats.videoScanType?.label ?: "未知"}")
                         Text("颜色空间: ${nnVideo.color?.description ?: "未知"}")
                         nnVideo.color?.bitDepthDescription?.let { Text("位深: $it") }
                         val frameRate = nnVideo.frameRate?.takeIf { it.isFinite() && it > 0 }
@@ -77,7 +83,27 @@ internal fun VideoPlayerMetadata(
                     }
                 }
             }
+
+            metadata.originalAddress?.let { original ->
+                Column(
+                    modifier = Modifier.widthIn(max = 640.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    PlaybackAddressText("原地址", original)
+                    metadata.redirectedAddress?.let { redirected ->
+                        PlaybackAddressText("跳转后地址", redirected)
+                    }
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun PlaybackAddressText(label: String, address: String) {
+    Column {
+        Text(label)
+        Text(address)
     }
 }
 

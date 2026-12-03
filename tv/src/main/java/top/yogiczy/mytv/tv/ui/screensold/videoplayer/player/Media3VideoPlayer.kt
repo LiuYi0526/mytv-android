@@ -52,9 +52,11 @@ import androidx.media3.exoplayer.util.EventLogger
 import androidx.media3.extractor.metadata.id3.PrivFrame
 import com.google.common.collect.ImmutableList
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
 import top.yogiczy.mytv.core.data.entities.channel.ChannelSubtitleSelection
@@ -99,6 +101,7 @@ class Media3VideoPlayer(
     private var textureView: TextureView? = null
 
     private var currentChannelLine = ChannelLine()
+    private var playbackAddressRequestId = 0L
     private var playbackCookies = PlaybackCookieJar()
     private var redirectHeaders = HttpRedirectHeaders()
     private var initialHlsResponse = HlsInitialResponse()
@@ -360,9 +363,7 @@ class Media3VideoPlayer(
         return ClearKeyPlayback(manager, keyIds, sampleKeys)
     }
 
-    private fun getMediaSource(contentType: Int): MediaSource? {
-        val playableUrl = currentChannelLine.playableUrl
-        val uri = Uri.parse(HttpBasicAuth.parse(playableUrl)?.url?.toString() ?: playableUrl)
+    private fun getMediaSource(contentType: Int, uri: Uri, onEntryResponse: (Uri) -> Unit): MediaSource? {
         val mediaItem = MediaItem.fromUri(uri)
         mediaSourceFactory?.let { return it.createMediaSource(mediaItem) }
 
@@ -375,7 +376,9 @@ class Media3VideoPlayer(
                 val clearKey = if (ClearKeyLicense.isSupported(currentChannelLine.licenseType))
                     createClearKeyPlayback(readSampleKeys = true) ?: return null
                 else null
-                val factory = HlsMediaSource.Factory(initialHlsResponse.replayingFactory(dataSourceFactory))
+                val factory = HlsMediaSource.Factory(
+                    initialHlsResponse.replayingFactory(dataSourceFactory).observePlaybackEntry(uri, onEntryResponse),
+                )
                     .setPlaylistParserFactory(HlsPlaylistParserFactoryCompat(
                         inlineCbcsEnabled = !clearKey?.sampleKeys.isNullOrEmpty(),
                     ))
@@ -394,10 +397,11 @@ class Media3VideoPlayer(
                     createClearKeyPlayback(readSampleKeys = true) ?: return null
                 else null
                 val sampleKeys = clearKey?.sampleKeys.orEmpty()
-                val factory = if (sampleKeys.isEmpty()) DashMediaSource.Factory(dataSourceFactory)
+                val observedFactory = dataSourceFactory.observePlaybackEntry(uri, onEntryResponse)
+                val factory = if (sampleKeys.isEmpty()) DashMediaSource.Factory(observedFactory)
                     else DashMediaSource.Factory(
-                        DefaultDashChunkSource.Factory(ClearKeyDashChunkExtractorFactory(sampleKeys), dataSourceFactory, 1),
-                        dataSourceFactory,
+                        DefaultDashChunkSource.Factory(ClearKeyDashChunkExtractorFactory(sampleKeys), observedFactory, 1),
+                        observedFactory,
                     )
                 factory.setSubtitleParserFactory(DashSubtitleParserFactory())
                 var dashMediaItem = mediaItem
@@ -430,7 +434,7 @@ class Media3VideoPlayer(
             C.CONTENT_TYPE_OTHER -> {
                 val factory = if (Media3ContentType.explicit(currentChannelLine.manifestType) == null)
                     initialHlsResponse.detectingFactory(dataSourceFactory) else dataSourceFactory
-                ProgressiveMediaSource.Factory(factory, MmtExtractorsFactory(forceMmt))
+                ProgressiveMediaSource.Factory(factory.observePlaybackEntry(uri, onEntryResponse), MmtExtractorsFactory(forceMmt))
                     .createMediaSource(mediaItem)
             }
 
@@ -448,9 +452,23 @@ class Media3VideoPlayer(
         applySubtitleTrack(null, disabled = subtitleSelection?.let { it.track == null } == true)
         updatePositionJob?.cancel()
         updatePositionJob = null
-        val uri = Uri.parse(currentChannelLine.playableUrl)
+        val playableUrl = currentChannelLine.playableUrl
+        val uri = Uri.parse(HttpBasicAuth.parse(playableUrl)?.url?.toString() ?: playableUrl)
         val resolvedContentType = Media3ContentType.resolve(uri, currentChannelLine.manifestType, contentType)
-        val mediaSource = getMediaSource(resolvedContentType)?.let {
+        val addressRequestId = ++playbackAddressRequestId
+        val entryHttpUrl = uri.toString().substringBefore('#').toHttpUrlOrNull()
+        val mediaSource = getMediaSource(resolvedContentType, uri) { responseUri ->
+            val responseHttpUrl = responseUri.toString().substringBefore('#').toHttpUrlOrNull()
+            val redirectedAddress = responseUri.takeIf {
+                entryHttpUrl != null && responseHttpUrl != null && responseHttpUrl != entryHttpUrl
+            }?.toDiagnosticAddress()
+            coroutineScope.launch(Dispatchers.Main.immediate) {
+                if (addressRequestId == playbackAddressRequestId && metadata.redirectedAddress != redirectedAddress) {
+                    metadata = metadata.copy(redirectedAddress = redirectedAddress)
+                    triggerMetadata(metadata)
+                }
+            }
+        }?.let {
             SampleStatsMediaSource(it, ::subtitlePreviewFor)
         }
         statsSource = mediaSource
@@ -458,6 +476,11 @@ class Media3VideoPlayer(
         if (mediaSource != null) {
             contentTypeAttempts[resolvedContentType] = true
             triggerPrepared()
+        }
+        metadata = metadata.copy(originalAddress = uri.toDiagnosticAddress().ifEmpty { null }, redirectedAddress = null)
+        triggerMetadata(metadata)
+
+        if (mediaSource != null) {
             if (playbackRange != null) {
                 pendingPlaybackPositionAt = playbackPositionAt ?: playbackRange!!.sourceStartAt
                 videoPlayer.playWhenReady = false
@@ -915,6 +938,7 @@ class Media3VideoPlayer(
     }
 
     override fun release() {
+        playbackAddressRequestId++
         statsSource = null
         initialHlsResponse.close()
         aribCaptions?.close()
@@ -1035,9 +1059,10 @@ class Media3VideoPlayer(
     }
 
     internal override fun realtimeStats(): RealtimeStats =
-        statsSource?.takeIf { videoPlayer.isPlaying }?.stats() ?: RealtimeStats()
+        statsSource?.stats(videoPlayer.isPlaying) ?: RealtimeStats()
 
     override fun stop() {
+        playbackAddressRequestId++
         statsSource = null
         resetInitialHlsResponse()
         clearCues()

@@ -24,13 +24,17 @@ internal class SampleStatsMediaSource(
     @Volatile private var video: MeasuringStream? = null
     @Volatile private var audio: MeasuringStream? = null
 
-    fun stats(): VideoPlayer.RealtimeStats {
+    fun stats(isPlaying: Boolean): VideoPlayer.RealtimeStats {
+        val videoStream = video
+        val scanType = videoStream?.scanType
+        if (!isPlaying) return VideoPlayer.RealtimeStats(videoScanType = scanType)
         val nowMs = SystemClock.elapsedRealtime()
-        val videoReading = video?.window?.reading(nowMs)
+        val videoReading = videoStream?.window?.reading(nowMs)
         return VideoPlayer.RealtimeStats(
             videoBitrate = videoReading?.bitsPerSecond,
             audioBitrate = audio?.window?.reading(nowMs)?.bitsPerSecond,
             videoFrameRate = videoReading?.samplesPerSecond,
+            videoScanType = scanType,
         )
     }
 
@@ -103,6 +107,9 @@ internal class SampleStatsMediaSource(
     private inner class MeasuringStream(val upstream: SampleStream, val type: Int) : SampleStream by upstream {
         val window = EncodedSampleWindow()
         private var format: Format? = null
+        private var scanProbe: VideoScanProbe? = null
+        @Volatile var scanType: VideoScanType? = null
+            private set
         private val cueDecoder = if (type == C.TRACK_TYPE_TEXT) CueDecoder() else null
 
         override fun readData(holder: FormatHolder, buffer: DecoderInputBuffer, readFlags: Int): Int {
@@ -112,6 +119,11 @@ internal class SampleStatsMediaSource(
             if (result == C.RESULT_FORMAT_READ && format != holder.format) {
                 window.reset()
                 format = holder.format
+                if (type == C.TRACK_TYPE_VIDEO) {
+                    scanProbe = format?.let(VideoScanProbe::from)
+                    scanType = scanProbe?.scanType
+                    video = this
+                }
             } else if (result == C.RESULT_BUFFER_READ && !buffer.isEndOfStream &&
                 (readFlags and (SampleStream.FLAG_PEEK or SampleStream.FLAG_OMIT_SAMPLE_DATA)) == 0
             ) {
@@ -120,7 +132,14 @@ internal class SampleStatsMediaSource(
                     previewSubtitle(buffer, before, bytes)
                 } else if (bytes > 0 && buffer.timeUs != C.TIME_UNSET) {
                     window.add(bytes, buffer.timeUs, SystemClock::elapsedRealtime)
-                    if (type == C.TRACK_TYPE_VIDEO) video = this else audio = this
+                    if (type == C.TRACK_TYPE_VIDEO) {
+                        val probe = scanProbe
+                        if (probe != null && scanType == null && !buffer.isEncrypted) {
+                            buffer.data?.let { probe.readSample(it, before, bytes, buffer.isKeyFrame) }
+                            scanType = probe.scanType
+                        }
+                        video = this
+                    } else audio = this
                 }
             }
             return result

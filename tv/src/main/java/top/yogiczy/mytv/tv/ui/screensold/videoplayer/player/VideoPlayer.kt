@@ -55,6 +55,7 @@ abstract class VideoPlayer(
         val videoBitrate: Int? = null,
         val audioBitrate: Int? = null,
         val videoFrameRate: Float? = null,
+        val videoScanType: VideoScanType? = null,
     )
 
     internal open fun realtimeStats(): RealtimeStats = RealtimeStats()
@@ -266,6 +267,8 @@ abstract class VideoPlayer(
         val subtitleTracks: List<Subtitle> = emptyList(),
         val videoTrackMode: VideoTrackMode = VideoTrackMode.HIGHEST,
         val supportsAdaptiveVideo: Boolean = false,
+        val originalAddress: String? = null,
+        val redirectedAddress: String? = null,
     ) {
         enum class VideoTrackMode { HIGHEST, ADAPTIVE, FIXED, DISABLED }
 

@@ -3,6 +3,7 @@ package top.yogiczy.mytv.tv.ui
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -29,6 +30,7 @@ import top.yogiczy.mytv.core.data.entities.channel.ChannelLineList
 import top.yogiczy.mytv.core.data.utils.SP
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screensold.quickop.components.QuickOpBtnList
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.components.VideoPlayerMetadata
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
 import top.yogiczy.mytv.tv.ui.screensold.videotracks.components.VideoTrackItemList
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
@@ -47,6 +49,45 @@ class QuickOpToolbarTest {
     private val allTracks = VideoPlayer.Metadata(video = video, audio = audio,
         videoTracks = listOf(video), audioTracks = listOf(audio),
         subtitleTracks = listOf(VideoPlayer.Metadata.Subtitle(language = "en")))
+
+    @Test fun longPlaybackAddressesWrapWithoutLosingTheirSuffixes() {
+        val original = "https://example.test/live/index.m3u8?token=${"aB%2B".repeat(48)}&expires=12345"
+        val redirected = "https://cdn.example.test/master.m3u8?session=${"a1b2".repeat(60)}&format=mpegts"
+        compose.setContent {
+            MyTvTheme {
+                VideoPlayerMetadata(
+                    modifier = Modifier.width(320.dp).heightIn(max = 160.dp),
+                    metadataProvider = { VideoPlayer.Metadata(originalAddress = original, redirectedAddress = redirected) },
+                )
+            }
+        }
+        listOf(original, redirected).forEach { address ->
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(address).performScrollTo().assertIsDisplayed()
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            assertTrue("The fixture must wrap over more than two lines", layout.lineCount > 2)
+            assertFalse("A playback address was clipped", layout.hasVisualOverflow)
+            assertEquals(address.length, layout.getLineEnd(layout.lineCount - 1))
+        }
+    }
+
+    @Test fun playbackInformationNameAndStateFitOnSeparateLines() {
+        show(fontScale = 1.2f)
+        val row = compose.onNodeWithTag("toolbar")
+        for (status in listOf("已关闭", "已开启")) {
+            val label = "播放信息\n$status"
+            val layouts = mutableListOf<TextLayoutResult>()
+            row.performScrollToNode(hasText(label))
+            compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            assertEquals(2, layout.lineCount)
+            assertEquals(label.indexOf('\n') + 1, layout.getLineStart(1))
+            assertFalse("The player information name or state was truncated", layout.hasVisualOverflow)
+            compose.onNodeWithContentDescription("播放信息，$status").performTouchInput { click() }
+        }
+    }
 
     @Before fun isolatedSettings() {
         instrumentation.runOnMainSync {
@@ -139,9 +180,9 @@ class QuickOpToolbarTest {
         compose.onNodeWithContentDescription("播放控制").assertIsFocused()
         press(Key.DirectionCenter)
         compose.runOnIdle { assertEquals(listOf("controller"), actions) }
-        press(Key.DirectionRight, 9)
+        press(Key.DirectionRight, 10)
         compose.onNodeWithContentDescription("设置").assertIsDisplayed().assertIsFocused()
-        press(Key.DirectionLeft, 11)
+        press(Key.DirectionLeft, 12)
         val first = compose.onNodeWithContentDescription("节目单").assertIsFocused().assertIsDisplayed()
         val bounds = first.fetchSemanticsNode().boundsInRoot
         val row = compose.onNodeWithTag("toolbar").fetchSemanticsNode().boundsInRoot
@@ -179,7 +220,7 @@ class QuickOpToolbarTest {
 
     @Test fun lateTracksKeepTheFocusedActionAndVideoParametersFitTwoLines() {
         show(VideoPlayer.Metadata(), ready = false)
-        press(Key.DirectionRight, 7)
+        press(Key.DirectionRight, 8)
         compose.onNodeWithContentDescription("主界面").assertIsFocused()
         compose.runOnIdle { metadata.value = allTracks }
         compose.waitForIdle()
@@ -240,7 +281,7 @@ class QuickOpToolbarTest {
         compose.onNodeWithContentDescription("音轨，无音轨").assertIsNotEnabled()
         compose.onNodeWithContentDescription("字幕，无字幕").assertIsNotEnabled()
         compose.runOnIdle { assertTrue(actions.isEmpty()) }
-        press(Key.DirectionRight, 7)
+        press(Key.DirectionRight, 8)
         compose.onNodeWithContentDescription("主界面").assertIsFocused()
         compose.onNodeWithContentDescription("清除缓存").assertDoesNotExist()
         compose.onNodeWithContentDescription("返回").assertDoesNotExist()
