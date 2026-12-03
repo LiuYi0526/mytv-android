@@ -276,7 +276,7 @@ private fun ChannelsChannelItemContent(
             .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         val nameLayout = if (allowTwoLineName &&
-            (programmeTitle.isBlank() || programmeTitle == EpgDisplaySchedule.UNKNOWN_TITLE)
+            EpgDisplaySchedule.isPlaceholderTitle(programmeTitle)
         ) {
             rememberTextMeasurer(cacheSize = 1).measure(
                 name,
@@ -318,11 +318,11 @@ private fun ChannelsChannelItemProgress(
 ) {
     val recentEpgProgramme = rememberEpgProgrammeRecent(recentEpgProgrammeProvider)
 
-    recentEpgProgramme?.now?.let { nowProgramme ->
+    recentEpgProgramme?.now?.takeIf { it.endAt > it.startAt }?.let { nowProgramme ->
         if (settingsVM.uiShowEpgProgrammeProgress) {
             Box(
                 modifier = modifier
-                    .fillMaxWidth(nowProgramme.progress())
+                    .fillMaxWidth(nowProgramme.progress().coerceIn(0f, 1f))
                     .height(2.dp)
                     .background(LocalContentColor.current.copy(0.8f)),
             )

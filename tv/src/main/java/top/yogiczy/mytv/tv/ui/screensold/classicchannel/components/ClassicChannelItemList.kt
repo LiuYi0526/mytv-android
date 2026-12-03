@@ -313,7 +313,7 @@ private fun ClassicChannelItem(
     val channel = channelProvider()
     val recentEpgProgramme = rememberEpgProgrammeRecent(recentEpgProgrammeProvider)
     val currentProgramme = recentEpgProgramme?.now
-    val hasNamedProgramme = currentProgramme != null && currentProgramme.title != EpgDisplaySchedule.UNKNOWN_TITLE
+    val hasNamedProgramme = currentProgramme != null && !EpgDisplaySchedule.isPlaceholderTitle(currentProgramme.title)
     val focusRequester = focusRequesterProvider()
     val isSelected = isSelectedProvider()
 
@@ -390,7 +390,8 @@ private fun ClassicChannelItem(
             }
             val scrollPlayingName = isPlaying && nameLayout?.hasVisualOverflow == true
             val displayedProgramme = currentProgramme?.takeIf { hasNamedProgramme || nameLayout?.lineCount == 1 }
-            val showProgress = showEpgProgrammeProgressProvider() && displayedProgramme != null
+            val showProgress = showEpgProgrammeProgressProvider() &&
+                displayedProgramme != null && displayedProgramme.endAt > displayedProgramme.startAt
             Row(
                 modifier = Modifier
                     .focusRequester(focusRequester)

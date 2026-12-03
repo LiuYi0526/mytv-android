@@ -50,7 +50,7 @@ import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList.Companion.ch
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList.Companion.channelList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelList
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
-import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.displayGuide
+import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.displayGuideOrLoading
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeReserveList
 import top.yogiczy.mytv.tv.ui.screensold.channel.ChannelScreenTopRight
@@ -284,7 +284,7 @@ fun ClassicChannelScreen(
                             .focusGroup(),
                         programmeListModifier = Modifier
                             .classicPanelDirections(onLeft = { returnToChannels() }),
-                        epgProvider = { epgListProvider().displayGuide(focusedChannel) },
+                        epgProvider = { epgListProvider().displayGuideOrLoading(focusedChannel) },
                         focusOnEntry = epgListVisible && focusOnEpgEntry,
                         awaitDirection = epgListVisible && !focusOnEpgEntry,
                         channelNameProvider = { focusedChannel.name },

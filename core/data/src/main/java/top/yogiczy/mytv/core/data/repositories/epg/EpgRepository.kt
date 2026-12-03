@@ -27,8 +27,9 @@ class EpgRepository(private val source: EpgSource) :
 
     suspend fun getCachedGuide(
         refreshHour: Int,
+        selectionKey: String? = null,
         select: (EpgList) -> EpgList,
-    ): EpgCacheStore.CachedGuide? = cache.readCached(refreshHour, select)
+    ): EpgCacheStore.CachedGuide? = cache.readCached(refreshHour, selectionKey, select)
 
     suspend fun getCachedInfo(): EpgSourceCacheInfo? = cache.readInfo(xmlCache)
 
@@ -104,11 +105,12 @@ class EpgRepository(private val source: EpgSource) :
         onProgress: (EpgUpdateProgress) -> Unit = {},
         displayed: EpgCacheStore.CachedGuide? = null,
         checkHttpOnStartup: Boolean = false,
+        selectionKey: String? = null,
         select: (EpgList) -> EpgList = { it },
     ): EpgList = withContext(Dispatchers.Default) {
         try {
             return@withContext cache.revalidate(
-                refreshHour, forceRefresh, onProgress, displayed, checkHttpOnStartup, select,
+                refreshHour, forceRefresh, onProgress, displayed, checkHttpOnStartup, selectionKey, select,
             ) {
                 refresh(it, onProgress)
             }.also { epgList ->
@@ -130,7 +132,7 @@ class EpgRepository(private val source: EpgSource) :
     companion object {
         // v2 discarded XMLTV descriptions. Reparse once rather than showing a
         // description-less cache until the next scheduled refresh.
-        private const val PARSED_CACHE_EXTENSION = "v3.json"
+        internal const val PARSED_CACHE_EXTENSION = "v3.json"
         suspend fun clearAllCache() = withContext(Dispatchers.IO) {
             EpgSource.cacheDir.deleteRecursively()
         }

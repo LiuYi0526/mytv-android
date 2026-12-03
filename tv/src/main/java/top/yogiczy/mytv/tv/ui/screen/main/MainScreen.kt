@@ -28,7 +28,6 @@ import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList.Companion.channelList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList.Companion.chanelGroup
 import top.yogiczy.mytv.core.data.entities.channel.ChannelList
-import top.yogiczy.mytv.core.data.entities.epg.EpgList
 import top.yogiczy.mytv.tv.BuildConfig
 import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.rememberDoubleBackPressedExitState
@@ -70,7 +69,7 @@ fun MainScreen(
     val filteredChannelGroupListProvider = {
         (uiState as? MainUiState.Ready)?.filteredChannelGroupList ?: ChannelGroupList()
     }
-    val epgListProvider = { (uiState as? MainUiState.Ready)?.epgList ?: EpgList() }
+    val epgListProvider = { uiState.epgList }
     val orderedFavorites by remember(settingsViewModel) {
         derivedStateOf {
             settingsViewModel.iptvChannelFavoriteList.inSubscriptionOrder(
@@ -181,6 +180,14 @@ fun MainScreen(
         mainViewModel.init()
         navController.navigateUp()
         navController.navigateSingleTop(Screens.Loading())
+    }
+
+    LaunchedEffect(
+        orderedFavorites,
+        settingsViewModel.iptvChannelHistory,
+        settingsViewModel.iptvChannelLastPlay,
+    ) {
+        mainViewModel.scheduleStartupSnapshotRefresh()
     }
 
     LaunchedEffect(uiState is MainUiState.Ready, settingsViewModel.appAgreementAgreed) {

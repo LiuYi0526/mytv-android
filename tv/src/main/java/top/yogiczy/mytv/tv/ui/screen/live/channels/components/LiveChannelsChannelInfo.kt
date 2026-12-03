@@ -75,9 +75,15 @@ fun LiveChannelsChannelInfo(
     val channel = channelProvider()
     val currentPlaybackEpgProgramme = currentPlaybackEpgProgrammeProvider()
     val recentProgramme = recentEpgProgrammeProvider()
-    val displayedProgramme = currentPlaybackEpgProgramme ?: recentProgramme?.now
-    val programmeTitle = displayedProgramme?.title?.takeIf { it.isNotBlank() }
-        ?: EpgDisplaySchedule.UNKNOWN_TITLE
+    val rawProgramme = currentPlaybackEpgProgramme ?: recentProgramme?.now
+    val isEpgLoading = currentPlaybackEpgProgramme == null &&
+        rawProgramme != null && EpgDisplaySchedule.isLoadingProgramme(rawProgramme)
+    val displayedProgramme = rawProgramme?.takeIf { !isEpgLoading }
+    val programmeTitle = if (isEpgLoading) {
+        EpgDisplaySchedule.LOADING_TITLE
+    } else {
+        displayedProgramme?.title?.takeIf { it.isNotBlank() } ?: EpgDisplaySchedule.UNKNOWN_TITLE
+    }
     val channelIsHeadline = channelNameFirst || displayedProgramme == null
     val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val secondaryColor = LocalContentColor.current.copy(alpha = 0.75f)
@@ -135,7 +141,7 @@ fun LiveChannelsChannelInfo(
                 }
             }
 
-            if (channelNameFirst || displayedProgramme != null) {
+            if (channelNameFirst || displayedProgramme != null || isEpgLoading) {
                 ChannelInfoLine { titleWidth ->
                     displayedProgramme?.let { programme ->
                         Text(
@@ -151,11 +157,12 @@ fun LiveChannelsChannelInfo(
                     }
                     val supportingStyle = MaterialTheme.typography.titleMedium
                     val titleModifier = titleWidth.alignByBaseline()
-                    if (channelNameFirst) {
+                    if (channelNameFirst || isEpgLoading) {
                         Text(
                             programmeTitle,
                             modifier = titleModifier,
                             style = supportingStyle,
+                            color = if (isEpgLoading) secondaryColor else Color.Unspecified,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )

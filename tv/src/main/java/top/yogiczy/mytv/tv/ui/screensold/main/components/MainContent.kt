@@ -28,6 +28,7 @@ import top.yogiczy.mytv.core.data.entities.control.ControlKeyActions
 import top.yogiczy.mytv.core.data.entities.epg.EpgDisplaySchedule
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.displayGuide
+import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.displayGuideOrLoading
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.recentProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeReserveList
@@ -139,7 +140,7 @@ fun MainContent(
             programmeTimelineAt = { now ->
                 val live = liveProgrammeAt(now)
                 val programme = (mainContentState.currentPlaybackEpgProgramme ?: live)?.takeIf {
-                    it.title.isNotBlank() && it.title != EpgDisplaySchedule.UNKNOWN_TITLE
+                    !EpgDisplaySchedule.isPlaceholderTitle(it.title)
                 }
                 programme to playbackTimeline(live, now)
             },
@@ -317,7 +318,7 @@ fun MainContent(
         EpgScreen(
             focusOptimize = settingsViewModel.uiFocusOptimize,
             epgProvider = {
-                epgListProvider().displayGuide(mainContentState.currentChannel)
+                epgListProvider().displayGuideOrLoading(mainContentState.currentChannel)
             },
             epgProgrammeReserveListProvider = {
                 EpgProgrammeReserveList(settingsViewModel.epgChannelReserveList.filter {

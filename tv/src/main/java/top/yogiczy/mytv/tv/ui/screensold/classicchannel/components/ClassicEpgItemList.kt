@@ -93,6 +93,7 @@ fun ClassicEpgItemList(
                 epgProgrammeListProvider = {
                     EpgProgrammeList(programDayGroup[displayedDay].orEmpty())
                 },
+                isLoading = epg?.isLoading == true,
                 epgProgrammeReserveListProvider = epgProgrammeReserveListProvider,
                 supportPlaybackProvider = supportPlaybackProvider,
                 currentPlaybackProvider = currentPlaybackEpgProgrammeProvider,

@@ -20,6 +20,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.epg.Epg
+import top.yogiczy.mytv.core.data.entities.epg.EpgDisplaySchedule
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.recentProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
@@ -41,6 +42,20 @@ class RecentEpgProgrammeStateTest {
         RuntimeComposition().use { composition ->
             composition.start { val current = rememberEpgProgrammeRecent(provider); SideEffect { result.set(current) } }
             await { result.get()?.now?.title == "无信息" }
+            composition.main { guide.value = guide("Current", "Next") }
+            await { result.get()?.now?.title == "Current" && result.get()?.next?.title == "Next" }
+        }
+    }
+
+    @Test fun initializingGuideShowsLoadingTitleThenSettlesToRealOrUnknown() {
+        val guide = mutableStateOf(EpgList(isInitializing = true))
+        val provider = { guide.value.recentProgramme(channel) }
+        val result = AtomicReference<EpgProgrammeRecent?>()
+        RuntimeComposition().use { composition ->
+            composition.start { val current = rememberEpgProgrammeRecent(provider); SideEffect { result.set(current) } }
+            await { result.get()?.now?.title == EpgDisplaySchedule.LOADING_TITLE }
+            composition.main { guide.value = EpgList(isInitializing = false) }
+            await { result.get()?.now?.title == EpgDisplaySchedule.UNKNOWN_TITLE }
             composition.main { guide.value = guide("Current", "Next") }
             await { result.get()?.now?.title == "Current" && result.get()?.next?.title == "Next" }
         }

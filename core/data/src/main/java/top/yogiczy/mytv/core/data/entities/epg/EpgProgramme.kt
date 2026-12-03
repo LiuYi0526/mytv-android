@@ -37,8 +37,11 @@ data class EpgProgramme(
         /**
          * 节目进度
          */
-        fun EpgProgramme.progress(current: Long = System.currentTimeMillis()) =
-            (current - startAt).toFloat() / (endAt - startAt)
+        fun EpgProgramme.progress(current: Long = System.currentTimeMillis()): Float {
+            val duration = endAt - startAt
+            if (duration <= 0L) return 0f
+            return (current - startAt).toFloat() / duration
+        }
 
         fun EpgProgramme.remainingMinutes(current: Long = System.currentTimeMillis()) =
             ceil((endAt - current) / 60_000f).roundToInt()
