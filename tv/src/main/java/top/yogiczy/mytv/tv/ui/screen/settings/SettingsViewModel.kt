@@ -10,6 +10,8 @@ import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.launch
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelFavoriteList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelHistoryList
@@ -20,6 +22,9 @@ import top.yogiczy.mytv.core.data.entities.epgsource.EpgSource
 import top.yogiczy.mytv.core.data.entities.epgsource.EpgSourceList
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
+import top.yogiczy.mytv.core.data.repositories.git.GitHubUpdateSource
+import top.yogiczy.mytv.core.data.repositories.git.GitRepository
+import top.yogiczy.mytv.core.data.utils.Constants
 import top.yogiczy.mytv.tv.sync.CloudSyncProvider
 import top.yogiczy.mytv.tv.ui.screen.Screens
 import top.yogiczy.mytv.tv.ui.screen.components.AppThemeDef
@@ -459,6 +464,41 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
+    var updateGitHubSource by mutableStateOf(GitHubUpdateSource.DIRECT)
+        private set
+
+    fun selectUpdateGitHubSource(value: GitHubUpdateSource) {
+        Configs.updateGitHubSource = value
+        updateGitHubSource = value
+    }
+
+    var updateSourceLatencies by mutableStateOf<Map<GitHubUpdateSource, Long?>>(emptyMap())
+        private set
+    var testingUpdateSources by mutableStateOf(false)
+        private set
+
+    fun preferredUpdateMirrors(): List<GitHubUpdateSource> = updateSourceLatencies.entries
+        .mapNotNull { (source, latency) -> latency?.let { source to it } }
+        .filter { (source, _) -> source.host.isNotEmpty() }
+        .sortedBy { (_, latency) -> latency }
+        .map { (source, _) -> source }
+
+    fun testUpdateSources() {
+        if (testingUpdateSources) return
+        testingUpdateSources = true
+        updateSourceLatencies = emptyMap()
+        viewModelScope.launch {
+            try {
+                val manifest = Constants.GIT_RELEASE_LATEST_URL.getValue(updateChannel)
+                GitRepository().measureUpdateSources(manifest) { source, latency ->
+                    updateSourceLatencies = updateSourceLatencies + (source to latency)
+                }
+            } finally {
+                testingUpdateSources = false
+            }
+        }
+    }
+
     private var _videoPlayerCore by mutableStateOf(Configs.VideoPlayerCore.MEDIA3)
     var videoPlayerCore: Configs.VideoPlayerCore
         get() = _videoPlayerCore
@@ -739,6 +779,7 @@ class SettingsViewModel : ViewModel() {
         _uiScreenAutoCloseDelay = Configs.uiScreenAutoCloseDelay
         _updateForceRemind = Configs.updateForceRemind
         _updateChannel = Configs.updateChannel
+        updateGitHubSource = Configs.updateGitHubSource
         _videoPlayerCore = Configs.videoPlayerCore
         _videoPlayerRenderMode = Configs.videoPlayerRenderMode
         _videoPlayerUserAgent = Configs.videoPlayerUserAgent

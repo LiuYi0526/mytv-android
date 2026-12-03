@@ -1,5 +1,7 @@
 package top.yogiczy.mytv.tv.ui.utils
 
+import top.yogiczy.mytv.core.data.repositories.git.GitHubUpdateSource
+
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import top.yogiczy.mytv.core.data.entities.channel.Channel
@@ -174,6 +176,7 @@ object Configs {
 
         /** 更新通道 */
         UPDATE_CHANNEL,
+        UPDATE_GITHUB_SOURCE,
 
         /** ==================== 播放器 ==================== */
         /** 播放器 内核 */
@@ -569,6 +572,13 @@ object Configs {
             .takeIf { it in Constants.GIT_RELEASE_LATEST_URL } ?: "stable"
         set(value) = SP.putString(KEY.UPDATE_CHANNEL.name,
             value.takeIf { it in Constants.GIT_RELEASE_LATEST_URL } ?: "stable")
+
+    var updateGitHubSource: GitHubUpdateSource
+        get() {
+            val value = SP.getString(KEY.UPDATE_GITHUB_SOURCE.name, GitHubUpdateSource.DIRECT.name)
+            return GitHubUpdateSource.entries.firstOrNull { it.name == value } ?: GitHubUpdateSource.DIRECT
+        }
+        set(value) = SP.putString(KEY.UPDATE_GITHUB_SOURCE.name, value.name)
 
     /** ==================== 播放器 ==================== */
     /** 播放器 内核 */

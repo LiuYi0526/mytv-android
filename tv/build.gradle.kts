@@ -57,6 +57,7 @@ android {
     sourceSets {
         getByName("main") {
             jniLibs.srcDirs("jniLibs")
+            assets.srcDir(layout.buildDirectory.dir("generated/update-history"))
         }
     }
 
@@ -98,6 +99,14 @@ android {
         }
     }
 }
+
+val bundleUpdateHistory by tasks.registering(Sync::class) {
+    from(rootProject.layout.projectDirectory.dir("docs/release-notes")) {
+        include("*.md")
+    }
+    into(layout.buildDirectory.dir("generated/update-history/release-notes"))
+}
+tasks.named("preBuild") { dependsOn(bundleUpdateHistory) }
 
 dependencies {
     implementation(libs.androidx.core.ktx)

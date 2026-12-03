@@ -1,5 +1,6 @@
 package top.yogiczy.mytv.tv.ui.screen.settings.categories
 
+import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.runtime.Composable
@@ -11,22 +12,32 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.tv.material3.Button
+import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
+import top.yogiczy.mytv.core.data.repositories.git.GitHubUpdateSource
 import top.yogiczy.mytv.core.data.utils.Constants
 import top.yogiczy.mytv.core.data.utils.Globals
 import top.yogiczy.mytv.core.util.utils.compareVersion
 import top.yogiczy.mytv.tv.BuildConfig
 import top.yogiczy.mytv.tv.ui.material.LocalPopupManager
 import top.yogiczy.mytv.tv.ui.screen.components.QrcodePopup
+import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
+import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsOptionPickerItem
+import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsPickerOption
+import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
+import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
 
 @Composable
 fun SettingsAboutScreen(
     modifier: Modifier = Modifier,
     latestVersionProvider: () -> String = { "" },
+    settingsViewModel: SettingsViewModel = settingsVM,
     toUpdateScreen: () -> Unit = {},
+    toUpdateHistory: () -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
     val popupManager = LocalPopupManager.current
@@ -37,8 +48,79 @@ fun SettingsAboutScreen(
         onBackPressed = onBackPressed,
     ) { firstItemFocusRequester ->
         item {
+            val latestVersion = latestVersionProvider()
+            val statusText = when {
+                latestVersion.isBlank() || latestVersion == "0.0.0" -> ""
+                latestVersion.compareVersion(BuildConfig.VERSION_NAME) > 0 -> "新版本 $latestVersion"
+                else -> "已是最新版本"
+            }
             SettingsListItem(
                 modifier = Modifier.focusRequester(firstItemFocusRequester),
+                headlineContent = "检查更新",
+                trailingContent = statusText,
+                onSelect = toUpdateScreen,
+            )
+        }
+
+        item {
+            SettingsListItem(
+                headlineContent = "更新日志",
+                link = true,
+                onSelect = toUpdateHistory,
+            )
+        }
+
+        item {
+            val selected = settingsViewModel.updateGitHubSource
+            val latencies = settingsViewModel.updateSourceLatencies
+            val testing = settingsViewModel.testingUpdateSources
+            SettingsOptionPickerItem(
+                title = "GitHub 镜像源",
+                supportingContent = "可测试更新清单的读取耗时。",
+                valueText = selected.label,
+                options = GitHubUpdateSource.entries.map { source ->
+                    val status = when {
+                        source == GitHubUpdateSource.AUTO -> null
+                        source in latencies -> latencies[source]?.let { "$it ms" } ?: "不可用"
+                        testing -> "测速中…"
+                        else -> null
+                    }
+                    SettingsPickerOption(
+                        source,
+                        source.label,
+                        listOfNotNull(status, "仅更新清单".takeIf { source.manifestOnly })
+                            .joinToString(" · ").ifEmpty { null },
+                    )
+                },
+                isSelected = { it == selected },
+                columns = GridCells.Fixed(2),
+                headerAction = {
+                    val onTest = settingsViewModel::testUpdateSources
+                    Button(onClick = onTest, modifier = Modifier.handleKeyEvents(onSelect = onTest)) {
+                        Text(if (testing) "测速中" else "测速")
+                    }
+                },
+                onSelected = settingsViewModel::selectUpdateGitHubSource,
+            )
+        }
+
+        item {
+            SettingsListItem(headlineContent = "更新通道", trailingContent = "稳定版")
+        }
+
+        item {
+            val forceRemind = settingsViewModel.updateForceRemind
+            SettingsListItem(
+                headlineContent = "更新强提醒",
+                supportingContent = if (forceRemind) "检测到新版本时会弹窗提醒"
+                else "检测到新版本时仅消息提示",
+                trailingContent = { Switch(forceRemind, null) },
+                onSelect = { settingsViewModel.updateForceRemind = !forceRemind },
+            )
+        }
+
+        item {
+            SettingsListItem(
                 headlineContent = "应用标识",
                 trailingContent = listOf(
                     BuildConfig.APPLICATION_ID,
@@ -129,25 +211,15 @@ fun SettingsAboutScreen(
                 supportingContent = "基于天光云影 3.3.10 开发，保留原作者及第三方开源许可。",
             )
         }
-
-        item {
-            val currentVersion = BuildConfig.VERSION_NAME
-            val latestVersion = latestVersionProvider().ifBlank { currentVersion }
-            val statusText = if (latestVersion.compareVersion(currentVersion) > 0) {
-                "新版本: $latestVersion"
-            } else {
-                "无更新"
-            }
-
-            SettingsListItem(
-                headlineContent = "检查更新",
-                trailingContent = statusText,
-                link = true,
-                onSelect = toUpdateScreen,
-            )
-        }
     }
 }
+
+private val GitHubUpdateSource.label: String
+    get() = when (this) {
+        GitHubUpdateSource.DIRECT -> "GitHub 直连"
+        GitHubUpdateSource.AUTO -> "直连失败后用镜像"
+        else -> host
+    }
 
 @Preview(device = "id:Android TV (720p)")
 @Composable

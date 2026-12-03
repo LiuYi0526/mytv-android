@@ -32,7 +32,6 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.SmartDisplay
-import androidx.compose.material.icons.outlined.Update
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -207,7 +206,6 @@ enum class SettingsCategories(
     UI(Icons.Outlined.DisplaySettings, "界面"),
     CONTROL(Icons.Outlined.ControlCamera, "控制"),
     VIDEO_PLAYER(Icons.Outlined.SmartDisplay, "播放器"),
-    UPDATE(Icons.Outlined.Update, "更新"),
 
     // FAVORITE(Icons.Outlined.FavoriteBorder, "收藏"),
     // EPG_RESERVE(Icons.Default.BookmarkBorder, "预约"),
@@ -217,7 +215,14 @@ enum class SettingsCategories(
     DEBUG(Icons.Outlined.BugReport, "调试"),
     LOG(Icons.AutoMirrored.Outlined.FormatListBulleted, "日志"),
     PERMISSIONS(Icons.Outlined.Shield, "权限"),
-    ABOUT(Icons.Outlined.Info, "关于"),
+    ABOUT(Icons.Outlined.Info, "关于");
+
+    companion object {
+        fun fromRoute(name: String?): SettingsCategories = when (name) {
+            "UPDATE", "UPDATE_CHANNEL" -> ABOUT
+            else -> entries.firstOrNull { it.name == name } ?: APP
+        }
+    }
 }
 
 enum class SettingsSubCategories {
@@ -236,6 +241,5 @@ enum class SettingsSubCategories {
     VIDEO_PLAYER_RENDER_MODE,
     VIDEO_PLAYER_DISPLAY_MODE,
     VIDEO_PLAYER_LOAD_TIMEOUT,
-    UPDATE_CHANNEL,
     CLOUD_SYNC_PROVIDER,
 }

@@ -30,9 +30,9 @@ import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList.Companion.ch
 import top.yogiczy.mytv.core.data.entities.channel.ChannelList
 import top.yogiczy.mytv.tv.BuildConfig
 import top.yogiczy.mytv.tv.ui.material.Snackbar
+import top.yogiczy.mytv.tv.ui.material.SnackbarType
 import top.yogiczy.mytv.tv.ui.rememberDoubleBackPressedExitState
 import top.yogiczy.mytv.tv.ui.screen.Screens
-import top.yogiczy.mytv.tv.ui.screen.about.AboutScreen
 import top.yogiczy.mytv.tv.ui.screen.agreement.AgreementScreen
 import top.yogiczy.mytv.tv.ui.screen.channels.ChannelsScreen
 import top.yogiczy.mytv.tv.ui.screen.dashboard.DashboardScreen
@@ -41,11 +41,13 @@ import top.yogiczy.mytv.tv.ui.screen.loading.LoadingScreen
 import top.yogiczy.mytv.tv.ui.screen.multiview.MultiViewScreen
 import top.yogiczy.mytv.tv.ui.screen.push.PushScreen
 import top.yogiczy.mytv.tv.ui.screen.search.SearchScreen
+import top.yogiczy.mytv.tv.ui.screen.settings.SettingsCategories
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsSubCategories
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
-import top.yogiczy.mytv.tv.ui.screen.update.UpdateScreen
+import top.yogiczy.mytv.tv.ui.screen.update.UpdateAvailablePopup
+import top.yogiczy.mytv.tv.ui.screen.update.UpdateHistoryScreen
 import top.yogiczy.mytv.tv.ui.screen.update.UpdateViewModel
 import top.yogiczy.mytv.tv.ui.screen.update.updateVM
 import top.yogiczy.mytv.tv.ui.utils.navigateSingleTop
@@ -92,6 +94,8 @@ fun MainScreen(
     }
     var pendingDestination by rememberSaveable { mutableStateOf<String?>(null) }
     var startupUpdateChecked by rememberSaveable { mutableStateOf(false) }
+    var showUpdatePopup by remember { mutableStateOf(false) }
+    var manualUpdateChecking by remember { mutableStateOf(false) }
 
     // The home page can render saved favorites and navigation before channels finish loading.
     // Playback and channel-dependent pages still need the fully prepared channel list.
@@ -151,25 +155,51 @@ fun MainScreen(
     }
 
     fun checkUpdate(quiet: Boolean = true) {
+        if (manualUpdateChecking || showUpdatePopup) return
+        val origin = navController.currentBackStackEntry
+        val messageId = "updateCheck"
+        if (!quiet) {
+            manualUpdateChecking = true
+            Snackbar.show("正在检查更新…", leadingLoading = true, duration = Long.MAX_VALUE, id = messageId)
+        }
         coroutineScope.launch {
-            if (!quiet) Snackbar.show("正在检查更新...", leadingLoading = true, duration = 5000)
-
-            delay(3000)
-            updateViewModel.checkUpdate(BuildConfig.VERSION_NAME, settingsViewModel.updateChannel)
-
-            if (!quiet) {
-                if (updateViewModel.isUpdateAvailable) Snackbar.show("发现新版本: v${updateViewModel.latestRelease.version}")
-                else Snackbar.show("当前已是最新版本")
+            if (quiet) {
+                delay(3000)
+                if (manualUpdateChecking || showUpdatePopup) return@launch
             }
-
+            try {
+                updateViewModel.checkUpdate(
+                    BuildConfig.VERSION_NAME,
+                    settingsViewModel.updateChannel,
+                    settingsViewModel.updateGitHubSource,
+                    settingsViewModel.preferredUpdateMirrors(),
+                )
+            } finally {
+                if (!quiet) {
+                    Snackbar.dismiss(messageId)
+                    manualUpdateChecking = false
+                }
+            }
+            if (!quiet) {
+                when {
+                    updateViewModel.checkError != null -> Snackbar.show(
+                        "检查更新失败，请检查网络连接", type = SnackbarType.ERROR, id = messageId,
+                    )
+                    !updateViewModel.isUpdateAvailable -> Snackbar.show("当前已是最新版本", id = messageId)
+                    navController.currentBackStackEntry == origin -> showUpdatePopup = true
+                    else -> Snackbar.show("发现新版本 v${updateViewModel.latestRelease.version}", id = messageId)
+                }
+                return@launch
+            }
+            if (manualUpdateChecking) return@launch
             if (!updateViewModel.isUpdateAvailable) return@launch
             if (settingsViewModel.appLastLatestVersion == updateViewModel.latestRelease.version) return@launch
 
             settingsViewModel.appLastLatestVersion = updateViewModel.latestRelease.version
             if (settingsViewModel.updateForceRemind) {
-                navController.navigateSingleTop(Screens.Update())
+                showUpdatePopup = true
             } else {
-                if (quiet) Snackbar.show("发现新版本: v${updateViewModel.latestRelease.version}")
+                Snackbar.show("发现新版本 v${updateViewModel.latestRelease.version}")
             }
         }
     }
@@ -378,8 +408,8 @@ fun MainScreen(
                     },
                     channelGroupListProvider = channelGroupListProvider,
                     latestVersionProvider = { updateViewModel.latestRelease.version },
-                    toUpdateScreen = { navController.navigateSingleTop(Screens.Update()) },
-                    onCheckUpdate = { checkUpdate(false) },
+                    toUpdateScreen = { checkUpdate(quiet = false) },
+                    toUpdateHistory = { navController.navigateSingleTop(Screens.UpdateHistory()) },
                     onReload = { reload() },
                     onBackPressed = {
                         // At the root, navigateUp() may relaunch the graph's start destination.
@@ -391,15 +421,26 @@ fun MainScreen(
             }
 
             composable(Screens.About()) {
-                AboutScreen(
+                SettingsScreen(
+                    startDestinationProvider = { SettingsCategories.ABOUT.name },
                     latestVersionProvider = { updateViewModel.latestRelease.version },
-                    toUpdateScreen = { navController.navigateSingleTop(Screens.Update()) },
+                    toUpdateScreen = { checkUpdate(quiet = false) },
+                    toUpdateHistory = { navController.navigateSingleTop(Screens.UpdateHistory()) },
                     onBackPressed = { navController.navigateUp() },
                 )
             }
 
             composable(Screens.Update()) {
-                UpdateScreen(
+                LaunchedEffect(Unit) {
+                    if (!navController.popBackStack()) {
+                        navController.navigateSingleTop(Screens.Settings.withArgs(SettingsCategories.ABOUT))
+                    }
+                    checkUpdate(quiet = false)
+                }
+            }
+
+            composable(Screens.UpdateHistory()) {
+                UpdateHistoryScreen(
                     onBackPressed = { navController.navigateUp() },
                 )
             }
@@ -413,4 +454,6 @@ fun MainScreen(
             }
         },
     )
+
+    if (showUpdatePopup) UpdateAvailablePopup(updateViewModel) { showUpdatePopup = false }
 }

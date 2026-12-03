@@ -5,8 +5,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
@@ -20,6 +23,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isNotFocused
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -32,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -40,15 +45,20 @@ import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelList
 import top.yogiczy.mytv.core.data.entities.epgsource.EpgSource
 import top.yogiczy.mytv.core.data.entities.epgsource.EpgSourceList
+import top.yogiczy.mytv.core.data.entities.git.GitRelease
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
+import top.yogiczy.mytv.core.data.repositories.git.GitHubUpdateSource
 import top.yogiczy.mytv.core.data.utils.SP
 import top.yogiczy.mytv.tv.ui.material.LocalPopupManager
 import top.yogiczy.mytv.tv.ui.material.LocalPopupState
 import top.yogiczy.mytv.tv.ui.material.PopupHandleableApplication
 import top.yogiczy.mytv.tv.ui.material.PopupManager
+import top.yogiczy.mytv.tv.ui.screen.settings.SettingsCategories
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsSplitScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
+import top.yogiczy.mytv.tv.ui.screen.update.UpdateHistoryScreen
+import top.yogiczy.mytv.tv.ui.screen.update.ReleaseUpdateDialog
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import top.yogiczy.mytv.tv.ui.utils.Configs
 
@@ -468,6 +478,107 @@ class SettingsSplitNavigationTest {
         assertFocused("画中画")
     }
 
+    @Test fun aboutShowsUpdateSettingsBeforeDeviceFields() {
+        val vm = SettingsViewModel().apply { uiFocusOptimize = true }
+        var checked = 0
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(1f),
+                LocalPopupManager provides remember { PopupManager() },
+                LocalPopupState provides remember { mutableStateListOf() },
+            ) {
+                MyTvTheme {
+                    PopupHandleableApplication {
+                        Box(Modifier.width(960.dp).height(540.dp)) {
+                            SettingsSplitScreen(
+                                initialCategory = SettingsCategories.fromRoute("UPDATE"),
+                                settingsViewModel = vm,
+                                toUpdateScreen = { checked++ },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        assertFocused("关于")
+        press(Key.DirectionRight)
+        assertFocused("检查更新")
+        press(Key.DirectionCenter)
+        compose.runOnIdle { assertEquals(1, checked) }
+        assertFocused("检查更新")
+        press(Key.DirectionDown)
+        assertFocused("更新日志")
+        press(Key.DirectionDown)
+        assertFocused("GitHub 镜像源")
+        val originalSource = Configs.updateGitHubSource
+        try {
+            press(Key.DirectionCenter)
+            compose.onNodeWithText("直连失败后用镜像").assertIsDisplayed()
+            compose.onNodeWithText("测速").performTouchInput { click() }
+            compose.waitUntil(15_000) { !vm.testingUpdateSources && vm.updateSourceLatencies.size == 11 }
+            val measured = compose.runOnIdle { vm.updateSourceLatencies[GitHubUpdateSource.PROXY_COM] }
+            compose.onNodeWithText("gh-proxy.com").assertIsDisplayed()
+            assertTrue(compose.onAllNodes(hasText(measured?.let { "$it ms" } ?: "不可用"))
+                .fetchSemanticsNodes().isNotEmpty())
+            compose.onNodeWithText("gh-proxy.com").performTouchInput { click() }
+            assertFocused("GitHub 镜像源")
+            compose.runOnIdle {
+                assertEquals(GitHubUpdateSource.PROXY_COM, vm.updateGitHubSource)
+                assertEquals(GitHubUpdateSource.PROXY_COM, Configs.updateGitHubSource)
+            }
+        } finally {
+            Configs.updateGitHubSource = originalSource
+        }
+        press(Key.DirectionDown)
+        assertFocused("更新通道")
+        press(Key.DirectionDown)
+        assertFocused("更新强提醒")
+        press(Key.DirectionDown)
+        assertFocused("应用标识")
+    }
+
+    @Test fun updateAvailableDialogStaysOverAboutAndRequiresConfirmation() {
+        var confirmations = 0
+        compose.setContent {
+            MyTvTheme {
+                var visible by remember { mutableStateOf(true) }
+                androidx.tv.material3.Text("设置 / 关于")
+                if (visible) {
+                    ReleaseUpdateDialog(
+                        release = GitRelease(version = "9.0.0", description = "测试版本的更新摘要"),
+                        busy = false,
+                        onDismiss = { visible = false },
+                        onConfirm = { confirmations++ },
+                    )
+                }
+            }
+        }
+
+        compose.onNode(isDialog()).assertIsDisplayed()
+        compose.onNodeWithText("设置 / 关于").assertIsDisplayed()
+        compose.onNodeWithText("测试版本的更新摘要").assertIsDisplayed()
+        val dialog = compose.onNode(isDialog()).fetchSemanticsNode().boundsInRoot
+        val title = compose.onNodeWithText("发现新版本 v9.0.0").fetchSemanticsNode().boundsInRoot
+        assertTrue("The update dialog sits in the lower half", title.top > dialog.center.y)
+        compose.runOnIdle { assertEquals(0, confirmations) }
+        compose.onNodeWithText("立即更新").performTouchInput { click() }
+        compose.runOnIdle { assertEquals(1, confirmations) }
+        compose.onNodeWithText("取消").performTouchInput { click() }
+        compose.onNode(isDialog()).assertDoesNotExist()
+        compose.onNodeWithText("设置 / 关于").assertIsDisplayed()
+    }
+
+    @Test fun updateHistoryOpensBundledReleaseNotesAndReturnsToTheList() {
+        compose.setContent { MyTvTheme { UpdateHistoryScreen {} } }
+        compose.onNodeWithText("流光 TV 1.3.0").assertIsDisplayed()
+        compose.onNodeWithText("流光 TV 1.2.0").assertIsDisplayed()
+        compose.onNodeWithText("流光 TV 1.3.0").performTouchInput { click() }
+        compose.onNodeWithText("播放与系统控件").assertIsDisplayed()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("流光 TV 1.2.0").assertIsDisplayed()
+    }
+
     @Test fun themeCategorySixRightsThenLeftAndReentryNeverLosesFocus() {
         val vm = SettingsViewModel().apply { uiFocusOptimize = true }
         compose.setContent {
@@ -486,8 +597,7 @@ class SettingsSplitNavigationTest {
             }
         }
 
-        // Navigate down sidebar to "主题" (index 8: 应用, 订阅源, 节目单, 界面, 控制, 播放器, 更新, 网络, 主题)
-        repeat(8) { press(Key.DirectionDown) }
+        repeat(SettingsCategories.entries.indexOf(SettingsCategories.THEME)) { press(Key.DirectionDown) }
         assertFocused("主题")
         compose.waitUntil(5_000) {
             compose.onAllNodes(hasText("地海蔚蓝"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()

@@ -62,7 +62,6 @@ import top.yogiczy.mytv.tv.ui.screen.settings.categories.SettingsNetworkScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.categories.SettingsPermissionsScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.categories.SettingsThemeScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.categories.SettingsUiScreen
-import top.yogiczy.mytv.tv.ui.screen.settings.categories.SettingsUpdateScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.categories.SettingsVideoPlayerScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.components.LocalSettingsAutoRestoreOnEntry
 import top.yogiczy.mytv.tv.ui.screen.settings.components.LocalSettingsCategoryTitle
@@ -81,7 +80,6 @@ import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsUiDensitySca
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsUiFontScaleRatioScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsUiScreenAutoCloseScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsUiTimeShowModeScreen
-import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsUpdateChannelScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsVideoPlayerCoreScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsVideoPlayerDisplayModeScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsVideoPlayerLoadTimeoutScreen
@@ -102,7 +100,7 @@ fun SettingsScreen(
     latestVersionProvider: () -> String = { "" },
     settingsViewModel: SettingsViewModel = settingsVM,
     toUpdateScreen: () -> Unit = {},
-    onCheckUpdate: () -> Unit = {},
+    toUpdateHistory: () -> Unit = {},
     onReload: () -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
@@ -137,8 +135,7 @@ fun SettingsScreen(
             initialInlineSubCategory == SettingsSubCategories.UI_TIME_SHOW_MODE -> SettingsCategories.UI
             initialInlineSubCategory == SettingsSubCategories.CONTROL_KEY_ACTIONS -> SettingsCategories.CONTROL
             initialAutoOpenCorePicker -> SettingsCategories.VIDEO_PLAYER
-            else -> SettingsCategories.entries.firstOrNull { it.name == rawStartDestination }
-                ?: SettingsCategories.APP
+            else -> SettingsCategories.fromRoute(rawStartDestination)
         }
     }
     val navStartDestination = remember(rawStartDestination, initialInlineSubCategory, initialAutoOpenCorePicker) {
@@ -235,7 +232,7 @@ fun SettingsScreen(
                             onDeleteIptvSource = ::deleteIptvSource,
                             onUpdateIptvSource = ::updateIptvSource,
                             toUpdateScreen = toUpdateScreen,
-                            onCheckUpdate = onCheckUpdate,
+                            toUpdateHistory = toUpdateHistory,
                             onReload = onReload,
                             onBackPressed = onBackPressed,
                         )
@@ -475,18 +472,6 @@ fun SettingsScreen(
                         )
                     }
 
-                    composable(SettingsSubCategories.UPDATE_CHANNEL.name) {
-                        SettingsUpdateChannelScreen(
-                            updateChannelProvider = { settingsViewModel.updateChannel },
-                            onUpdateChannelChanged = {
-                                settingsViewModel.updateChannel = it
-                                navigateBack()
-                                onCheckUpdate()
-                            },
-                            onBackPressed = { navigateBack() },
-                        )
-                    }
-
                     composable(SettingsSubCategories.CLOUD_SYNC_PROVIDER.name) {
                         SettingsCloudSyncProviderScreen(
                             providerProvider = { settingsViewModel.cloudSyncProvider },
@@ -520,13 +505,12 @@ internal fun SettingsSplitScreen(
     onDeleteIptvSource: (IptvSource) -> Unit = {},
     onUpdateIptvSource: suspend (IptvSource) -> Unit = {},
     toUpdateScreen: () -> Unit = {},
-    onCheckUpdate: () -> Unit = {},
+    toUpdateHistory: () -> Unit = {},
     onReload: () -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
     var selectedCategoryName by rememberSaveable { mutableStateOf(initialCategory.name) }
-    val selectedCategory = SettingsCategories.entries.firstOrNull { it.name == selectedCategoryName }
-        ?: SettingsCategories.APP
+    val selectedCategory = SettingsCategories.fromRoute(selectedCategoryName)
     var inlineSubCategoryName by rememberSaveable { mutableStateOf(initialInlineSubCategory?.name) }
     var exitSettingsOnInlineBack by rememberSaveable { mutableStateOf(initialInlineSubCategory != null) }
     var autoOpenCorePicker by rememberSaveable { mutableStateOf(initialAutoOpenCorePicker) }
@@ -820,11 +804,6 @@ internal fun SettingsSplitScreen(
                                             onAutoOpenCorePickerConsumed = { autoOpenCorePicker = false },
                                         )
 
-                                        SettingsCategories.UPDATE -> SettingsUpdateScreen(
-                                            settingsViewModel = settingsViewModel,
-                                            onCheckUpdate = onCheckUpdate,
-                                        )
-
                                         SettingsCategories.NETWORK -> SettingsNetworkScreen()
 
                                         SettingsCategories.THEME -> SettingsThemeScreen(
@@ -846,7 +825,9 @@ internal fun SettingsSplitScreen(
 
                                         SettingsCategories.ABOUT -> SettingsAboutScreen(
                                             latestVersionProvider = latestVersionProvider,
+                                            settingsViewModel = settingsViewModel,
                                             toUpdateScreen = toUpdateScreen,
+                                            toUpdateHistory = toUpdateHistory,
                                         )
                                     }
                                 }

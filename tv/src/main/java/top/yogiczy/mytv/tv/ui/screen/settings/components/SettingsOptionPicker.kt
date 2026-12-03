@@ -2,6 +2,7 @@ package top.yogiczy.mytv.tv.ui.screen.settings.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
@@ -18,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -58,6 +60,7 @@ internal fun <T> SettingsOptionPickerItem(
     maxGridHeight: Dp = 276.dp,
     initialOpen: Boolean = false,
     onInitialOpenConsumed: () -> Unit = {},
+    headerAction: @Composable (() -> Unit)? = null,
     onSelected: (T) -> Unit,
 ) {
     var picking by remember { mutableStateOf(false) }
@@ -103,7 +106,17 @@ internal fun <T> SettingsOptionPickerItem(
                 .widthIn(max = maxDialogWidth)
                 .fillMaxWidth(),
             position = DrawerPosition.Center,
-            header = { Text(title) },
+            header = {
+                if (headerAction == null) Text(title)
+                else Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(title)
+                    headerAction()
+                }
+            },
             onDismissRequest = { picking = false },
         ) {
             val selectedIndex = options.indexOfFirst { isSelected(it.value) }.coerceAtLeast(0)
