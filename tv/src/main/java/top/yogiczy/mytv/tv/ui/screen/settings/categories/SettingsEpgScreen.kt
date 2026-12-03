@@ -7,6 +7,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
+import top.yogiczy.mytv.core.data.repositories.epg.EpgHistoryRetention
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
@@ -26,6 +27,9 @@ fun SettingsEpgScreen(
         (0..<13).map { hour ->
             SettingsPickerOption(value = hour, label = "${hour}:00")
         }
+    }
+    val historyOptions = remember {
+        EpgHistoryRetention.DAYS.map { SettingsPickerOption(value = it, label = historyDaysLabel(it)) }
     }
 
     SettingsCategoryScreen(
@@ -67,8 +71,22 @@ fun SettingsEpgScreen(
                 onSelected = { settingsViewModel.epgRefreshTimeThreshold = it },
             )
         }
+
+        item {
+            val pastDays = settingsViewModel.epgPastDays
+            SettingsOptionPickerItem(
+                title = "保存往期节目单天数",
+                supportingContent = "保留已获取的历史节目单，方便查找和回看。",
+                valueText = historyDaysLabel(pastDays),
+                options = historyOptions,
+                isSelected = { it == pastDays },
+                onSelected = { settingsViewModel.epgPastDays = it },
+            )
+        }
     }
 }
+
+private fun historyDaysLabel(days: Int) = if (days == 0) "仅今天" else "$days 天"
 
 @Preview(device = "id:Android TV (720p)")
 @Composable

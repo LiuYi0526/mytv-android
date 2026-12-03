@@ -338,6 +338,15 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
+    private var _epgPastDays by mutableIntStateOf(Configs.epgPastDays)
+    var epgPastDays: Int
+        get() = _epgPastDays
+        set(value) {
+            Configs.epgPastDays = value
+            _epgPastDays = Configs.epgPastDays
+            afterSetWhenCloudSyncAutoPull()
+        }
+
     private var _epgChannelReserveList by mutableStateOf(EpgProgrammeReserveList())
     var epgChannelReserveList: EpgProgrammeReserveList
         get() = _epgChannelReserveList
@@ -765,6 +774,7 @@ class SettingsViewModel : ViewModel() {
         _epgSourceCurrent = Configs.epgSourceCurrent
         _epgSourceList = Configs.epgSourceList
         _epgRefreshTimeThreshold = Configs.epgRefreshTimeThreshold
+        _epgPastDays = Configs.epgPastDays
         _epgChannelReserveList = Configs.epgChannelReserveList
         _uiShowEpgProgrammeProgress = Configs.uiShowEpgProgrammeProgress
         _uiShowEpgProgrammePermanentProgress = Configs.uiShowEpgProgrammePermanentProgress

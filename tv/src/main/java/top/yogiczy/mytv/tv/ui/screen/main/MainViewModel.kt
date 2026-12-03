@@ -36,6 +36,7 @@ import top.yogiczy.mytv.core.data.entities.epgsource.EpgSourceCatalog
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
 import top.yogiczy.mytv.core.data.network.HttpException
 import top.yogiczy.mytv.core.data.repositories.epg.EpgRepository
+import top.yogiczy.mytv.core.data.repositories.epg.EpgHistoryRetention
 import top.yogiczy.mytv.core.data.repositories.epg.EpgStartupSnapshotStore
 import top.yogiczy.mytv.core.data.repositories.iptv.IptvRepository
 import top.yogiczy.mytv.core.data.utils.ChannelAlias
@@ -99,7 +100,8 @@ class MainViewModel : ViewModel() {
                     launch {
                         val snapshot = EpgStartupSnapshotStore.readIfValid(iptvSource.url, startupSources)
                         if (snapshot != null && !fullEpgPublished) {
-                            val loadingSnapshot = snapshot.copy(isInitializing = true)
+                            val loadingSnapshot = EpgHistoryRetention(Configs.epgPastDays).trim(snapshot)
+                                .copy(isInitializing = true)
                             earlyEpg = loadingSnapshot
                             when (val current = _uiState.value) {
                                 is MainUiState.Loading -> _uiState.value = current.copy(epgList = loadingSnapshot)
@@ -303,7 +305,8 @@ class MainViewModel : ViewModel() {
             iptvSource, Configs.epgSourceList, Configs.epgSourceCurrent,
         )
         val initialSources = startupEpgSources ?: sources.toSet().also { startupEpgSources = it }
-        val repositories = sources.map(::EpgRepository)
+        val pastDays = Configs.epgPastDays
+        val repositories = sources.map { EpgRepository(it, pastDays) }
         val refreshHour = Configs.epgRefreshTimeThreshold
 
         fun select(guide: EpgList): EpgList {
@@ -325,7 +328,7 @@ class MainViewModel : ViewModel() {
                 select(EpgList(guides.filterNotNull().flatMap { it.value })).copy(isInitializing = initializing)
             }
             val current = _uiState.value as? MainUiState.Ready ?: return
-            if (current.channelGroupList === channelGroupList) {
+            if (current.channelGroupList === channelGroupList && Configs.epgPastDays == pastDays) {
                 onPublished()
                 _uiState.value = current.copy(epgList = guide)
                 saveStartupSnapshot(iptvSource.url, sources, current.filteredChannelGroupList, guide)
@@ -421,6 +424,15 @@ class MainViewModel : ViewModel() {
             Snackbar.show("节目单获取失败，请检查网络连接", type = SnackbarType.ERROR)
         }.collect { stillLoadingUncached -> publish(initializing = stillLoadingUncached) }
         settleInitializingIfNeeded()
+    }
+
+    suspend fun refreshEpgRetention() {
+        val current = _uiState.value as? MainUiState.Ready
+        if (current != null) {
+            _uiState.value = current.copy(epgList = EpgHistoryRetention(Configs.epgPastDays).trim(current.epgList))
+        }
+        _lastJob?.join()
+        refreshEpg()
     }
 
     fun scheduleStartupSnapshotRefresh() {

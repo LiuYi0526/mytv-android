@@ -7,6 +7,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -94,6 +95,7 @@ fun MainScreen(
     }
     var pendingDestination by rememberSaveable { mutableStateOf<String?>(null) }
     var startupUpdateChecked by rememberSaveable { mutableStateOf(false) }
+    var appliedEpgPastDays by remember { mutableIntStateOf(settingsViewModel.epgPastDays) }
     var showUpdatePopup by remember { mutableStateOf(false) }
     var manualUpdateChecking by remember { mutableStateOf(false) }
 
@@ -224,6 +226,14 @@ fun MainScreen(
         if (uiState is MainUiState.Ready && settingsViewModel.appAgreementAgreed && !startupUpdateChecked) {
             startupUpdateChecked = true
             checkUpdate()
+        }
+    }
+
+    LaunchedEffect(settingsViewModel.epgPastDays) {
+        val days = settingsViewModel.epgPastDays
+        if (days != appliedEpgPastDays) {
+            appliedEpgPastDays = days
+            mainViewModel.refreshEpgRetention()
         }
     }
 

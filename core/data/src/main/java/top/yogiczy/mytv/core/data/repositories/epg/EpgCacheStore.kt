@@ -17,6 +17,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.encodeToStream
+import top.yogiczy.mytv.core.data.entities.epg.Epg
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
 import top.yogiczy.mytv.core.data.entities.epgsource.EpgSourceCacheInfo
 import top.yogiczy.mytv.core.data.utils.Globals
@@ -58,6 +59,7 @@ class EpgCacheStore(private val file: File, private val json: Json = Globals.jso
     suspend fun readCached(
         refreshHour: Int,
         selectionKey: String? = null,
+        retention: EpgHistoryRetention? = null,
         select: (EpgList) -> EpgList,
     ): CachedGuide? = mutex.withLock {
         withContext(Dispatchers.IO) {
@@ -74,7 +76,7 @@ class EpgCacheStore(private val file: File, private val json: Json = Globals.jso
                 }
             }
             CachedGuide(
-                guide = selected,
+                guide = retention?.trim(selected) ?: selected,
                 expired = EpgCachePolicy.isExpired(checkedAt, refreshHour),
                 hasHttpValidator = validation?.validators?.hasHttpValidator == true,
                 path = file.absolutePath,
@@ -88,7 +90,7 @@ class EpgCacheStore(private val file: File, private val json: Json = Globals.jso
         forceRefresh: Boolean = false,
         onProgress: (EpgUpdateProgress) -> Unit = {},
         refresh: suspend () -> EpgList,
-    ): EpgList = revalidate(refreshHour, forceRefresh, onProgress) { EpgRefreshResult.Updated(refresh()) }
+    ): EpgList = revalidate(refreshHour, forceRefresh, onProgress) { _, _ -> EpgRefreshResult.Updated(refresh()) }
 
     internal suspend fun revalidate(
         refreshHour: Int,
@@ -98,7 +100,8 @@ class EpgCacheStore(private val file: File, private val json: Json = Globals.jso
         checkHttpOnStartup: Boolean = false,
         selectionKey: String? = null,
         select: (EpgList) -> EpgList = { it },
-        refresh: suspend (EpgValidators?) -> EpgRefreshResult,
+        retention: EpgHistoryRetention? = null,
+        refresh: suspend (EpgValidators?, () -> Unit) -> EpgRefreshResult,
     ): EpgList = mutex.withLock {
         withContext(Dispatchers.IO) {
             val stamp = if (forceRefresh) null else guideStamp()
@@ -115,7 +118,7 @@ class EpgCacheStore(private val file: File, private val json: Json = Globals.jso
                             writeProjection(Projection(stamp, selectionKey, filtered))
                         }
                     }
-                if (cached != null) return@withContext cached
+                if (cached != null) return@withContext retention?.trim(cached) ?: cached
                 validators = null
             }
             if (validators?.hasHttpValidator == false) {
@@ -124,7 +127,12 @@ class EpgCacheStore(private val file: File, private val json: Json = Globals.jso
                 if (age !in 0 until TimeUnit.DAYS.toMillis(7)) validators = null
             }
 
-            var result = refresh(validators)
+            var history = emptyList<Epg>()
+            fun collectHistory() {
+                if (retention != null) history = readGuide()?.let(retention::historyFrom).orEmpty()
+            }
+
+            var result = refresh(validators, ::collectHistory)
             if (result == EpgRefreshResult.Unchanged && validation != null && validators != null) {
                 val cached = alreadyLoaded?.guide
                     ?: stamp?.let { s -> selectionKey?.let { readProjection(s, it) } }
@@ -136,14 +144,14 @@ class EpgCacheStore(private val file: File, private val json: Json = Globals.jso
                 if (cached != null) {
                     currentCoroutineContext().ensureActive()
                     writeValidation(validation.copy(checkedAt = System.currentTimeMillis()))
-                    return@withContext cached
+                    return@withContext retention?.trim(cached) ?: cached
                 }
                 // A validator without a readable guide cannot fulfill the request.
-                result = refresh(null)
+                result = refresh(null, ::collectHistory)
             }
             check(result is EpgRefreshResult.Updated) { "节目单未返回可用内容" }
-            val fresh = result.guide
-            check(fresh.hasProgrammes()) { "获取节目单为空" }
+            check(result.guide.hasProgrammes()) { "获取节目单为空" }
+            val fresh = retention?.merge(result.guide, history) ?: result.guide
             onProgress(EpgUpdateProgress(EpgUpdateProgress.Stage.SAVING))
             currentCoroutineContext().ensureActive()
             val output = atomicFile.startWrite()

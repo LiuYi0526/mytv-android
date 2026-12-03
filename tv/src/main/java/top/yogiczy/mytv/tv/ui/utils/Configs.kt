@@ -1,6 +1,7 @@
 package top.yogiczy.mytv.tv.ui.utils
 
 import top.yogiczy.mytv.core.data.repositories.git.GitHubUpdateSource
+import top.yogiczy.mytv.core.data.repositories.epg.EpgHistoryRetention
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -129,6 +130,7 @@ object Configs {
 
         /** 节目单刷新时间阈值（小时） */
         EPG_REFRESH_TIME_THRESHOLD,
+        EPG_PAST_DAYS,
 
         /** 独立节目单目录已初始化 */
         EPG_CATALOG_INITIALIZED,
@@ -446,6 +448,10 @@ object Configs {
     var epgRefreshTimeThreshold: Int
         get() = SP.getInt(KEY.EPG_REFRESH_TIME_THRESHOLD.name, Constants.EPG_REFRESH_TIME_THRESHOLD)
         set(value) = SP.putInt(KEY.EPG_REFRESH_TIME_THRESHOLD.name, value)
+
+    var epgPastDays: Int
+        get() = SP.getInt(KEY.EPG_PAST_DAYS.name, EpgHistoryRetention.DEFAULT_DAYS).coerceIn(EpgHistoryRetention.DAYS)
+        set(value) = SP.putInt(KEY.EPG_PAST_DAYS.name, value.coerceIn(EpgHistoryRetention.DAYS))
 
     /** Merge legacy bindings/imported configs without reintroducing deleted built-in entries. */
     @Synchronized
@@ -833,6 +839,7 @@ object Configs {
             epgSourceCurrent = epgSourceCurrent,
             epgSourceList = epgSourceList,
             epgRefreshTimeThreshold = epgRefreshTimeThreshold,
+            epgPastDays = epgPastDays,
             epgChannelReserveList = epgChannelReserveList,
             uiShowEpgProgrammeProgress = uiShowEpgProgrammeProgress,
             uiShowEpgProgrammePermanentProgress = uiShowEpgProgrammePermanentProgress,
@@ -908,6 +915,7 @@ object Configs {
         configs.epgSourceCurrent?.let { epgSourceCurrent = it }
         configs.epgSourceList?.let { epgSourceList = it }
         configs.epgRefreshTimeThreshold?.let { epgRefreshTimeThreshold = it }
+        configs.epgPastDays?.let { epgPastDays = it }
         configs.epgChannelReserveList?.let { epgChannelReserveList = it }
         configs.uiShowEpgProgrammeProgress?.let { uiShowEpgProgrammeProgress = it }
         configs.uiShowEpgProgrammePermanentProgress?.let {
@@ -986,6 +994,7 @@ object Configs {
         val epgSourceCurrent: EpgSource? = null,
         val epgSourceList: EpgSourceList? = null,
         val epgRefreshTimeThreshold: Int? = null,
+        val epgPastDays: Int? = null,
         val epgChannelReserveList: EpgProgrammeReserveList? = null,
         val uiShowEpgProgrammeProgress: Boolean? = null,
         val uiShowEpgProgrammePermanentProgress: Boolean? = null,
