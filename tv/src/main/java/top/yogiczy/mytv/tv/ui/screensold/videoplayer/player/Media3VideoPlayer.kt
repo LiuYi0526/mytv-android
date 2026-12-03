@@ -376,7 +376,9 @@ class Media3VideoPlayer(
                     createClearKeyPlayback(readSampleKeys = true) ?: return null
                 else null
                 val factory = HlsMediaSource.Factory(initialHlsResponse.replayingFactory(dataSourceFactory))
-                    .setPlaylistParserFactory(HlsPlaylistParserFactoryCompat())
+                    .setPlaylistParserFactory(HlsPlaylistParserFactoryCompat(
+                        inlineCbcsEnabled = !clearKey?.sampleKeys.isNullOrEmpty(),
+                    ))
                     .setExtractorFactory(Av3aHlsExtractorFactory(clearKeys = clearKey?.sampleKeys.orEmpty()))
                     // Some playlists omit AV3A from CODECS; discover all tracks from the TS PMT.
                     .setAllowChunklessPreparation(false)
