@@ -21,6 +21,7 @@ import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
 import top.yogiczy.mytv.core.util.utils.humanizeBitrate
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.toVideoTransferLabel
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import java.text.NumberFormat
 
@@ -59,11 +60,17 @@ internal fun VideoPlayerMetadata(
                     Column(modifier = Modifier.padding(start = 10.dp)) {
                         nnVideo.width?.let { nnWidth -> Text("分辨率: ${nnWidth}x${nnVideo.height}") }
                         Text("扫描方式: ${stats.videoScanType?.label ?: "未知"}")
-                        Text("颜色空间: ${nnVideo.color?.description ?: "未知"}")
+                        val transfer = stats.videoPreferredColorTransfer?.toVideoTransferLabel()
+                        val color = if (transfer != null) {
+                            (nnVideo.color ?: VideoPlayer.Metadata.Video.Color()).copy(transfer = transfer)
+                        } else nnVideo.color
+                        Text("颜色空间: ${color?.description ?: "未知"}")
                         nnVideo.color?.bitDepthDescription?.let { Text("位深: $it") }
-                        val frameRate = nnVideo.frameRate?.takeIf { it.isFinite() && it > 0 }
-                            ?: stats.videoFrameRate
-                        Text("帧率: ${frameRate.displayFrameRate()}")
+                        val fieldRate = stats.videoFieldRate
+                        val frameRate = if (fieldRate != null) stats.videoFrameRate
+                        else nnVideo.frameRate?.takeIf { it.isFinite() && it > 0 } ?: stats.videoFrameRate
+                        val fields = fieldRate?.let { "（${it.formatRate()} 场/秒）" }.orEmpty()
+                        Text("帧率: ${frameRate.displayFrameRate()}$fields")
                         Text("码率: ${stats.videoBitrate.displayBitrate()}")
                         nnVideo.mimeType?.let { nnMimeType -> Text("编码: $nnMimeType") }
                         nnVideo.decoder?.let { nnDecoder -> Text("解码器: $nnDecoder") }
@@ -111,9 +118,10 @@ private fun Int?.displayBitrate(): String = this?.takeIf { it > 0 }?.humanizeBit
 
 private fun Float?.displayFrameRate(): String {
     val frameRate = this?.takeIf { it.isFinite() && it > 0 } ?: return "未知"
-    val formatted = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 2 }.format(frameRate)
-    return "$formatted fps"
+    return "${frameRate.formatRate()} fps"
 }
+
+private fun Float.formatRate(): String = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 2 }.format(this)
 
 @Preview
 @Composable

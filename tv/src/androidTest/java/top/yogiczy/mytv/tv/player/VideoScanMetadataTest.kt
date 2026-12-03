@@ -2,6 +2,7 @@ package top.yogiczy.mytv.tv.player
 
 import android.graphics.SurfaceTexture
 import android.net.Uri
+import android.os.SystemClock
 import android.view.Surface
 import androidx.annotation.OptIn
 import androidx.media3.common.Format
@@ -14,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -33,11 +35,11 @@ class VideoScanMetadataTest {
     @Test fun avcFrameOnlyConfigurationIsProgressive() {
         val probe = requireNotNull(probe(MimeTypes.VIDEO_H264, "6742001ef40a0fc8"))
         assertEquals(VideoScanType.PROGRESSIVE, probe.scanType)
+        assertFalse(probe.singleFieldSamples)
     }
 
     @Test fun avcFieldCapableConfigurationNeedsAnActualFieldPicture() {
-        val probe = requireNotNull(probe(MimeTypes.VIDEO_H264,
-            "67640028ac2b403c0223ef011000003e80000c350e00000301e84800003d0906ef2e0f8e1750", "68ee3cb0"))
+        val probe = fieldCapableAvc()
         assertNull(probe.scanType)
 
         val frame = annexB("65b80106ff")
@@ -49,6 +51,25 @@ class VideoScanMetadataTest {
         probe.readSample(data, 4, field.size, true)
         assertEquals(VideoScanType.INTERLACED, probe.scanType)
         assertEquals(4 + field.size, data.position())
+        assertFalse(probe.singleFieldSamples)
+    }
+
+    @Test fun avcDistinguishesSplitFieldsFromACompletePairInOneSample() {
+        val top = annexB("65b80506ff")
+        val bottom = annexB("61e01889ff")
+        val split = fieldCapableAvc()
+        split.readSample(ByteBuffer.wrap(top), 0, top.size, true)
+        assertFalse(split.singleFieldSamples)
+        split.readSample(ByteBuffer.wrap(bottom), 0, bottom.size, false)
+        assertTrue(split.singleFieldSamples)
+
+        val paired = fieldCapableAvc()
+        val bothFields = top + ByteArray(12_000) { 0x55 } + bottom
+        paired.readSample(ByteBuffer.wrap(bothFields), 0, bothFields.size, true)
+        paired.readSample(ByteBuffer.wrap(top), 0, top.size, true)
+        paired.readSample(ByteBuffer.wrap(bottom), 0, bottom.size, false)
+        assertEquals(VideoScanType.INTERLACED, paired.scanType)
+        assertFalse(paired.singleFieldSamples)
     }
 
     @Test fun hevcRequiresAnUnambiguousSourceFlag() {
@@ -97,6 +118,16 @@ class VideoScanMetadataTest {
             }
             assertTrue("The sample did not render a frame", firstFrame.await(15, TimeUnit.SECONDS))
             assertNull("Media3 rejected the sample", failure.get())
+            var stats = VideoPlayer.RealtimeStats()
+            val deadline = SystemClock.elapsedRealtime() + 8_000
+            do {
+                instrumentation.runOnMainSync { stats = checkNotNull(player).realtimeStats() }
+                if (stats.videoFieldRate != null) break
+                SystemClock.sleep(50)
+            } while (SystemClock.elapsedRealtime() < deadline)
+            assertEquals(VideoScanType.INTERLACED, stats.videoScanType)
+            assertEquals(50f, stats.videoFieldRate ?: Float.NaN, 0.1f)
+            assertEquals(25f, stats.videoFrameRate ?: Float.NaN, 0.05f)
             instrumentation.runOnMainSync {
                 val engine = checkNotNull(player)
                 assertEquals(VideoScanType.INTERLACED, engine.realtimeStats().videoScanType)
@@ -110,6 +141,9 @@ class VideoScanMetadataTest {
             texture.release()
         }
     }
+
+    private fun fieldCapableAvc(): VideoScanProbe = requireNotNull(probe(MimeTypes.VIDEO_H264,
+        "67640028ac2b403c0223ef011000003e80000c350e00000301e84800003d0906ef2e0f8e1750", "68ee3cb0"))
 
     private fun probe(mimeType: String, vararg nalUnits: String): VideoScanProbe? = VideoScanProbe.from(
         Format.Builder().setSampleMimeType(mimeType).setInitializationData(nalUnits.map(::annexB)).build(),

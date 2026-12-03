@@ -56,6 +56,8 @@ abstract class VideoPlayer(
         val audioBitrate: Int? = null,
         val videoFrameRate: Float? = null,
         val videoScanType: VideoScanType? = null,
+        val videoFieldRate: Float? = null,
+        val videoPreferredColorTransfer: Int? = null,
     )
 
     internal open fun realtimeStats(): RealtimeStats = RealtimeStats()

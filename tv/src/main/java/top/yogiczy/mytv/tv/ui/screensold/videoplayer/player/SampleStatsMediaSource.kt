@@ -27,14 +27,19 @@ internal class SampleStatsMediaSource(
     fun stats(isPlaying: Boolean): VideoPlayer.RealtimeStats {
         val videoStream = video
         val scanType = videoStream?.scanType
-        if (!isPlaying) return VideoPlayer.RealtimeStats(videoScanType = scanType)
+        val colorTransfer = videoStream?.preferredColorTransfer
+        if (!isPlaying) return VideoPlayer.RealtimeStats(videoScanType = scanType, videoPreferredColorTransfer = colorTransfer)
         val nowMs = SystemClock.elapsedRealtime()
         val videoReading = videoStream?.window?.reading(nowMs)
+        val sampleRate = videoReading?.samplesPerSecond
+        val fieldRate = sampleRate?.takeIf { videoStream?.singleFieldSamples == true }
         return VideoPlayer.RealtimeStats(
             videoBitrate = videoReading?.bitsPerSecond,
             audioBitrate = audio?.window?.reading(nowMs)?.bitsPerSecond,
-            videoFrameRate = videoReading?.samplesPerSecond,
+            videoFrameRate = fieldRate?.div(2f) ?: sampleRate,
             videoScanType = scanType,
+            videoFieldRate = fieldRate,
+            videoPreferredColorTransfer = colorTransfer,
         )
     }
 
@@ -108,7 +113,12 @@ internal class SampleStatsMediaSource(
         val window = EncodedSampleWindow()
         private var format: Format? = null
         private var scanProbe: VideoScanProbe? = null
+        private var transferProbe: HevcSeiTransferProbe? = null
+        @Volatile var preferredColorTransfer: Int? = null
+            private set
         @Volatile var scanType: VideoScanType? = null
+            private set
+        @Volatile var singleFieldSamples = false
             private set
         private val cueDecoder = if (type == C.TRACK_TYPE_TEXT) CueDecoder() else null
 
@@ -121,7 +131,11 @@ internal class SampleStatsMediaSource(
                 format = holder.format
                 if (type == C.TRACK_TYPE_VIDEO) {
                     scanProbe = format?.let(VideoScanProbe::from)
+                    transferProbe = format?.takeIf { it.sampleMimeType == MimeTypes.VIDEO_H265 }
+                        ?.let { HevcSeiTransferProbe(it.initializationData) }
+                    preferredColorTransfer = transferProbe?.preferredTransfer
                     scanType = scanProbe?.scanType
+                    singleFieldSamples = false
                     video = this
                 }
             } else if (result == C.RESULT_BUFFER_READ && !buffer.isEndOfStream &&
@@ -133,10 +147,17 @@ internal class SampleStatsMediaSource(
                 } else if (bytes > 0 && buffer.timeUs != C.TIME_UNSET) {
                     window.add(bytes, buffer.timeUs, SystemClock::elapsedRealtime)
                     if (type == C.TRACK_TYPE_VIDEO) {
-                        val probe = scanProbe
-                        if (probe != null && scanType == null && !buffer.isEncrypted) {
-                            buffer.data?.let { probe.readSample(it, before, bytes, buffer.isKeyFrame) }
-                            scanType = probe.scanType
+                        val data = buffer.data
+                        if (data != null && !buffer.isEncrypted) {
+                            scanProbe?.let { probe ->
+                                probe.readSample(data, before, bytes, buffer.isKeyFrame)
+                                scanType = probe.scanType
+                                singleFieldSamples = probe.singleFieldSamples
+                            }
+                            transferProbe?.let { probe ->
+                                probe.readSample(data, before, bytes, buffer.isKeyFrame)
+                                preferredColorTransfer = probe.preferredTransfer
+                            }
                         }
                         video = this
                     } else audio = this

@@ -20,8 +20,14 @@ internal class VideoScanProbe private constructor(format: Format) {
     private val avcSequences = mutableMapOf<Int, NalUnitUtil.SpsData>()
     private val avcPictures = mutableMapOf<Int, NalUnitUtil.PpsData>()
     private var samplesRemaining = 64
+    private var previousAvcField: AvcPicture? = null
+    private var avcSampleLayoutKnown = false
     var scanType: VideoScanType? = null
         private set
+    var singleFieldSamples = false
+        private set
+
+    private data class AvcPicture(val sequenceId: Int, val frameNumber: Int, val bottomField: Boolean?)
 
     init {
         for (data in format.initializationData) inspect(data, 0, data.size)
@@ -31,41 +37,75 @@ internal class VideoScanProbe private constructor(format: Format) {
     }
 
     fun readSample(data: ByteBuffer, start: Int, length: Int, keyFrame: Boolean) {
-        if (scanType != null || length <= 0 || (samplesRemaining == 0 && !keyFrame)) return
+        val checkAvcLayout = mimeType == MimeTypes.VIDEO_H264 && scanType != VideoScanType.PROGRESSIVE && !avcSampleLayoutKnown
+        if ((scanType != null && !checkAvcLayout) || length <= 0 ||
+            (samplesRemaining == 0 && !keyFrame && previousAvcField == null)
+        ) return
         if (samplesRemaining > 0) samplesRemaining--
-        val count = minOf(length, 8_192)
+        // Check the whole sample before concluding that it contains only one field. A second
+        // field may follow the first picture's last slice, well beyond the normal header probe.
+        val checkWholeSample = checkAvcLayout && length <= 256 * 1024
+        val count = if (checkWholeSample) length else minOf(length, 8_192)
+        if (!checkWholeSample) previousAvcField = null
         if (data.hasArray()) {
             val offset = data.arrayOffset() + start
-            inspect(data.array(), offset, offset + count)
+            inspect(data.array(), offset, offset + count, checkWholeSample)
         } else {
             val prefix = ByteArray(count)
             data.duplicate().apply { position(start); get(prefix) }
-            inspect(prefix, 0, count)
+            inspect(prefix, 0, count, checkWholeSample)
         }
     }
 
-    private fun inspect(data: ByteArray, start: Int, end: Int) {
+    private fun inspect(data: ByteArray, start: Int, end: Int, checkAvcLayout: Boolean = false) {
         val prefixFlags = BooleanArray(3)
         var prefix = NalUnitUtil.findNalUnit(data, start, end, prefixFlags)
-        while (scanType == null && prefix + 3 < end) {
+        var field: AvcPicture? = null
+        var containsFrameOrPair = false
+        var unreadableSlice = false
+        while ((scanType == null || checkAvcLayout && !containsFrameOrPair) && prefix + 3 < end) {
             val offset = prefix + 3
             NalUnitUtil.clearPrefixFlags(prefixFlags)
             prefix = NalUnitUtil.findNalUnit(data, offset + 1, end, prefixFlags)
             try {
-                scanType = when (mimeType) {
-                    MimeTypes.VIDEO_H264 -> inspectAvc(data, offset, prefix)
-                    MimeTypes.VIDEO_H265 -> inspectHevc(data, offset, prefix)
-                    MimeTypes.VIDEO_MPEG2 -> inspectMpeg2(data, offset, prefix)
-                    else -> null
+                when (mimeType) {
+                    MimeTypes.VIDEO_H264 -> {
+                        val unitType = data[offset].toInt() and 0x1f
+                        val picture = inspectAvc(data, offset, prefix, unitType)
+                        if (picture == null) {
+                            if (unitType == 1 || unitType == 2 || unitType == 5) unreadableSlice = true
+                            continue
+                        }
+                        if (picture.bottomField == null || (field != null && field != picture)) {
+                            containsFrameOrPair = true
+                        } else field = picture
+                    }
+                    MimeTypes.VIDEO_H265 -> scanType = inspectHevc(data, offset, prefix)
+                    MimeTypes.VIDEO_MPEG2 -> scanType = inspectMpeg2(data, offset, prefix)
                 }
             } catch (_: RuntimeException) {
                 // Initialization can be incomplete, and a sample prefix can end mid-header.
+                if (checkAvcLayout) unreadableSlice = true
             }
+        }
+        if (checkAvcLayout) {
+            if (containsFrameOrPair) {
+                avcSampleLayoutKnown = true
+            } else if (field != null && !unreadableSlice) {
+                val previous = previousAvcField
+                if (previous != null && previous.sequenceId == field.sequenceId && previous.frameNumber == field.frameNumber &&
+                    previous.bottomField != field.bottomField
+                ) {
+                    singleFieldSamples = true
+                    avcSampleLayoutKnown = true
+                }
+            }
+            previousAvcField = field.takeUnless { avcSampleLayoutKnown || unreadableSlice }
         }
     }
 
-    private fun inspectAvc(data: ByteArray, offset: Int, end: Int): VideoScanType? {
-        when (data[offset].toInt() and 0x1f) {
+    private fun inspectAvc(data: ByteArray, offset: Int, end: Int, unitType: Int): AvcPicture? {
+        when (unitType) {
             7 -> NalUnitUtil.parseSpsNalUnit(data, offset, end).let {
                 if (it.seqParameterSetId in 0..31 && it.frameNumLength in 4..16) avcSequences[it.seqParameterSetId] = it
             }
@@ -81,11 +121,17 @@ internal class VideoScanProbe private constructor(format: Format) {
                 if (!bits.canReadExpGolombCodedNum()) return null
                 val pps = avcPictures[bits.readUnsignedExpGolombCodedInt()] ?: return null
                 val sps = avcSequences[pps.seqParameterSetId] ?: return null
-                if (sps.frameMbsOnlyFlag) return VideoScanType.PROGRESSIVE
-                val prefixLength = sps.frameNumLength + if (sps.separateColorPlaneFlag) 2 else 0
-                if (!bits.canReadBits(prefixLength + 1)) return null
-                bits.skipBits(prefixLength)
-                if (bits.readBit()) return VideoScanType.INTERLACED // field_pic_flag
+                if (sps.frameMbsOnlyFlag) {
+                    scanType = scanType ?: VideoScanType.PROGRESSIVE
+                    return AvcPicture(sps.seqParameterSetId, 0, null)
+                }
+                val colourPlaneIdLength = if (sps.separateColorPlaneFlag) 2 else 0
+                if (!bits.canReadBits(colourPlaneIdLength + sps.frameNumLength + 1)) return null
+                bits.skipBits(colourPlaneIdLength)
+                val frameNumber = bits.readBits(sps.frameNumLength)
+                if (!bits.readBit()) return AvcPicture(sps.seqParameterSetId, frameNumber, null) // field_pic_flag
+                scanType = VideoScanType.INTERLACED
+                if (bits.canReadBits(1)) return AvcPicture(sps.seqParameterSetId, frameNumber, bits.readBit())
             }
         }
         return null

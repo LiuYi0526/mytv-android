@@ -19,6 +19,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.media3.common.C
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -32,6 +33,7 @@ import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screensold.quickop.components.QuickOpBtnList
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.components.VideoPlayerMetadata
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoScanType
 import top.yogiczy.mytv.tv.ui.screensold.videotracks.components.VideoTrackItemList
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 
@@ -87,6 +89,44 @@ class QuickOpToolbarTest {
             assertFalse("The player information name or state was truncated", layout.hasVisualOverflow)
             compose.onNodeWithContentDescription("播放信息，$status").performTouchInput { click() }
         }
+    }
+
+    @Test fun playbackInformationLabelsTheFieldRateOnlyForSingleFieldSamples() {
+        val stats = mutableStateOf(VideoPlayer.RealtimeStats(
+            videoFrameRate = 25f, videoScanType = VideoScanType.INTERLACED, videoFieldRate = 50f,
+        ))
+        compose.setContent {
+            MyTvTheme {
+                VideoPlayerMetadata(metadataProvider = { VideoPlayer.Metadata(video = video.copy(frameRate = 50f)) },
+                    statsProvider = { stats.value })
+            }
+        }
+        compose.onNodeWithText("帧率: 25 fps（50 场/秒）").assertIsDisplayed()
+        compose.runOnIdle { stats.value = VideoPlayer.RealtimeStats(videoFrameRate = 50f, videoScanType = VideoScanType.PROGRESSIVE) }
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodesWithText("帧率: 50 fps").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("帧率: 50 fps").assertIsDisplayed()
+    }
+
+    @Test fun playbackInformationShowsHevcSeiTransferAlongsideTheBaseColorInformation() {
+        val stats = mutableStateOf(VideoPlayer.RealtimeStats(videoPreferredColorTransfer = C.COLOR_TRANSFER_HLG))
+        val sourceColor = VideoPlayer.Metadata.Video.Color(
+            space = "BT.2020", range = "有限范围", lumaBitDepth = 10, chromaBitDepth = 10,
+        )
+        compose.setContent {
+            MyTvTheme {
+                VideoPlayerMetadata(metadataProvider = { VideoPlayer.Metadata(video = video.copy(color = sourceColor)) },
+                    statsProvider = { stats.value })
+            }
+        }
+        compose.onNodeWithText("颜色空间: BT.2020 · 有限范围 · HLG").assertIsDisplayed()
+        compose.onNodeWithText("位深: 10 bit").assertIsDisplayed()
+        compose.runOnIdle { stats.value = VideoPlayer.RealtimeStats() }
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodesWithText("颜色空间: BT.2020 · 有限范围").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("颜色空间: BT.2020 · 有限范围").assertIsDisplayed()
     }
 
     @Before fun isolatedSettings() {
