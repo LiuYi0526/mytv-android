@@ -58,6 +58,7 @@ fun ChannelScreen(
     isInTimeShiftProvider: () -> Boolean = { false },
     currentPlaybackEpgProgrammeProvider: () -> EpgProgramme? = { null },
     videoPlayerMetadataProvider: () -> VideoPlayer.Metadata = { VideoPlayer.Metadata() },
+    videoPlayer: VideoPlayer? = null,
     channelFavoriteEnabledProvider: () -> Boolean = { false },
     channelFavoriteListVisibleProvider: () -> Boolean = { false },
     onChannelFavoriteListVisibleChange: (Boolean) -> Unit = {},
@@ -92,6 +93,7 @@ fun ChannelScreen(
             isInTimeShiftProvider = isInTimeShiftProvider,
             currentPlaybackEpgProgrammeProvider = currentPlaybackEpgProgrammeProvider,
             videoPlayerMetadataProvider = videoPlayerMetadataProvider,
+            videoPlayer = videoPlayer,
             channelFavoriteEnabledProvider = channelFavoriteEnabledProvider,
             channelFavoriteListVisibleProvider = channelFavoriteListVisibleProvider,
             onChannelFavoriteListVisibleChange = onChannelFavoriteListVisibleChange,
@@ -147,6 +149,7 @@ private fun ChannelScreenBottom(
     isInTimeShiftProvider: () -> Boolean = { false },
     currentPlaybackEpgProgrammeProvider: () -> EpgProgramme? = { null },
     videoPlayerMetadataProvider: () -> VideoPlayer.Metadata = { VideoPlayer.Metadata() },
+    videoPlayer: VideoPlayer? = null,
     channelFavoriteEnabledProvider: () -> Boolean = { false },
     channelFavoriteListVisibleProvider: () -> Boolean = { false },
     onChannelFavoriteListVisibleChange: (Boolean) -> Unit = {},
@@ -169,6 +172,7 @@ private fun ChannelScreenBottom(
                 isInTimeShiftProvider = isInTimeShiftProvider,
                 currentPlaybackEpgProgrammeProvider = currentPlaybackEpgProgrammeProvider,
                 playerMetadataProvider = videoPlayerMetadataProvider,
+                videoPlayer = videoPlayer,
             )
 
             ChannelScreenBottomChannelItemListAllAndFavorite(

@@ -853,6 +853,7 @@ class Media3VideoPlayer(
             frameRate = frameRate,
             bitrate = bitrate,
             mimeType = sampleMimeType,
+            codecs = codecs,
         )
     }
 

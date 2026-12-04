@@ -17,7 +17,9 @@ import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.TrackOutput
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.HevcSeiTransferProbe
@@ -52,6 +54,21 @@ class HevcSeiTransferTest {
         val unspecified = bytes(0, 0, 1, 0x4e, 1, 147, 1, 2, 0x80)
         val enhancementLayer = bytes(0, 0, 1, 0x4e, 9, 147, 1, 18, 0x80)
         assertNull(HevcSeiTransferProbe(listOf(truncated, unspecified, enhancementLayer)).preferredTransfer)
+    }
+
+    @Test fun findsStaticAndDynamicHdrMetadataAfterTheTransferMessage() {
+        val sample = bytes(0, 0, 1, 0x4e, 1, 147, 1, 16,
+            144, 4, 1, 2, 3, 4, 4, 8, 0xb5, 0, 0x3c, 0, 1, 4, 1, 0x40, 0x80)
+        val probe = HevcSeiTransferProbe(emptyList())
+        probe.readSample(ByteBuffer.wrap(sample), 0, sample.size, keyFrame = true)
+        assertEquals(C.COLOR_TRANSFER_ST2084, probe.preferredTransfer)
+        assertTrue(probe.hasHdrStaticMetadata)
+        assertTrue(probe.hasHdr10Plus)
+    }
+
+    @Test fun ignoresNonHdr10PlusRegisteredData() {
+        val userData = bytes(0, 0, 1, 0x4e, 1, 4, 8, 0xb5, 0, 0x31, 0, 1, 4, 1, 0x40, 0x80)
+        assertFalse(HevcSeiTransferProbe(listOf(userData)).hasHdr10Plus)
     }
 
     @Test fun capturedTsExposesHlgViaSeiWithoutDecoding4k() {

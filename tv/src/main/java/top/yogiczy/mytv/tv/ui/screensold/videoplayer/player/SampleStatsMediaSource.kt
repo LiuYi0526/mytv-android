@@ -28,18 +28,21 @@ internal class SampleStatsMediaSource(
         val videoStream = video
         val scanType = videoStream?.scanType
         val colorTransfer = videoStream?.preferredColorTransfer
-        if (!isPlaying) return VideoPlayer.RealtimeStats(videoScanType = scanType, videoPreferredColorTransfer = colorTransfer)
+        val videoHasHdrStaticMetadata = videoStream?.hasHdrStaticMetadata == true
+        val videoHasHdr10Plus = videoStream?.hasHdr10Plus == true
         val nowMs = SystemClock.elapsedRealtime()
-        val videoReading = videoStream?.window?.reading(nowMs)
+        val videoReading = if (isPlaying) videoStream?.window?.reading(nowMs) else null
         val sampleRate = videoReading?.samplesPerSecond
         val fieldRate = sampleRate?.takeIf { videoStream?.singleFieldSamples == true }
         return VideoPlayer.RealtimeStats(
             videoBitrate = videoReading?.bitsPerSecond,
-            audioBitrate = audio?.window?.reading(nowMs)?.bitsPerSecond,
+            audioBitrate = if (isPlaying) audio?.window?.reading(nowMs)?.bitsPerSecond else null,
             videoFrameRate = fieldRate?.div(2f) ?: sampleRate,
             videoScanType = scanType,
             videoFieldRate = fieldRate,
             videoPreferredColorTransfer = colorTransfer,
+            videoHasHdrStaticMetadata = videoHasHdrStaticMetadata,
+            videoHasHdr10Plus = videoHasHdr10Plus,
         )
     }
 
@@ -116,6 +119,10 @@ internal class SampleStatsMediaSource(
         private var transferProbe: HevcSeiTransferProbe? = null
         @Volatile var preferredColorTransfer: Int? = null
             private set
+        @Volatile var hasHdrStaticMetadata = false
+            private set
+        @Volatile var hasHdr10Plus = false
+            private set
         @Volatile var scanType: VideoScanType? = null
             private set
         @Volatile var singleFieldSamples = false
@@ -134,6 +141,8 @@ internal class SampleStatsMediaSource(
                     transferProbe = format?.takeIf { it.sampleMimeType == MimeTypes.VIDEO_H265 }
                         ?.let { HevcSeiTransferProbe(it.initializationData) }
                     preferredColorTransfer = transferProbe?.preferredTransfer
+                    hasHdrStaticMetadata = transferProbe?.hasHdrStaticMetadata == true
+                    hasHdr10Plus = transferProbe?.hasHdr10Plus == true
                     scanType = scanProbe?.scanType
                     singleFieldSamples = false
                     video = this
@@ -157,6 +166,8 @@ internal class SampleStatsMediaSource(
                             transferProbe?.let { probe ->
                                 probe.readSample(data, before, bytes, buffer.isKeyFrame)
                                 preferredColorTransfer = probe.preferredTransfer
+                                hasHdrStaticMetadata = probe.hasHdrStaticMetadata
+                                hasHdr10Plus = probe.hasHdr10Plus
                             }
                         }
                         video = this

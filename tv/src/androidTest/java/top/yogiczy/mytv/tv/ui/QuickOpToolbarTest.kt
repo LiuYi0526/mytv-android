@@ -29,13 +29,19 @@ import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLineList
 import top.yogiczy.mytv.core.data.utils.SP
+import top.yogiczy.mytv.core.data.utils.Globals
+import top.yogiczy.mytv.tv.ui.material.PopupHandleableApplication
+import top.yogiczy.mytv.tv.ui.screen.live.channels.components.LiveChannelsChannelInfo
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
+import top.yogiczy.mytv.tv.ui.screen.settings.categories.SettingsUiScreen
 import top.yogiczy.mytv.tv.ui.screensold.quickop.components.QuickOpBtnList
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.components.VideoPlayerMetadata
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.PlaybackLabelKind
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoScanType
 import top.yogiczy.mytv.tv.ui.screensold.videotracks.components.VideoTrackItemList
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
+import top.yogiczy.mytv.tv.ui.utils.Configs
 
 /** Exercise the real toolbar input and lazy focus scrolling without changing user preferences. */
 @OptIn(ExperimentalTestApi::class)
@@ -127,6 +133,101 @@ class QuickOpToolbarTest {
             compose.onAllNodesWithText("颜色空间: BT.2020 · 有限范围").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("颜色空间: BT.2020 · 有限范围").assertIsDisplayed()
+    }
+
+    @Test fun channelInfoKeepsVideoAndAudioTagsVisibleAlongsideTheChannelName() {
+        val channelName = "测试频道"
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {
+                MyTvTheme {
+                    LiveChannelsChannelInfo(
+                        modifier = Modifier.width(420.dp),
+                        channelProvider = { Channel(name = channelName) },
+                        playerMetadataProvider = { VideoPlayer.Metadata(
+                            video = video.copy(mimeType = "video/dolby-vision", codecs = "dvhe.08.06", frameRate = 50f),
+                            audio = audio.copy(mimeType = "audio/eac3-joc"),
+                        ) },
+                        showChannelLogo = false,
+                        showNetSpeed = false,
+                        channelNameFirst = true,
+                    )
+                }
+            }
+        }
+        for (label in listOf(channelName, "3840×2160", "50FPS", "Dolby Vision", "H.265", "立体声", "E-AC-3", "Dolby Atmos")) {
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(label).assertIsDisplayed()
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertFalse("The label was clipped: $label", layouts.single().hasVisualOverflow)
+        }
+    }
+
+    @Test fun playbackLabelSettingsToggleIndependentlyAndKeepLineStatus() {
+        val settings = requireNotNull(SettingsViewModel.instance)
+        val showSettings = mutableStateOf(false)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {
+                MyTvTheme {
+                    PopupHandleableApplication {
+                        if (showSettings.value) {
+                            SettingsUiScreen(settingsViewModel = settings)
+                        } else {
+                            LiveChannelsChannelInfo(
+                                channelProvider = { Channel(name = "测试频道", lineList = ChannelLineList(listOf(
+                                    ChannelLine(url = "https://example.test/1"),
+                                    ChannelLine(url = "https://example.test/2"),
+                                ))) },
+                                playerMetadataProvider = { allTracks.copy(video = video.copy(frameRate = 50f)) },
+                                showChannelLogo = false,
+                                showNetSpeed = false,
+                                channelNameFirst = true,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("H.265").assertIsDisplayed()
+        compose.onNodeWithText("AAC").assertIsDisplayed()
+        compose.runOnIdle { showSettings.value = true }
+        compose.onNodeWithText("播放标签").performClick()
+        compose.onNodeWithText("分辨率").assertIsFocused()
+        compose.onNodeWithText("帧率").performClick()
+        compose.onNodeWithText("HDR").performClick()
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("播放标签").assertIsFocused()
+        compose.onNodeWithText("已开启 5 项").assertIsDisplayed()
+        compose.runOnIdle {
+            val hidden = setOf(PlaybackLabelKind.FRAME_RATE, PlaybackLabelKind.HDR)
+            assertEquals(hidden, Configs.uiHiddenPlaybackLabels)
+            assertEquals(hidden, SettingsViewModel().uiHiddenPlaybackLabels)
+            showSettings.value = false
+        }
+        compose.onNodeWithText("50FPS").assertDoesNotExist()
+        compose.onNodeWithText("3840×2160").assertIsDisplayed()
+        compose.onNodeWithText("H.265").assertIsDisplayed()
+        compose.onNodeWithText("AAC").assertIsDisplayed()
+        compose.onNodeWithText("1/2").assertIsDisplayed()
+        compose.runOnIdle { settings.uiHiddenPlaybackLabels = emptySet() }
+        compose.onNodeWithText("50FPS").assertIsDisplayed()
+    }
+
+    @Test fun playbackLabelSettingsMigrateLegacyAndRoundTripPartialConfiguration() {
+        assertTrue(Configs.uiHiddenPlaybackLabels.isEmpty())
+        SP.putBoolean(Configs.KEY.UI_SHOW_PLAYBACK_MEDIA_LABELS.name, false)
+        assertEquals(PlaybackLabelKind.entries.toSet(), Configs.uiHiddenPlaybackLabels)
+
+        Configs.fromPartial(Globals.json.decodeFromString("""{"uiShowPlaybackMediaLabels":true}"""))
+        assertTrue(Configs.uiHiddenPlaybackLabels.isEmpty())
+        Configs.fromPartial(Globals.json.decodeFromString("""{"uiShowPlaybackMediaLabels":false}"""))
+        assertEquals(PlaybackLabelKind.entries.toSet(), Configs.uiHiddenPlaybackLabels)
+
+        Configs.fromPartial(Globals.json.decodeFromString(
+            """{"uiShowPlaybackMediaLabels":false,"uiHiddenPlaybackLabels":["AUDIO_CODEC","FUTURE_LABEL"]}""",
+        ))
+        Configs.fromPartial(Globals.json.decodeFromString("{}"))
+        assertEquals(setOf(PlaybackLabelKind.AUDIO_CODEC), Configs.uiHiddenPlaybackLabels)
+        assertEquals(setOf("AUDIO_CODEC"), Configs.toPartial().uiHiddenPlaybackLabels)
     }
 
     @Before fun isolatedSettings() {

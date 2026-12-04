@@ -141,6 +141,7 @@ fun MultiViewItem(
                 channelLineIdxProvider = { channel.lineList.indexOf(line) },
                 recentEpgProgrammeProvider = { epgListProvider().recentProgramme(channel) },
                 playerMetadataProvider = { player.metadata },
+                videoPlayer = player.instance,
             )
         }
     }

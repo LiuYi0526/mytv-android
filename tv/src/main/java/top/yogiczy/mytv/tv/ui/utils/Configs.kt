@@ -25,6 +25,7 @@ import top.yogiczy.mytv.tv.sync.CloudSyncProvider
 import top.yogiczy.mytv.tv.ui.screen.Screens
 import top.yogiczy.mytv.tv.ui.screen.components.AppThemeDef
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerDisplayMode
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.PlaybackLabelKind
 import top.yogiczy.mytv.core.data.media.PlaybackSeekSteps
 
 /**
@@ -147,6 +148,8 @@ object Configs {
 
         /** 显示台标 */
         UI_SHOW_CHANNEL_LOGO,
+        UI_SHOW_PLAYBACK_MEDIA_LABELS,
+        UI_HIDDEN_PLAYBACK_LABELS,
 
         /** 显示频道预览 */
         UI_SHOW_CHANNEL_PREVIEW,
@@ -524,6 +527,17 @@ object Configs {
         get() = SP.getBoolean(KEY.UI_SHOW_CHANNEL_LOGO.name, true)
         set(value) = SP.putBoolean(KEY.UI_SHOW_CHANNEL_LOGO.name, value)
 
+    internal var uiHiddenPlaybackLabels: Set<PlaybackLabelKind>
+        get() {
+            val defaults = hiddenPlaybackLabels(!SP.getBoolean(KEY.UI_SHOW_PLAYBACK_MEDIA_LABELS.name, true))
+            val hiddenKeys = SP.getStringSet(KEY.UI_HIDDEN_PLAYBACK_LABELS.name, defaults.map { it.name }.toSet())
+            return PlaybackLabelKind.entries.filterTo(mutableSetOf()) { it.name in hiddenKeys }
+        }
+        set(value) = SP.putStringSet(KEY.UI_HIDDEN_PLAYBACK_LABELS.name, value.map { it.name }.toSet())
+
+    private fun hiddenPlaybackLabels(hideAll: Boolean): Set<PlaybackLabelKind> =
+        if (hideAll) PlaybackLabelKind.entries.toSet() else emptySet()
+
     /** 显示频道预览 */
     var uiShowChannelPreview: Boolean
         get() = SP.getBoolean(KEY.UI_SHOW_CHANNEL_PREVIEW.name, false)
@@ -806,6 +820,7 @@ object Configs {
 
     fun toPartial(): Partial {
         reconcileEpgCatalog()
+        val hiddenPlaybackLabels = uiHiddenPlaybackLabels
         return Partial(
             controlKeyActions = controlKeyActions,
             appBootLaunch = appBootLaunch,
@@ -844,6 +859,8 @@ object Configs {
             uiShowEpgProgrammeProgress = uiShowEpgProgrammeProgress,
             uiShowEpgProgrammePermanentProgress = uiShowEpgProgrammePermanentProgress,
             uiShowChannelLogo = uiShowChannelLogo,
+            uiShowPlaybackMediaLabels = hiddenPlaybackLabels.size < PlaybackLabelKind.entries.size,
+            uiHiddenPlaybackLabels = hiddenPlaybackLabels.map { it.name }.toSet(),
             uiShowChannelPreview = uiShowChannelPreview,
             uiUseClassicPanelScreen = uiUseClassicPanelScreen,
             uiDensityScaleRatio = uiDensityScaleRatio,
@@ -922,6 +939,12 @@ object Configs {
             uiShowEpgProgrammePermanentProgress = it
         }
         configs.uiShowChannelLogo?.let { uiShowChannelLogo = it }
+        val hiddenLabelKeys = configs.uiHiddenPlaybackLabels
+        if (hiddenLabelKeys != null) {
+            uiHiddenPlaybackLabels = PlaybackLabelKind.entries.filterTo(mutableSetOf()) { it.name in hiddenLabelKeys }
+        } else {
+            configs.uiShowPlaybackMediaLabels?.let { uiHiddenPlaybackLabels = hiddenPlaybackLabels(!it) }
+        }
         configs.uiShowChannelPreview?.let { uiShowChannelPreview = it }
         configs.uiUseClassicPanelScreen?.let { uiUseClassicPanelScreen = it }
         configs.uiDensityScaleRatio?.let { uiDensityScaleRatio = it }
@@ -999,6 +1022,8 @@ object Configs {
         val uiShowEpgProgrammeProgress: Boolean? = null,
         val uiShowEpgProgrammePermanentProgress: Boolean? = null,
         val uiShowChannelLogo: Boolean? = null,
+        val uiShowPlaybackMediaLabels: Boolean? = null,
+        val uiHiddenPlaybackLabels: Set<String>? = null,
         val uiShowChannelPreview: Boolean? = null,
         val uiUseClassicPanelScreen: Boolean? = null,
         val uiDensityScaleRatio: Float? = null,

@@ -308,6 +308,7 @@ fun MainContent(
             },
             currentPlaybackEpgProgrammeProvider = { mainContentState.currentPlaybackEpgProgramme },
             playerMetadataProvider = { videoPlayerState.metadata },
+            videoPlayer = videoPlayerState.instance,
         )
     }
 
@@ -405,6 +406,7 @@ fun MainContent(
                 epgListProvider().recentProgramme(mainContentState.currentChannel, mainContentState.currentPlaybackEpgProgramme)
             },
             playerMetadataProvider = { videoPlayerState.metadata },
+            videoPlayer = videoPlayerState.instance,
             showChannelLogo = settingsViewModel.uiShowChannelLogo,
             onReturnToLive = {
                 // Dispose the controller first so a pending preview cannot seek back into replay.
@@ -525,6 +527,7 @@ fun MainContent(
                 videoPlayerState.preferSoftwareDecode = !videoPlayerState.preferSoftwareDecode
             },
             videoPlayerMetadataProvider = { videoPlayerState.metadata },
+            videoPlayer = videoPlayerState.instance,
             tracksReadyProvider = { videoPlayerState.tracksReady },
             initialFocusKeyProvider = { quickOpNavigation.focusKey },
             onShowEpg = {
@@ -582,6 +585,7 @@ fun MainContent(
             showEpgProgrammeProgressProvider = { settingsViewModel.uiShowEpgProgrammeProgress },
             currentPlaybackEpgProgrammeProvider = { mainContentState.currentPlaybackEpgProgramme },
             videoPlayerMetadataProvider = { videoPlayerState.metadata },
+            videoPlayer = videoPlayerState.instance,
             channelFavoriteEnabledProvider = { settingsViewModel.iptvChannelFavoriteEnable },
             channelFavoriteListVisibleProvider = {
                 settingsViewModel.iptvChannelFavoriteEnable &&

@@ -29,6 +29,7 @@ import top.yogiczy.mytv.tv.sync.CloudSyncProvider
 import top.yogiczy.mytv.tv.ui.screen.Screens
 import top.yogiczy.mytv.tv.ui.screen.components.AppThemeDef
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerDisplayMode
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.PlaybackLabelKind
 import top.yogiczy.mytv.core.data.media.PlaybackSeekSteps
 import top.yogiczy.mytv.tv.ui.utils.Configs
 
@@ -380,6 +381,15 @@ class SettingsViewModel : ViewModel() {
         set(value) {
             _uiShowChannelLogo = value
             Configs.uiShowChannelLogo = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
+    private var _uiHiddenPlaybackLabels by mutableStateOf(emptySet<PlaybackLabelKind>())
+    internal var uiHiddenPlaybackLabels: Set<PlaybackLabelKind>
+        get() = _uiHiddenPlaybackLabels
+        set(value) {
+            _uiHiddenPlaybackLabels = value
+            Configs.uiHiddenPlaybackLabels = value
             afterSetWhenCloudSyncAutoPull()
         }
 
@@ -779,6 +789,7 @@ class SettingsViewModel : ViewModel() {
         _uiShowEpgProgrammeProgress = Configs.uiShowEpgProgrammeProgress
         _uiShowEpgProgrammePermanentProgress = Configs.uiShowEpgProgrammePermanentProgress
         _uiShowChannelLogo = Configs.uiShowChannelLogo
+        _uiHiddenPlaybackLabels = Configs.uiHiddenPlaybackLabels
         _uiShowChannelPreview = Configs.uiShowChannelPreview
         _uiUseClassicPanelScreen = Configs.uiUseClassicPanelScreen
         _uiDensityScaleRatio = Configs.uiDensityScaleRatio

@@ -58,6 +58,8 @@ abstract class VideoPlayer(
         val videoScanType: VideoScanType? = null,
         val videoFieldRate: Float? = null,
         val videoPreferredColorTransfer: Int? = null,
+        val videoHasHdrStaticMetadata: Boolean = false,
+        val videoHasHdr10Plus: Boolean = false,
     )
 
     internal open fun realtimeStats(): RealtimeStats = RealtimeStats()
@@ -284,6 +286,7 @@ abstract class VideoPlayer(
             val bitrate: Int? = null,
             val mimeType: String? = null,
             val decoder: String? = null,
+            val codecs: String? = null,
         ) {
             data class Color(
                 val space: String? = null,
@@ -291,6 +294,7 @@ abstract class VideoPlayer(
                 val transfer: String? = null,
                 val lumaBitDepth: Int? = null,
                 val chromaBitDepth: Int? = null,
+                val hasHdrStaticMetadata: Boolean = false,
             ) {
                 val description: String?
                     get() = listOfNotNull(space, range, transfer).joinToString(" · ").ifEmpty { null }
@@ -310,7 +314,8 @@ abstract class VideoPlayer(
                 if (other !is Video) return false
 
                 return width == other.width && height == other.height && color == other.color &&
-                    frameRate == other.frameRate && bitrate == other.bitrate && mimeType == other.mimeType
+                    frameRate == other.frameRate && bitrate == other.bitrate &&
+                    mimeType == other.mimeType && codecs == other.codecs
             }
 
             override fun hashCode(): Int {
@@ -320,6 +325,7 @@ abstract class VideoPlayer(
                 result = 31 * result + (frameRate?.hashCode() ?: 0)
                 result = 31 * result + (bitrate ?: 0)
                 result = 31 * result + (mimeType?.hashCode() ?: 0)
+                result = 31 * result + (codecs?.hashCode() ?: 0)
                 return result
             }
 

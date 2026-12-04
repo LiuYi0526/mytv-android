@@ -21,6 +21,7 @@ import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
 import top.yogiczy.mytv.core.util.utils.humanizeBitrate
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.displayVideoFrameRate
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.toVideoTransferLabel
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import java.text.NumberFormat
@@ -67,8 +68,7 @@ internal fun VideoPlayerMetadata(
                         Text("颜色空间: ${color?.description ?: "未知"}")
                         nnVideo.color?.bitDepthDescription?.let { Text("位深: $it") }
                         val fieldRate = stats.videoFieldRate
-                        val frameRate = if (fieldRate != null) stats.videoFrameRate
-                        else nnVideo.frameRate?.takeIf { it.isFinite() && it > 0 } ?: stats.videoFrameRate
+                        val frameRate = stats.displayVideoFrameRate(nnVideo.frameRate)
                         val fields = fieldRate?.let { "（${it.formatRate()} 场/秒）" }.orEmpty()
                         Text("帧率: ${frameRate.displayFrameRate()}$fields")
                         Text("码率: ${stats.videoBitrate.displayBitrate()}")

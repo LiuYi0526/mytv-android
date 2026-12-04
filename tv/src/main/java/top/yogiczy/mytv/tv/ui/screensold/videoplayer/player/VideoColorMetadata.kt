@@ -21,6 +21,7 @@ internal fun ColorInfo.toVideoColor(): VideoPlayer.Metadata.Video.Color = VideoP
     transfer = colorTransfer.toVideoTransferLabel(),
     lumaBitDepth = lumaBitdepth.takeIf { it > 0 },
     chromaBitDepth = chromaBitdepth.takeIf { it > 0 },
+    hasHdrStaticMetadata = hdrStaticInfo?.isNotEmpty() == true,
 )
 
 @OptIn(UnstableApi::class)

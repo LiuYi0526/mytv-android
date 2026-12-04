@@ -1,20 +1,43 @@
 package top.yogiczy.mytv.tv.ui.screen.settings.categories
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
 import top.yogiczy.mytv.core.util.utils.humanizeMs
+import top.yogiczy.mytv.tv.ui.material.Drawer
+import top.yogiczy.mytv.tv.ui.material.DrawerPosition
+import top.yogiczy.mytv.tv.ui.material.LocalPopupManager
+import top.yogiczy.mytv.tv.ui.material.PaddedLazyColumn
+import top.yogiczy.mytv.tv.ui.material.SimplePopup
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsOptionPickerItem
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsPickerOption
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.PlaybackLabelKind
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
+import top.yogiczy.mytv.tv.ui.utils.focusOnLaunched
+import top.yogiczy.mytv.tv.ui.utils.saveRequestFocus
 import java.text.DecimalFormat
 import kotlin.math.abs
 
@@ -99,6 +122,8 @@ fun SettingsUiScreen(
                 },
             )
         }
+
+        item { PlaybackLabelSettingsItem(settingsViewModel) }
 
         item {
             val showChannelPreview = settingsViewModel.uiShowChannelPreview
@@ -195,6 +220,62 @@ fun SettingsUiScreen(
                     settingsViewModel.uiFocusOptimize = !focusOptimize
                 },
             )
+        }
+    }
+}
+
+@Composable
+private fun PlaybackLabelSettingsItem(settingsViewModel: SettingsViewModel) {
+    var visible by remember { mutableStateOf(false) }
+    var wasVisible by remember { mutableStateOf(false) }
+    val returnFocus = remember { FocusRequester() }
+    val popupManager = LocalPopupManager.current
+    val kinds = PlaybackLabelKind.entries
+    LaunchedEffect(visible) {
+        if (visible) {
+            wasVisible = true
+        } else if (wasVisible) {
+            withFrameNanos { }
+            returnFocus.saveRequestFocus()
+            wasVisible = false
+        }
+    }
+
+    SettingsListItem(
+        modifier = Modifier.focusRequester(returnFocus),
+        headlineContent = "播放标签",
+        trailingContent = { Text("已开启 ${kinds.size - settingsViewModel.uiHiddenPlaybackLabels.size} 项") },
+        trailingIcon = Icons.Default.ChevronRight,
+        onSelect = {
+            popupManager.push(returnFocus, emitter = true)
+            visible = true
+        },
+    )
+    SimplePopup(visibleProvider = { visible }, onDismissRequest = { visible = false }) {
+        Drawer(
+            modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth(),
+            position = DrawerPosition.Center,
+            header = { Text("播放标签") },
+            onDismissRequest = { visible = false },
+        ) {
+            PaddedLazyColumn(
+                modifier = Modifier.heightIn(max = 336.dp),
+                contentPadding = PaddingValues(vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                itemsIndexed(kinds, key = { _, kind -> kind.name }) { index, kind ->
+                    val hidden = settingsViewModel.uiHiddenPlaybackLabels
+                    SettingsListItem(
+                        modifier = if (index == 0) Modifier.focusOnLaunched() else Modifier,
+                        headlineContent = kind.title,
+                        trailingContent = { Switch(kind !in hidden, null) },
+                        onSelect = {
+                            settingsViewModel.uiHiddenPlaybackLabels =
+                                if (kind in hidden) hidden - kind else hidden + kind
+                        },
+                    )
+                }
+            }
         }
     }
 }
