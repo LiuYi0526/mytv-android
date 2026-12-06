@@ -4,13 +4,13 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.drawable.BitmapDrawable
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import coil.decode.DataSource
-import coil.imageLoader
-import coil.request.SuccessResult
-import coil.size.Size
+import coil3.BitmapImage
+import coil3.decode.DataSource
+import coil3.imageLoader
+import coil3.request.SuccessResult
+import coil3.size.Size
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -57,7 +57,7 @@ class ChannelLogoTrimTest {
 
         val first = context.imageLoader.execute(request)
         assertTrue("Logo request should succeed", first is SuccessResult)
-        val logo = (first.drawable as BitmapDrawable).bitmap
+        val logo = (first.image as BitmapImage).bitmap
         assertEquals(149, logo.width)
         assertEquals(99, logo.height)
 

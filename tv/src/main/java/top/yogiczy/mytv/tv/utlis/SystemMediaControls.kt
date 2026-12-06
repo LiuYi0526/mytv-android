@@ -20,11 +20,11 @@ import android.media.session.PlaybackState
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
-import androidx.core.graphics.drawable.toBitmap
 import androidx.media3.ui.R as Media3UiResources
-import coil.imageLoader
-import coil.request.SuccessResult
-import coil.size.Scale
+import coil3.imageLoader
+import coil3.request.SuccessResult
+import coil3.size.Scale
+import coil3.toBitmap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -150,7 +150,7 @@ internal class SystemMediaControls(
                     val result = context.imageLoader.execute(request)
                     ensureActive()
                     if (result is SuccessResult) {
-                        artwork = squareArtwork(result.drawable.toBitmap())
+                        artwork = squareArtwork(result.image.toBitmap())
                         this@SystemMediaControls.state?.let {
                             updateMetadata(session, it)
                             publishNotification(session, it)
