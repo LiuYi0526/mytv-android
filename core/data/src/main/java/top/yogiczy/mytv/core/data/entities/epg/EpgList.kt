@@ -6,6 +6,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelList
 import top.yogiczy.mytv.core.data.entities.epg.Epg.Companion.recentProgramme
@@ -18,6 +19,8 @@ import java.util.Locale
 @Immutable
 data class EpgList(
     val value: List<Epg> = emptyList(),
+    @Transient
+    val isInitializing: Boolean = false,
 ) : List<Epg> by value {
     // Indexes belong to this immutable guide, so a refresh/source switch cannot reuse old matches.
     private val byId by lazy {
@@ -45,6 +48,9 @@ data class EpgList(
                     .filter { it.startAt >= playback.endAt && it.endAt > it.startAt }
                     .minByOrNull { it.startAt },
             )
+            if (isInitializing && match(channel) == null) {
+                return EpgProgrammeRecent(now = EpgDisplaySchedule.LOADING_PROGRAMME)
+            }
             return displayGuide(channel).recentProgramme()
         }
 
@@ -55,6 +61,19 @@ data class EpgList(
                 channelList = listOf(channel.epgName.ifBlank { channel.name }),
                 programmeList = EpgDisplaySchedule.hourly(at),
             )
+        }
+
+        fun EpgList.displayGuideOrLoading(channel: Channel, at: Long = System.currentTimeMillis()): Epg {
+            val actual = match(channel)
+            if (actual != null) return actual.displayGuide(at)
+            if (isInitializing) {
+                return Epg(
+                    channelList = listOf(channel.epgName.ifBlank { channel.name }),
+                    programmeList = EpgProgrammeList(),
+                    isLoading = true,
+                )
+            }
+            return displayGuide(channel, at)
         }
 
         fun EpgList.match(channel: Channel): Epg? {

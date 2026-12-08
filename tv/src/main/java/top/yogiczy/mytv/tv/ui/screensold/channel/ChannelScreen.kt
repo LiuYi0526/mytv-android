@@ -12,6 +12,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -54,6 +58,7 @@ fun ChannelScreen(
     isInTimeShiftProvider: () -> Boolean = { false },
     currentPlaybackEpgProgrammeProvider: () -> EpgProgramme? = { null },
     videoPlayerMetadataProvider: () -> VideoPlayer.Metadata = { VideoPlayer.Metadata() },
+    videoPlayer: VideoPlayer? = null,
     channelFavoriteEnabledProvider: () -> Boolean = { false },
     channelFavoriteListVisibleProvider: () -> Boolean = { false },
     onChannelFavoriteListVisibleChange: (Boolean) -> Unit = {},
@@ -88,6 +93,7 @@ fun ChannelScreen(
             isInTimeShiftProvider = isInTimeShiftProvider,
             currentPlaybackEpgProgrammeProvider = currentPlaybackEpgProgrammeProvider,
             videoPlayerMetadataProvider = videoPlayerMetadataProvider,
+            videoPlayer = videoPlayer,
             channelFavoriteEnabledProvider = channelFavoriteEnabledProvider,
             channelFavoriteListVisibleProvider = channelFavoriteListVisibleProvider,
             onChannelFavoriteListVisibleChange = onChannelFavoriteListVisibleChange,
@@ -143,6 +149,7 @@ private fun ChannelScreenBottom(
     isInTimeShiftProvider: () -> Boolean = { false },
     currentPlaybackEpgProgrammeProvider: () -> EpgProgramme? = { null },
     videoPlayerMetadataProvider: () -> VideoPlayer.Metadata = { VideoPlayer.Metadata() },
+    videoPlayer: VideoPlayer? = null,
     channelFavoriteEnabledProvider: () -> Boolean = { false },
     channelFavoriteListVisibleProvider: () -> Boolean = { false },
     onChannelFavoriteListVisibleChange: (Boolean) -> Unit = {},
@@ -165,6 +172,7 @@ private fun ChannelScreenBottom(
                 isInTimeShiftProvider = isInTimeShiftProvider,
                 currentPlaybackEpgProgrammeProvider = currentPlaybackEpgProgrammeProvider,
                 playerMetadataProvider = videoPlayerMetadataProvider,
+                videoPlayer = videoPlayer,
             )
 
             ChannelScreenBottomChannelItemListAllAndFavorite(
@@ -201,6 +209,8 @@ private fun ChannelScreenBottomChannelItemListAllAndFavorite(
     onChannelFavoriteListVisibleChange: (Boolean) -> Unit = {},
     onUserAction: () -> Unit = {},
 ) {
+    var favoriteListVisible by remember { mutableStateOf(channelFavoriteListVisibleProvider()) }
+
     Box(
         modifier = modifier.ifElse(
             showChannelLogoProvider(),
@@ -208,17 +218,20 @@ private fun ChannelScreenBottomChannelItemListAllAndFavorite(
             Modifier.height(150.dp),
         ),
     ) {
-        if (channelFavoriteListVisibleProvider()) {
+        if (favoriteListVisible) {
             ChannelItemGrid(
                 title = "收藏",
                 channelListProvider = favoriteChannelListProvider,
                 currentChannelProvider = currentChannelProvider,
                 showChannelLogoProvider = showChannelLogoProvider,
-                onChannelSelected = onChannelSelected,
+                onChannelSelected = {
+                    onChannelFavoriteListVisibleChange(true)
+                    onChannelSelected(it)
+                },
                 onChannelFavoriteToggle = onChannelFavoriteToggle,
                 epgListProvider = epgListProvider,
                 showEpgProgrammeProgressProvider = showEpgProgrammeProgressProvider,
-                onClose = { onChannelFavoriteListVisibleChange(false) },
+                onClose = { favoriteListVisible = false },
                 onUserAction = onUserAction,
             )
         } else {
@@ -228,7 +241,10 @@ private fun ChannelScreenBottomChannelItemListAllAndFavorite(
                     channelGroupListProvider = channelGroupListProvider,
                     currentChannelProvider = currentChannelProvider,
                     showChannelLogoProvider = showChannelLogoProvider,
-                    onChannelSelected = onChannelSelected,
+                    onChannelSelected = {
+                        onChannelFavoriteListVisibleChange(false)
+                        onChannelSelected(it)
+                    },
                     onChannelFavoriteToggle = onChannelFavoriteToggle,
                     epgListProvider = epgListProvider,
                     showEpgProgrammeProgressProvider = showEpgProgrammeProgressProvider,
@@ -236,7 +252,7 @@ private fun ChannelScreenBottomChannelItemListAllAndFavorite(
                         if (!channelFavoriteEnabledProvider()) return@ChannelItemGroupList
 
                         if (favoriteChannelListProvider().isNotEmpty()) {
-                            onChannelFavoriteListVisibleChange(true)
+                            favoriteListVisible = true
                         } else {
                             Snackbar.show("没有收藏的频道")
                         }
@@ -249,7 +265,10 @@ private fun ChannelScreenBottomChannelItemListAllAndFavorite(
                     channelListProvider = { channelGroupListProvider().channelList },
                     currentChannelProvider = currentChannelProvider,
                     showChannelLogoProvider = showChannelLogoProvider,
-                    onChannelSelected = onChannelSelected,
+                    onChannelSelected = {
+                        onChannelFavoriteListVisibleChange(false)
+                        onChannelSelected(it)
+                    },
                     onChannelFavoriteToggle = onChannelFavoriteToggle,
                     epgListProvider = epgListProvider,
                     showEpgProgrammeProgressProvider = showEpgProgrammeProgressProvider,
@@ -257,7 +276,7 @@ private fun ChannelScreenBottomChannelItemListAllAndFavorite(
                         if (!channelFavoriteEnabledProvider()) return@ChannelItemGrid
 
                         if (favoriteChannelListProvider().isNotEmpty()) {
-                            onChannelFavoriteListVisibleChange(true)
+                            favoriteListVisible = true
                         } else {
                             Snackbar.show("没有收藏的频道")
                         }

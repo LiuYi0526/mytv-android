@@ -80,16 +80,17 @@ fun VideoPlayerControllerScreen(
     canStartProgramme: (EpgProgramme) -> Boolean = { false },
     onProgrammePlayback: (EpgProgramme) -> Unit = {},
     playerMetadataProvider: () -> VideoPlayer.Metadata = { VideoPlayer.Metadata() },
+    videoPlayer: VideoPlayer? = null,
     showChannelLogo: Boolean = true,
     onVideoPlayerPlay: () -> Unit = {},
     onVideoPlayerPause: () -> Unit = {},
     onVideoPlayerSeekTo: (Long) -> Unit = {},
+    canReturnToLive: Boolean = currentPlaybackEpgProgrammeProvider() != null,
     onReturnToLive: () -> Unit = {},
     onClose: () -> Unit = {},
 ) {
     val duration = videoPlayerDurationProvider()
     val hasProgress = duration.second > duration.first && videoPlayerSeekEnabledProvider()
-    val replay = currentPlaybackEpgProgrammeProvider() != null
     val position = videoPlayerCurrentPositionProvider()
     val programme = currentPlaybackEpgProgrammeProvider() ?: recentEpgProgrammeProvider()?.now
     val previous = previousProgrammeProvider()
@@ -128,6 +129,7 @@ fun VideoPlayerControllerScreen(
                     recentEpgProgrammeProvider = recentEpgProgrammeProvider,
                     currentPlaybackEpgProgrammeProvider = currentPlaybackEpgProgrammeProvider,
                     playerMetadataProvider = playerMetadataProvider,
+                    videoPlayer = videoPlayer,
                     showChannelLogo = showChannelLogo,
                     showProgrammeDescription = true,
                     showNetSpeed = false,
@@ -209,7 +211,7 @@ fun VideoPlayerControllerScreen(
                                     }
                                     VideoPlayerControllerBtn(
                                         modifier = Modifier.size(80.dp, 40.dp).semantics { contentDescription = "回到直播" },
-                                        enabled = replay,
+                                        enabled = canReturnToLive,
                                         onSelect = { cancelPreview(); onReturnToLive() },
                                     ) {
                                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {

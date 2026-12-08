@@ -54,7 +54,11 @@ fun EpgScreen(
     val dateFormat = SimpleDateFormat("E MM-dd", Locale.getDefault())
     val epg = epgProvider()
     val programDayGroup = epg.programmeList.groupBy { dateFormat.format(it.startAt) }
-    var currentDay by remember { mutableStateOf(dateFormat.format(System.currentTimeMillis())) }
+    val today = dateFormat.format(System.currentTimeMillis())
+    var currentDay by remember { mutableStateOf(today) }
+    val displayedDay = currentDay.takeIf { it in programDayGroup }
+        ?: today.takeIf { it in programDayGroup }
+        ?: programDayGroup.keys.firstOrNull().orEmpty()
     var focusOnInitialProgramme by remember { mutableStateOf(true) }
 
     Drawer(
@@ -71,8 +75,9 @@ fun EpgScreen(
             EpgProgrammeItemList(
                 modifier = Modifier.width(6.gridColumns()),
                 epgProgrammeListProvider = {
-                    EpgProgrammeList(programDayGroup[currentDay].orEmpty())
+                    EpgProgrammeList(programDayGroup[displayedDay].orEmpty())
                 },
+                isLoading = epg.isLoading,
                 epgProgrammeReserveListProvider = epgProgrammeReserveListProvider,
                 supportPlaybackProvider = supportPlaybackProvider,
                 currentPlaybackProvider = currentPlaybackEpgProgrammeProvider,
@@ -88,7 +93,7 @@ fun EpgScreen(
                 EpgDayItemList(
                     modifier = Modifier.width(80.dp),
                     dayListProvider = { programDayGroup.keys.toPersistentList() },
-                    currentDayProvider = { currentDay },
+                    currentDayProvider = { displayedDay },
                     onDaySelected = {
                         focusOnInitialProgramme = false
                         currentDay = it

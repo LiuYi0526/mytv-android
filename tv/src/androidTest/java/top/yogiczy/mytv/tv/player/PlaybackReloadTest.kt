@@ -17,6 +17,7 @@ import top.yogiczy.mytv.core.data.media.PlaybackRange
 import top.yogiczy.mytv.core.data.utils.SP
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screensold.main.components.MainContentState
+import top.yogiczy.mytv.tv.ui.screensold.main.components.PlaybackStatus
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerDisplayMode
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerState
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
@@ -64,6 +65,61 @@ class PlaybackReloadTest {
         assertEquals(start + 600_000, engine.seek)
         assertEquals(prepares, engine.prepares)
     }
+
+    @Test fun replayAndTimeshiftHaveDistinctStatesAndBothClearOnReturnToLive() =
+        isolated(now = programme.endAt + 120_000) { state, _, engine, _ ->
+            state.changeCurrentChannel(channel, 0)
+            assertNull(state.playbackStatus)
+
+            state.changeCurrentChannel(channel, 0, programme)
+            assertEquals(PlaybackStatus.REPLAY, state.playbackStatus)
+            engine.seekable = false
+            state.seekTo(start + 600_000)
+            assertEquals(PlaybackStatus.REPLAY, state.playbackStatus)
+            state.changeCurrentChannel(channel, 0)
+            assertNull(state.playbackStatus)
+
+            val live = EpgProgramme(programme.endAt, programme.endAt + 3_600_000, "直播节目")
+            state.seekTo(live.startAt + 60_000, live)
+            assertEquals(PlaybackStatus.TIMESHIFT, state.playbackStatus)
+            state.seekTo(live.startAt + 118_000, live)
+            assertNull(state.playbackStatus)
+
+            state.playProgrammeFromStart(live)
+            assertEquals(PlaybackStatus.TIMESHIFT, state.playbackStatus)
+        }
+
+    @Test fun nativeLiveWindowSeekCanReturnToTheSameLiveLine() =
+        isolated(now = start + 120_000) { state, _, engine, _ ->
+            val nativeChannel = channel.copy(lineList = ChannelLineList(listOf(
+                ChannelLine("https://example.test/live.m3u8"),
+            )))
+            state.changeCurrentChannel(nativeChannel, 0)
+            state.seekTo(start + 60_000)
+            assertEquals(start + 60_000, engine.seek)
+            assertNull(state.currentPlaybackEpgProgramme)
+            assertEquals(PlaybackStatus.TIMESHIFT, state.playbackStatus)
+
+            val prepares = engine.prepares
+            state.changeCurrentChannel(nativeChannel, 0)
+            assertEquals(prepares + 1, engine.prepares)
+            assertNull(state.playbackStatus)
+        }
+
+    @Test fun playbackStatusSettingDefaultsOnAndRoundTripsAnExplicitOff() =
+        isolated { _, _, _, settings ->
+            assertTrue(settings.uiShowPlaybackStatus)
+            settings.uiShowPlaybackStatus = false
+            val exported = Configs.toPartial()
+            assertEquals(false, exported.uiShowPlaybackStatus)
+            assertFalse(SettingsViewModel().uiShowPlaybackStatus)
+
+            Configs.fromPartial(Configs.Partial())
+            assertFalse(Configs.uiShowPlaybackStatus)
+            Configs.uiShowPlaybackStatus = true
+            Configs.fromPartial(exported)
+            assertFalse(Configs.uiShowPlaybackStatus)
+        }
 
     @Test fun kodiHeadersSurviveLivePrepareReplayReloadAndReturnToLive() = isolated { state, _, engine, _ ->
         val protectedChannel = channel.copy(lineList = ChannelLineList(listOf(line.copy(url = line.url +

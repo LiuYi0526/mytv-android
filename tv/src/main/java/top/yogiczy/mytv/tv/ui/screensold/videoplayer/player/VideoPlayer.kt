@@ -1,5 +1,7 @@
 package top.yogiczy.mytv.tv.ui.screensold.videoplayer.player
 
+import top.yogiczy.mytv.core.data.entities.channel.SubtitleTrackKey
+
 import android.view.SurfaceView
 import android.view.TextureView
 import kotlinx.coroutines.CoroutineScope
@@ -53,6 +55,11 @@ abstract class VideoPlayer(
         val videoBitrate: Int? = null,
         val audioBitrate: Int? = null,
         val videoFrameRate: Float? = null,
+        val videoScanType: VideoScanType? = null,
+        val videoFieldRate: Float? = null,
+        val videoPreferredColorTransfer: Int? = null,
+        val videoHasHdrStaticMetadata: Boolean = false,
+        val videoHasHdr10Plus: Boolean = false,
     )
 
     internal open fun realtimeStats(): RealtimeStats = RealtimeStats()
@@ -68,6 +75,8 @@ abstract class VideoPlayer(
     }
 
     abstract fun selectVideoTrack(track: Metadata.Video?)
+
+    open fun setAdaptiveVideoTrackSelection(adaptive: Boolean) {}
 
     abstract fun selectAudioTrack(track: Metadata.Audio?)
 
@@ -260,7 +269,13 @@ abstract class VideoPlayer(
         val videoTracks: List<Video> = emptyList(),
         val audioTracks: List<Audio> = emptyList(),
         val subtitleTracks: List<Subtitle> = emptyList(),
+        val videoTrackMode: VideoTrackMode = VideoTrackMode.HIGHEST,
+        val supportsAdaptiveVideo: Boolean = false,
+        val originalAddress: String? = null,
+        val redirectedAddress: String? = null,
     ) {
+        enum class VideoTrackMode { HIGHEST, ADAPTIVE, FIXED, DISABLED }
+
         data class Video(
             val index: Int? = null,
             val isSelected: Boolean? = null,
@@ -271,6 +286,7 @@ abstract class VideoPlayer(
             val bitrate: Int? = null,
             val mimeType: String? = null,
             val decoder: String? = null,
+            val codecs: String? = null,
         ) {
             data class Color(
                 val space: String? = null,
@@ -278,6 +294,7 @@ abstract class VideoPlayer(
                 val transfer: String? = null,
                 val lumaBitDepth: Int? = null,
                 val chromaBitDepth: Int? = null,
+                val hasHdrStaticMetadata: Boolean = false,
             ) {
                 val description: String?
                     get() = listOfNotNull(space, range, transfer).joinToString(" · ").ifEmpty { null }
@@ -297,7 +314,8 @@ abstract class VideoPlayer(
                 if (other !is Video) return false
 
                 return width == other.width && height == other.height && color == other.color &&
-                    frameRate == other.frameRate && bitrate == other.bitrate && mimeType == other.mimeType
+                    frameRate == other.frameRate && bitrate == other.bitrate &&
+                    mimeType == other.mimeType && codecs == other.codecs
             }
 
             override fun hashCode(): Int {
@@ -307,6 +325,7 @@ abstract class VideoPlayer(
                 result = 31 * result + (frameRate?.hashCode() ?: 0)
                 result = 31 * result + (bitrate ?: 0)
                 result = 31 * result + (mimeType?.hashCode() ?: 0)
+                result = 31 * result + (codecs?.hashCode() ?: 0)
                 return result
             }
 
@@ -361,24 +380,9 @@ abstract class VideoPlayer(
             val mimeType: String? = null,
             val language: String? = null,
             val label: String? = null,
+            val selectionKey: SubtitleTrackKey? = null,
+            val isDefault: Boolean = false,
         ) {
-            override fun equals(other: Any?): Boolean {
-                if (other !is Subtitle) return false
-
-                return index == other.index && isSelected == other.isSelected && label == other.label &&
-                    bitrate == other.bitrate && mimeType == other.mimeType && language == other.language
-            }
-
-            override fun hashCode(): Int {
-                var result = (bitrate ?: 0)
-                result = 31 * result + (mimeType?.hashCode() ?: 0)
-                result = 31 * result + (language?.hashCode() ?: 0)
-                result = 31 * result + (index ?: 0)
-                result = 31 * result + (isSelected?.hashCode() ?: 0)
-                result = 31 * result + (label?.hashCode() ?: 0)
-                return result
-            }
-
             val shortLabel: String
                 get() = listOfNotNull(
                     label?.takeIf { it.isNotBlank() },

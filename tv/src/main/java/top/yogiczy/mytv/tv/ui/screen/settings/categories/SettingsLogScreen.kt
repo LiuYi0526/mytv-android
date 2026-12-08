@@ -1,11 +1,16 @@
 package top.yogiczy.mytv.tv.ui.screen.settings.categories
 
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ListItem
+import androidx.tv.material3.ListItemDefaults
+import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import top.yogiczy.mytv.core.data.utils.Logger
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
@@ -21,25 +26,53 @@ fun SettingsLogScreen(
     onBackPressed: () -> Unit = {},
 ) {
     val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+    val reversedLogs = historyItemList.reversed()
 
     SettingsCategoryScreen(
         modifier = modifier,
         header = { Text("设置 / 日志") },
         onBackPressed = onBackPressed,
     ) { firstItemFocusRequester ->
-        itemsIndexed(historyItemList.reversed()) { index, log ->
-            ListItem(
-                modifier = Modifier.ifElse(
-                    index == 0,
-                    Modifier.focusRequester(firstItemFocusRequester)
-                ),
-                leadingContent = { Text(log.level.toString()[0].toString()) },
-                headlineContent = { Text(log.tag) },
-                supportingContent = { Text("${log.message} ${log.cause ?: ""}") },
-                trailingContent = { Text(timeFormat.format(log.time)) },
-                selected = false,
-                onClick = {},
-            )
+        if (reversedLogs.isEmpty()) {
+            item {
+                ListItem(
+                    modifier = Modifier.focusRequester(firstItemFocusRequester),
+                    shape = ListItemDefaults.shape(shape = RoundedCornerShape(12.dp)),
+                    scale = ListItemDefaults.scale(focusedScale = 1.01f),
+                    colors = ListItemDefaults.colors(
+                        containerColor = Color.Transparent,
+                        focusedContainerColor = MaterialTheme.colorScheme.onSurface,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        focusedContentColor = MaterialTheme.colorScheme.surface,
+                    ),
+                    headlineContent = { Text("暂无日志记录") },
+                    selected = false,
+                    onClick = {},
+                )
+            }
+        } else {
+            itemsIndexed(reversedLogs) { index, log ->
+                ListItem(
+                    modifier = Modifier.ifElse(
+                        index == 0,
+                        Modifier.focusRequester(firstItemFocusRequester),
+                    ),
+                    shape = ListItemDefaults.shape(shape = RoundedCornerShape(12.dp)),
+                    scale = ListItemDefaults.scale(focusedScale = 1.01f),
+                    colors = ListItemDefaults.colors(
+                        containerColor = Color.Transparent,
+                        focusedContainerColor = MaterialTheme.colorScheme.onSurface,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        focusedContentColor = MaterialTheme.colorScheme.surface,
+                    ),
+                    leadingContent = { Text(log.level.toString()[0].toString()) },
+                    headlineContent = { Text(log.tag) },
+                    supportingContent = { Text("${log.message} ${log.cause ?: ""}") },
+                    trailingContent = { Text(timeFormat.format(log.time)) },
+                    selected = false,
+                    onClick = {},
+                )
+            }
         }
     }
 }

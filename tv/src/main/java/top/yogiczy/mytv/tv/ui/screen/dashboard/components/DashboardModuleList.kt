@@ -5,10 +5,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.GridView
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.outlined.ViewCozy
 import androidx.compose.runtime.Composable
@@ -16,12 +16,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import top.yogiczy.mytv.tv.ui.screen.dashboard.rememberDashboardRowState
-import top.yogiczy.mytv.tv.ui.screen.dashboard.LocalDashboardFocus
-import top.yogiczy.mytv.tv.ui.screen.dashboard.dashboardFocus
 import top.yogiczy.mytv.tv.ui.material.LazyRow
 import top.yogiczy.mytv.tv.ui.rememberChildPadding
 import top.yogiczy.mytv.tv.ui.screen.components.AppScreen
+import top.yogiczy.mytv.tv.ui.screen.dashboard.LocalDashboardFocus
+import top.yogiczy.mytv.tv.ui.screen.dashboard.dashboardFocus
+import top.yogiczy.mytv.tv.ui.screen.dashboard.rememberDashboardRowState
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
 
@@ -33,14 +33,17 @@ fun DashboardModuleList(
     toFavoritesScreen: () -> Unit = {},
     toSearchScreen: () -> Unit = {},
     toMultiViewScreen: () -> Unit = {},
+    toSettingsScreen: () -> Unit = {},
     toPushScreen: () -> Unit = {},
-    toAboutScreen: () -> Unit = {},
 ) {
     val childPadding = rememberChildPadding()
     val focus = LocalDashboardFocus.current
 
     LazyRow(
-            state = rememberDashboardRowState(listOf("live", "channels", "favorites", "search", "multiview", "push", "about").map { "module/$it" }),
+        state = rememberDashboardRowState(
+            listOf("live", "channels", "favorites", "search", "multiview", "settings", "push")
+                .map { "module/$it" }
+        ),
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(20.dp),
         contentPadding = PaddingValues(start = childPadding.start, end = childPadding.end),
@@ -50,7 +53,8 @@ fun DashboardModuleList(
         item {
             DashboardModuleItem(
                 modifier = Modifier
-                    .dashboardFocus("module/live").focusRequester(runtime.firstItemFocusRequester)
+                    .dashboardFocus("module/live")
+                    .focusRequester(runtime.firstItemFocusRequester)
                     .handleKeyEvents(onLeft = { runtime.scrollToLast() }),
                 imageVector = Icons.Outlined.Tv,
                 title = "直播",
@@ -96,21 +100,22 @@ fun DashboardModuleList(
 
         item {
             DashboardModuleItem(
-                modifier = Modifier.dashboardFocus("module/push"),
-                imageVector = Icons.AutoMirrored.Outlined.Send,
-                title = "推送",
-                onSelected = { focus?.selected("module/push"); toPushScreen() },
+                modifier = Modifier.dashboardFocus("module/settings"),
+                imageVector = Icons.Outlined.Settings,
+                title = "设置",
+                onSelected = { focus?.selected("module/settings"); toSettingsScreen() },
             )
         }
 
         item {
             DashboardModuleItem(
                 modifier = Modifier
-                    .dashboardFocus("module/about").focusRequester(runtime.lastItemFocusRequester)
+                    .dashboardFocus("module/push")
+                    .focusRequester(runtime.lastItemFocusRequester)
                     .handleKeyEvents(onRight = { runtime.scrollToFirst() }),
-                imageVector = Icons.Outlined.Info,
-                title = "关于",
-                onSelected = { focus?.selected("module/about"); toAboutScreen() },
+                imageVector = Icons.AutoMirrored.Outlined.Send,
+                title = "推送",
+                onSelected = { focus?.selected("module/push"); toPushScreen() },
             )
         }
     }
@@ -125,6 +130,5 @@ private fun DashboardModuleListPreview() {
                 modifier = Modifier.padding(vertical = 20.dp),
             )
         }
-        // PreviewWithLayoutGrids { }
     }
 }

@@ -18,10 +18,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -30,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
@@ -42,7 +45,6 @@ import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme.Companion.progress
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme.Companion.remainingMinutes
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeRecent
 import top.yogiczy.mytv.core.data.utils.ChannelUtil
-import top.yogiczy.mytv.core.util.utils.humanizeAudioChannels
 import top.yogiczy.mytv.core.util.utils.isIPv6
 import top.yogiczy.mytv.tv.ui.material.ProgressBar
 import top.yogiczy.mytv.tv.ui.material.ProgressBarColors
@@ -51,12 +53,13 @@ import top.yogiczy.mytv.tv.ui.material.TagDefaults
 import top.yogiczy.mytv.tv.ui.screen.channels.components.ChannelsChannelItemLogo
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.PlaybackLabelKind
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.playbackLabels
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import top.yogiczy.mytv.tv.ui.utils.gridColumns
 import java.text.DecimalFormat
 import java.text.SimpleDateFormat
 import java.util.Locale
-import kotlin.math.roundToInt
 
 @Composable
 fun LiveChannelsChannelInfo(
@@ -67,6 +70,7 @@ fun LiveChannelsChannelInfo(
     isInTimeShiftProvider: () -> Boolean = { false },
     currentPlaybackEpgProgrammeProvider: () -> EpgProgramme? = { null },
     playerMetadataProvider: () -> VideoPlayer.Metadata = { VideoPlayer.Metadata() },
+    videoPlayer: VideoPlayer? = null,
     showChannelLogo: Boolean = settingsVM.uiShowChannelLogo,
     showProgrammeDescription: Boolean = false,
     showNetSpeed: Boolean = true,
@@ -75,13 +79,19 @@ fun LiveChannelsChannelInfo(
     val channel = channelProvider()
     val currentPlaybackEpgProgramme = currentPlaybackEpgProgrammeProvider()
     val recentProgramme = recentEpgProgrammeProvider()
-    val displayedProgramme = currentPlaybackEpgProgramme ?: recentProgramme?.now
-    val programmeTitle = displayedProgramme?.title?.takeIf { it.isNotBlank() }
-        ?: EpgDisplaySchedule.UNKNOWN_TITLE
+    val rawProgramme = currentPlaybackEpgProgramme ?: recentProgramme?.now
+    val isEpgLoading = currentPlaybackEpgProgramme == null &&
+        rawProgramme != null && EpgDisplaySchedule.isLoadingProgramme(rawProgramme)
+    val displayedProgramme = rawProgramme?.takeIf { !isEpgLoading }
+    val programmeTitle = if (isEpgLoading) {
+        EpgDisplaySchedule.LOADING_TITLE
+    } else {
+        displayedProgramme?.title?.takeIf { it.isNotBlank() } ?: EpgDisplaySchedule.UNKNOWN_TITLE
+    }
     val channelIsHeadline = channelNameFirst || displayedProgramme == null
     val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val secondaryColor = LocalContentColor.current.copy(alpha = 0.75f)
-    val channelIdentity: @Composable (TextStyle, Modifier) -> Unit = { style, titleModifier ->
+    val channelIdentity: @Composable (TextStyle, Modifier, Dp) -> Unit = { style, titleModifier, tagsMaxWidth ->
         Text(
             channel.name,
             modifier = titleModifier,
@@ -90,11 +100,13 @@ fun LiveChannelsChannelInfo(
             overflow = TextOverflow.Ellipsis,
         )
         LiveChannelsChannelInfoTags(
+            modifier = Modifier.widthIn(max = tagsMaxWidth),
             channelProvider = { channel },
             channelLineIdxProvider = channelLineIdxProvider,
             isInTimeShiftProvider = isInTimeShiftProvider,
             currentPlaybackEpgProgrammeProvider = { currentPlaybackEpgProgramme },
             playerMetadataProvider = playerMetadataProvider,
+            videoPlayer = videoPlayer,
         )
         if (showNetSpeed) {
             LiveChannelsChannelInfoNetSpeed()
@@ -121,10 +133,10 @@ fun LiveChannelsChannelInfo(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            ChannelInfoLine { titleWidth ->
+            ChannelInfoLine { titleWidth, tagsMaxWidth ->
                 val headlineStyle = MaterialTheme.typography.headlineSmall
                 if (channelIsHeadline) {
-                    channelIdentity(headlineStyle, titleWidth)
+                    channelIdentity(headlineStyle, titleWidth, tagsMaxWidth)
                 } else {
                     Text(
                         programmeTitle,
@@ -135,8 +147,8 @@ fun LiveChannelsChannelInfo(
                 }
             }
 
-            if (channelNameFirst || displayedProgramme != null) {
-                ChannelInfoLine { titleWidth ->
+            if (channelNameFirst || displayedProgramme != null || isEpgLoading) {
+                ChannelInfoLine { titleWidth, tagsMaxWidth ->
                     displayedProgramme?.let { programme ->
                         Text(
                             programme.formatTimeRange(timeFormat),
@@ -151,16 +163,17 @@ fun LiveChannelsChannelInfo(
                     }
                     val supportingStyle = MaterialTheme.typography.titleMedium
                     val titleModifier = titleWidth.alignByBaseline()
-                    if (channelNameFirst) {
+                    if (channelNameFirst || isEpgLoading) {
                         Text(
                             programmeTitle,
                             modifier = titleModifier,
                             style = supportingStyle,
+                            color = if (isEpgLoading) secondaryColor else Color.Unspecified,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     } else {
-                        channelIdentity(supportingStyle, titleModifier.sizeIn(maxWidth = 280.dp))
+                        channelIdentity(supportingStyle, titleModifier.sizeIn(maxWidth = 280.dp), tagsMaxWidth * 0.75f)
                     }
                 }
             }
@@ -194,13 +207,14 @@ fun LiveChannelsChannelInfo(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ChannelInfoLine(content: @Composable RowScope.(titleWidth: Modifier) -> Unit) {
+private fun ChannelInfoLine(content: @Composable RowScope.(titleWidth: Modifier, tagsMaxWidth: Dp) -> Unit) {
     BoxWithConstraints {
         val spacing = Arrangement.spacedBy(12.dp)
-        if (maxWidth >= 420.dp) {
+        val availableWidth = maxWidth
+        if (availableWidth >= 420.dp) {
             Row(horizontalArrangement = spacing, verticalAlignment = Alignment.CenterVertically) {
                 // Measure the labels first and give the title the remaining space.
-                content(Modifier.weight(1f, fill = false))
+                content(Modifier.weight(1f, fill = false), availableWidth * 0.6f)
             }
         } else {
             // A small multiview tile may not have room for all the metadata on one line.
@@ -209,7 +223,7 @@ private fun ChannelInfoLine(content: @Composable RowScope.(titleWidth: Modifier)
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                content(Modifier)
+                content(Modifier, availableWidth)
             }
         }
     }
@@ -253,6 +267,7 @@ private fun LiveChannelsChannelInfoNo(
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun LiveChannelsChannelInfoTags(
     modifier: Modifier = Modifier,
     channelProvider: () -> Channel = { Channel() },
@@ -260,17 +275,20 @@ private fun LiveChannelsChannelInfoTags(
     isInTimeShiftProvider: () -> Boolean = { false },
     currentPlaybackEpgProgrammeProvider: () -> EpgProgramme? = { null },
     playerMetadataProvider: () -> VideoPlayer.Metadata = { VideoPlayer.Metadata() },
+    videoPlayer: VideoPlayer? = null,
 ) {
     val channel = channelProvider()
     val channelLineIdx = channelLineIdxProvider()
     val line = channel.lineList.getOrNull(channelLineIdx)
     val isInTimeShift = isInTimeShiftProvider()
     val currentPlaybackEpgProgramme = currentPlaybackEpgProgrammeProvider()
-    val playerMetadata = playerMetadataProvider()
+    val hidden = settingsVM.uiHiddenPlaybackLabels
 
-    Row(
+    FlowRow(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         val tagColors = TagDefaults.colors(
             containerColor = MaterialTheme.colorScheme.inverseSurface.copy(0.8f),
@@ -295,36 +313,17 @@ private fun LiveChannelsChannelInfoTags(
             if (line?.url?.isIPv6() == true) Tag("IPv6", colors = tagColors)
         }
 
-        playerMetadata.video?.let { nnVideo ->
-            if ((nnVideo.height ?: 0) > 0) {
-                Tag(
-                    when (nnVideo.height) {
-                        240 -> "240p"
-                        360 -> "360p"
-                        480 -> "480p"
-                        720 -> "HD"
-                        1080 -> "FHD"
-                        1440 -> "QHD"
-                        2160 -> "4K UHD"
-                        4320 -> "8K UHD"
-                        else -> "${nnVideo.width}x${nnVideo.height}"
-                    },
-                    colors = tagColors,
-                )
+        if (hidden.size < PlaybackLabelKind.entries.size) {
+            val playerMetadata = playerMetadataProvider()
+            val stats by produceState(VideoPlayer.RealtimeStats(), videoPlayer, line) {
+                if (videoPlayer == null) return@produceState
+                while (true) {
+                    value = videoPlayer.realtimeStats().copy(videoBitrate = null, audioBitrate = null)
+                    delay(500)
+                }
             }
-
-            if ((nnVideo.frameRate ?: 0f) > 0f) {
-                Tag("${nnVideo.frameRate?.roundToInt()}FPS", colors = tagColors)
-            }
-        }
-
-        playerMetadata.audio?.let { nnAudio ->
-            nnAudio.channels?.takeIf { it > 0 }?.let { nnChannels ->
-                Tag(
-                    nnAudio.channelsLabel ?: nnChannels.humanizeAudioChannels(),
-                    colors = tagColors,
-                )
-            }
+            playerMetadata.video?.playbackLabels(stats, hidden)?.forEach { Tag(it, colors = tagColors) }
+            playerMetadata.audio?.playbackLabels(hidden)?.forEach { Tag(it, colors = tagColors) }
         }
     }
 }

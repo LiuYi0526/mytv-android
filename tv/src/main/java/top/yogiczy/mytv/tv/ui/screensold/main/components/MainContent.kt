@@ -1,18 +1,30 @@
 package top.yogiczy.mytv.tv.ui.screensold.main.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
 import top.yogiczy.mytv.tv.ChannelPlaybackControls
 import top.yogiczy.mytv.tv.LocalPictureInPictureHost
+import top.yogiczy.mytv.tv.ui.rememberChildPadding
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList.Companion.channelGroupIdx
@@ -25,6 +37,7 @@ import top.yogiczy.mytv.core.data.entities.control.ControlKeyActions
 import top.yogiczy.mytv.core.data.entities.epg.EpgDisplaySchedule
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.displayGuide
+import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.displayGuideOrLoading
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.recentProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeReserveList
@@ -55,14 +68,32 @@ import top.yogiczy.mytv.tv.ui.screensold.quickop.QuickOpScreen
 import top.yogiczy.mytv.tv.ui.screensold.quickop.QuickOpNavigationState
 import top.yogiczy.mytv.tv.ui.screensold.subtitletracks.SubtitleTracksScreen
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerScreen
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.Media3VideoPlayer
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.rememberVideoPlayerState
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.translation.SubtitleTranslationMode
 import top.yogiczy.mytv.tv.ui.screensold.videoplayercontroller.VideoPlayerControllerScreen
 import top.yogiczy.mytv.tv.ui.screensold.videoplayerdiaplaymode.VideoPlayerDisplayModeScreen
 import top.yogiczy.mytv.tv.ui.screensold.videotracks.VideoTracksScreen
 import top.yogiczy.mytv.tv.ui.screensold.webview.WebViewScreen
 import top.yogiczy.mytv.tv.ui.utils.backHandler
 import top.yogiczy.mytv.tv.ui.utils.handleLiveControls
+
+@Composable
+internal fun PlaybackStatusBadge(status: PlaybackStatus?, visible: Boolean, modifier: Modifier = Modifier) {
+    if (!visible || status == null) return
+
+    val padding = rememberChildPadding()
+    Text(
+        text = status.label,
+        color = Color.White,
+        style = MaterialTheme.typography.titleLarge,
+        modifier = modifier
+            .padding(start = padding.start, bottom = padding.bottom)
+            .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    )
+}
 
 @Composable
 fun MainContent(
@@ -82,6 +113,7 @@ fun MainContent(
     val pictureInPictureHost = LocalPictureInPictureHost.current
     val inPictureInPicture = pictureInPictureHost?.playbackInPictureInPicture == true
     val quickOpNavigation = remember { QuickOpNavigationState() }
+    var subtitleTranslationMode by rememberSaveable { mutableStateOf(SubtitleTranslationMode.OFF) }
 
     val videoPlayerState = rememberVideoPlayerState(
         defaultDisplayModeProvider = { settingsViewModel.videoPlayerDisplayMode },
@@ -133,7 +165,7 @@ fun MainContent(
             programmeTimelineAt = { now ->
                 val live = liveProgrammeAt(now)
                 val programme = (mainContentState.currentPlaybackEpgProgramme ?: live)?.takeIf {
-                    it.title.isNotBlank() && it.title != EpgDisplaySchedule.UNKNOWN_TITLE
+                    !EpgDisplaySchedule.isPlaceholderTitle(it.title)
                 }
                 programme to playbackTimeline(live, now)
             },
@@ -170,6 +202,7 @@ fun MainContent(
     val channelNumberSelectState = rememberChannelNumberSelectState {
         val idx = it.toInt() - 1
         filteredChannelGroupListProvider().channelList.getOrNull(idx)?.let { channel ->
+            settingsViewModel.iptvChannelFavoriteListVisible = false
             mainContentState.changeCurrentChannel(channel)
         }
     }
@@ -220,6 +253,14 @@ fun MainContent(
         }
     }
 
+    val showFullscreenOverlays = !mainContentState.isTempChannelScreenVisible &&
+            !mainContentState.isChannelScreenVisible &&
+            !mainContentState.isQuickOpScreenVisible &&
+            !mainContentState.isEpgScreenVisible &&
+            !mainContentState.isChannelLineScreenVisible &&
+            !mainContentState.isVideoPlayerControllerScreenVisible &&
+            channelNumberSelectState.channelNumber.isEmpty()
+
     Box(
         modifier = modifier
             .popupable()
@@ -233,6 +274,7 @@ fun MainContent(
             state = videoPlayerState,
             surfaceVisible = videoSurfaceVisible,
             showMetadataProvider = { !inPictureInPicture && settingsViewModel.debugShowVideoPlayerMetadata },
+            subtitleTranslationMode = subtitleTranslationMode,
         )
 
         Visibility({ mainContentState.currentChannelLine.url.startsWith("webview://") }) {
@@ -250,6 +292,12 @@ fun MainContent(
                 },
             )
         }
+        PlaybackStatusBadge(
+            status = mainContentState.playbackStatus,
+            visible = settingsViewModel.uiShowPlaybackStatus && showFullscreenOverlays &&
+                    videoSurfaceVisible && !inPictureInPicture,
+            modifier = Modifier.align(Alignment.BottomStart),
+        )
     }
 
     if (inPictureInPicture) return
@@ -265,15 +313,7 @@ fun MainContent(
         )
     }
 
-    Visibility({
-        !mainContentState.isTempChannelScreenVisible
-                && !mainContentState.isChannelScreenVisible
-                && !mainContentState.isQuickOpScreenVisible
-                && !mainContentState.isEpgScreenVisible
-                && !mainContentState.isChannelLineScreenVisible
-                && !mainContentState.isVideoPlayerControllerScreenVisible
-                && channelNumberSelectState.channelNumber.isEmpty()
-    }) {
+    Visibility({ showFullscreenOverlays }) {
         DatetimeScreen(
             showModeProvider = { settingsViewModel.uiTimeShowMode },
             showSeconds = settingsViewModel.uiTimeShowSeconds,
@@ -299,6 +339,7 @@ fun MainContent(
             },
             currentPlaybackEpgProgrammeProvider = { mainContentState.currentPlaybackEpgProgramme },
             playerMetadataProvider = { videoPlayerState.metadata },
+            videoPlayer = videoPlayerState.instance,
         )
     }
 
@@ -309,7 +350,7 @@ fun MainContent(
         EpgScreen(
             focusOptimize = settingsViewModel.uiFocusOptimize,
             epgProvider = {
-                epgListProvider().displayGuide(mainContentState.currentChannel)
+                epgListProvider().displayGuideOrLoading(mainContentState.currentChannel)
             },
             epgProgrammeReserveListProvider = {
                 EpgProgrammeReserveList(settingsViewModel.epgChannelReserveList.filter {
@@ -396,7 +437,9 @@ fun MainContent(
                 epgListProvider().recentProgramme(mainContentState.currentChannel, mainContentState.currentPlaybackEpgProgramme)
             },
             playerMetadataProvider = { videoPlayerState.metadata },
+            videoPlayer = videoPlayerState.instance,
             showChannelLogo = settingsViewModel.uiShowChannelLogo,
+            canReturnToLive = mainContentState.playbackStatus != null,
             onReturnToLive = {
                 // Dispose the controller first so a pending preview cannot seek back into replay.
                 closeToolbarChild("controller") { mainContentState.isVideoPlayerControllerScreenVisible = false }
@@ -450,7 +493,11 @@ fun MainContent(
         onDismissRequest = { closeToolbarChild("video") { mainContentState.isVideoTracksScreenVisible = false } },
     ) {
         VideoTracksScreen(
-            trackListProvider = { videoPlayerState.metadata.videoTracks },
+            metadataProvider = { videoPlayerState.metadata },
+            onAdaptiveSelected = {
+                videoPlayerState.setAdaptiveVideoTrackSelection(true)
+                closeToolbarChild("video") { mainContentState.isVideoTracksScreenVisible = false }
+            },
             onTrackChanged = {
                 videoPlayerState.selectVideoTrack(it)
                 closeToolbarChild("video") { mainContentState.isVideoTracksScreenVisible = false }
@@ -480,10 +527,16 @@ fun MainContent(
         SubtitleTracksScreen(
             trackListProvider = { videoPlayerState.metadata.subtitleTracks },
             onTrackChanged = {
-                videoPlayerState.selectSubtitleTrack(it)
+                mainContentState.selectSubtitleTrack(it)
                 closeToolbarChild("subtitle") { mainContentState.isSubtitleTracksScreenVisible = false }
             },
+            showDefault = videoPlayerState.instance is Media3VideoPlayer && videoPlayerState.tracksReady,
             onClose = { closeToolbarChild("subtitle") { mainContentState.isSubtitleTracksScreenVisible = false } },
+            translationMode = subtitleTranslationMode.takeIf { videoPlayerState.instance is Media3VideoPlayer },
+            onTranslationModeChanged = { mode ->
+                subtitleTranslationMode = mode
+                closeToolbarChild("subtitle") { mainContentState.isSubtitleTracksScreenVisible = false }
+            },
         )
     }
 
@@ -506,6 +559,7 @@ fun MainContent(
                 videoPlayerState.preferSoftwareDecode = !videoPlayerState.preferSoftwareDecode
             },
             videoPlayerMetadataProvider = { videoPlayerState.metadata },
+            videoPlayer = videoPlayerState.instance,
             tracksReadyProvider = { videoPlayerState.tracksReady },
             initialFocusKeyProvider = { quickOpNavigation.focusKey },
             onShowEpg = {
@@ -563,8 +617,13 @@ fun MainContent(
             showEpgProgrammeProgressProvider = { settingsViewModel.uiShowEpgProgrammeProgress },
             currentPlaybackEpgProgrammeProvider = { mainContentState.currentPlaybackEpgProgramme },
             videoPlayerMetadataProvider = { videoPlayerState.metadata },
+            videoPlayer = videoPlayerState.instance,
             channelFavoriteEnabledProvider = { settingsViewModel.iptvChannelFavoriteEnable },
-            channelFavoriteListVisibleProvider = { settingsViewModel.iptvChannelFavoriteListVisible },
+            channelFavoriteListVisibleProvider = {
+                settingsViewModel.iptvChannelFavoriteEnable &&
+                    settingsViewModel.iptvChannelFavoriteListVisible &&
+                    mainContentState.currentChannel in favoriteChannelListProvider()
+            },
             onChannelFavoriteListVisibleChange = {
                 settingsViewModel.iptvChannelFavoriteListVisible = it
             },
@@ -604,7 +663,11 @@ fun MainContent(
             },
             videoPlayerMetadataProvider = { videoPlayerState.metadata },
             channelFavoriteEnabledProvider = { settingsViewModel.iptvChannelFavoriteEnable },
-            channelFavoriteListVisibleProvider = { settingsViewModel.iptvChannelFavoriteListVisible },
+            channelFavoriteListVisibleProvider = {
+                settingsViewModel.iptvChannelFavoriteEnable &&
+                    settingsViewModel.iptvChannelFavoriteListVisible &&
+                    mainContentState.currentChannel in favoriteChannelListProvider()
+            },
             onChannelFavoriteListVisibleChange = {
                 settingsViewModel.iptvChannelFavoriteListVisible = it
             },
@@ -617,6 +680,7 @@ fun MainContent(
         onConfirmReserve = { reserve ->
             filteredChannelGroupListProvider().channelList.firstOrNull { it.name == reserve.channel }
                 ?.let {
+                    settingsViewModel.iptvChannelFavoriteListVisible = false
                     mainContentState.changeCurrentChannel(it)
                 }
         },

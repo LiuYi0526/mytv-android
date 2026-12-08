@@ -86,6 +86,9 @@ class DashboardFocusReturnTest {
         assertFocused("收藏甲")
         press(Key.DirectionDown)
         assertFocused("最近观看甲")
+        // No extra settings row below recent channels.
+        press(Key.DirectionDown)
+        assertFocused("最近观看甲")
         press(Key.DirectionUp)
         assertFocused("收藏甲")
         // Pressing against the edge does not count as a horizontal focus change.
@@ -93,6 +96,26 @@ class DashboardFocusReturnTest {
         assertFocused("收藏甲")
         press(Key.DirectionUp)
         assertFocused("全部频道")
+    }
+
+    @Test fun topModuleRowIncludesSettingsEntry() {
+        var settingsOpened = 0
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                MyTvTheme {
+                    Box(Modifier.width(960.dp).height(300.dp)) {
+                        DashboardScreen(
+                            toSettingsScreen = { settingsOpened++ },
+                        )
+                    }
+                }
+            }
+        }
+        assertFocused("直播")
+        repeat(5) { press(Key.DirectionRight) }
+        assertFocused("设置")
+        press(Key.Enter)
+        compose.runOnIdle { assertEquals(1, settingsOpened) }
     }
 
     @Test fun unvisitedRowsStartAtTheFirstCardAndRememberTheirOwnFocus() {

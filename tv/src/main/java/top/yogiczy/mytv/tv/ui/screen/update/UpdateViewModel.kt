@@ -9,9 +9,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import top.yogiczy.mytv.core.data.entities.git.GitRelease
 import top.yogiczy.mytv.core.data.repositories.git.GitRepository
+import top.yogiczy.mytv.core.data.repositories.git.GitHubUpdateSource
 import top.yogiczy.mytv.core.data.utils.Constants
 import top.yogiczy.mytv.core.data.utils.Logger
 import top.yogiczy.mytv.core.util.utils.Downloader
@@ -20,12 +23,14 @@ import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.material.SnackbarType
 import java.io.File
 
-class UpdateViewModel(
-    debugLatestRelease: GitRelease? = null,
-) : ViewModel() {
+class UpdateViewModel : ViewModel() {
     private val log = Logger.create("UpdateViewModel")
 
-    private var _isChecking = false
+    private val checkMutex = Mutex()
+    var checkError by mutableStateOf<String?>(null)
+        private set
+    private var releaseSource = GitHubUpdateSource.DIRECT
+    private var preferredMirrors = emptyList<GitHubUpdateSource>()
 
     private var _isUpdating by mutableStateOf(false)
     val isUpdating get() = _isUpdating
@@ -33,34 +38,40 @@ class UpdateViewModel(
     private var _isUpdateAvailable by mutableStateOf(false)
     val isUpdateAvailable get() = _isUpdateAvailable
 
-    private var _latestRelease by mutableStateOf(debugLatestRelease ?: GitRelease())
+    private var _latestRelease by mutableStateOf(GitRelease())
     val latestRelease get() = _latestRelease
 
 
-    suspend fun checkUpdate(currentVersion: String, channel: String) {
-        if (_isChecking) return
-        if (_isUpdateAvailable) return
-
+    suspend fun checkUpdate(
+        currentVersion: String,
+        channel: String,
+        source: GitHubUpdateSource,
+        measuredMirrors: List<GitHubUpdateSource>,
+    ) = checkMutex.withLock {
+        checkError = null
+        _isUpdateAvailable = false
         try {
             log.i("开始检查更新（${channel}）...")
-
-            _isChecking = true
-            val releaseUrl = Constants.GIT_RELEASE_LATEST_URL[channel] ?: return
-            _latestRelease = GitRepository().latestRelease(releaseUrl)
+            val releaseUrl = Constants.GIT_RELEASE_LATEST_URL[channel] ?: Constants.GIT_RELEASE_LATEST_URL.getValue("stable")
+            _latestRelease = GitRepository().latestRelease(releaseUrl, source, measuredMirrors)
+            releaseSource = source
+            preferredMirrors = measuredMirrors
             _isUpdateAvailable = _latestRelease.version.compareVersion(currentVersion) > 0
-
             log.i("最新版本: ${_latestRelease.version}")
+        } catch (ex: CancellationException) {
+            throw ex
         } catch (ex: Exception) {
             log.e("检查更新失败", ex)
-            _latestRelease = _latestRelease.copy(description = ex.message ?: "检查更新失败")
-        } finally {
-            _isChecking = false
+            _latestRelease = GitRelease()
+            checkError = ex.message ?: "检查更新失败"
         }
     }
 
     suspend fun downloadVerifiedUpdate(context: Context): File? {
         if (!_isUpdateAvailable || _isUpdating) return null
         val release = _latestRelease
+        val source = releaseSource
+        val mirrors = preferredMirrors
         _isUpdating = true
 
         return try {
@@ -75,15 +86,17 @@ class UpdateViewModel(
             val verifiedFile = withContext(Dispatchers.IO) {
                 val download = File.createTempFile("update-", ".apk", context.cacheDir)
                 try {
-                    Downloader.downloadTo(release.downloadUrl, download.path) {
-                        Snackbar.show(
-                            "正在下载更新: $it%",
-                            leadingLoading = true,
-                            duration = 10_000,
-                            id = "downloadProcess",
-                        )
+                    source.request(release.downloadUrl, mirrors) { address ->
+                        Downloader.downloadTo(address, download.path) {
+                            Snackbar.show(
+                                "正在下载更新: $it%",
+                                leadingLoading = true,
+                                duration = 10_000,
+                                id = "downloadProcess",
+                            )
+                        }
+                        verifyUpdateApk(context, download, release.version)
                     }
-                    verifyUpdateApk(context, download, release.version)
                     val verified = File(context.cacheDir, "verified-update.apk")
                     check(download.renameTo(verified)) { "无法保存已校验的更新包" }
                     verified

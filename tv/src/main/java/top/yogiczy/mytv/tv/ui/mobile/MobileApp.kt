@@ -77,6 +77,7 @@ import top.yogiczy.mytv.tv.ChannelPlaybackControls
 import top.yogiczy.mytv.tv.LocalPictureInPictureHost
 import top.yogiczy.mytv.tv.ui.material.PopupHandleableApplication
 import top.yogiczy.mytv.tv.ui.material.Snackbar
+import top.yogiczy.mytv.tv.ui.material.SnackbarType
 import top.yogiczy.mytv.tv.ui.material.SnackbarUI
 import top.yogiczy.mytv.tv.ui.rememberDoubleBackPressedExitState
 import top.yogiczy.mytv.tv.ui.screen.channels.components.resolveLogo
@@ -196,12 +197,20 @@ fun MobileApp(
         coroutineScope.launch {
             if (!quiet) Snackbar.show("正在检查更新...", leadingLoading = true, duration = 5000)
             if (quiet) delay(3000)
-            updateViewModel.checkUpdate(BuildConfig.VERSION_NAME, settingsViewModel.updateChannel)
+            updateViewModel.checkUpdate(
+                BuildConfig.VERSION_NAME,
+                settingsViewModel.updateChannel,
+                settingsViewModel.updateGitHubSource,
+                settingsViewModel.preferredUpdateMirrors(),
+            )
             if (!quiet) {
-                if (updateViewModel.isUpdateAvailable) {
-                    Snackbar.show("发现新版本: v${updateViewModel.latestRelease.version}")
-                } else {
-                    Snackbar.show("当前已是最新版本")
+                when {
+                    updateViewModel.checkError != null -> Snackbar.show(
+                        "检查更新失败，请检查网络连接",
+                        type = SnackbarType.ERROR,
+                    )
+                    updateViewModel.isUpdateAvailable -> Snackbar.show("发现新版本: v${updateViewModel.latestRelease.version}")
+                    else -> Snackbar.show("当前已是最新版本")
                 }
             } else if (updateViewModel.isUpdateAvailable &&
                 settingsViewModel.appLastLatestVersion != updateViewModel.latestRelease.version

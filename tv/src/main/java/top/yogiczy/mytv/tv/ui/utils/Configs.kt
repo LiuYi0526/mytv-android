@@ -1,9 +1,13 @@
 package top.yogiczy.mytv.tv.ui.utils
 
+import top.yogiczy.mytv.core.data.repositories.git.GitHubUpdateSource
+import top.yogiczy.mytv.core.data.repositories.epg.EpgHistoryRetention
+
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelDisplayModeList
+import top.yogiczy.mytv.core.data.entities.channel.ChannelSubtitleSelectionList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelFavoriteList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelHistoryList
 import top.yogiczy.mytv.core.data.entities.control.ControlKeyActions
@@ -22,6 +26,7 @@ import top.yogiczy.mytv.tv.sync.CloudSyncProvider
 import top.yogiczy.mytv.tv.ui.screen.Screens
 import top.yogiczy.mytv.tv.ui.screen.components.AppThemeDef
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerDisplayMode
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.PlaybackLabelKind
 import top.yogiczy.mytv.core.data.media.PlaybackSeekSteps
 
 /**
@@ -127,6 +132,7 @@ object Configs {
 
         /** 节目单刷新时间阈值（小时） */
         EPG_REFRESH_TIME_THRESHOLD,
+        EPG_PAST_DAYS,
 
         /** 独立节目单目录已初始化 */
         EPG_CATALOG_INITIALIZED,
@@ -143,6 +149,8 @@ object Configs {
 
         /** 显示台标 */
         UI_SHOW_CHANNEL_LOGO,
+        UI_SHOW_PLAYBACK_MEDIA_LABELS,
+        UI_HIDDEN_PLAYBACK_LABELS,
 
         /** 显示频道预览 */
         UI_SHOW_CHANNEL_PREVIEW,
@@ -161,6 +169,7 @@ object Configs {
 
         /** 时钟显示秒 */
         UI_TIME_SHOW_SECONDS,
+        UI_SHOW_PLAYBACK_STATUS,
 
         /** 焦点优化 */
         UI_FOCUS_OPTIMIZE,
@@ -177,6 +186,7 @@ object Configs {
 
         /** 更新通道 */
         UPDATE_CHANNEL,
+        UPDATE_GITHUB_SOURCE,
 
         /** ==================== 播放器 ==================== */
         /** 播放器 内核 */
@@ -204,6 +214,7 @@ object Configs {
         VIDEO_PLAYER_DISPLAY_MODE,
 
         VIDEO_PLAYER_CHANNEL_DISPLAY_MODES,
+        VIDEO_PLAYER_CHANNEL_SUBTITLE_SELECTIONS,
 
         /** 播放器 强制音频软解 */
         VIDEO_PLAYER_FORCE_AUDIO_SOFT_DECODE,
@@ -447,6 +458,10 @@ object Configs {
         get() = SP.getInt(KEY.EPG_REFRESH_TIME_THRESHOLD.name, Constants.EPG_REFRESH_TIME_THRESHOLD)
         set(value) = SP.putInt(KEY.EPG_REFRESH_TIME_THRESHOLD.name, value)
 
+    var epgPastDays: Int
+        get() = SP.getInt(KEY.EPG_PAST_DAYS.name, EpgHistoryRetention.DEFAULT_DAYS).coerceIn(EpgHistoryRetention.DAYS)
+        set(value) = SP.putInt(KEY.EPG_PAST_DAYS.name, value.coerceIn(EpgHistoryRetention.DAYS))
+
     /** Merge legacy bindings/imported configs without reintroducing deleted built-in entries. */
     @Synchronized
     fun reconcileEpgCatalog() {
@@ -523,6 +538,17 @@ object Configs {
         get() = SP.getBoolean(KEY.UI_SHOW_CHANNEL_LOGO.name, true)
         set(value) = SP.putBoolean(KEY.UI_SHOW_CHANNEL_LOGO.name, value)
 
+    internal var uiHiddenPlaybackLabels: Set<PlaybackLabelKind>
+        get() {
+            val defaults = hiddenPlaybackLabels(!SP.getBoolean(KEY.UI_SHOW_PLAYBACK_MEDIA_LABELS.name, true))
+            val hiddenKeys = SP.getStringSet(KEY.UI_HIDDEN_PLAYBACK_LABELS.name, defaults.map { it.name }.toSet())
+            return PlaybackLabelKind.entries.filterTo(mutableSetOf()) { it.name in hiddenKeys }
+        }
+        set(value) = SP.putStringSet(KEY.UI_HIDDEN_PLAYBACK_LABELS.name, value.map { it.name }.toSet())
+
+    private fun hiddenPlaybackLabels(hideAll: Boolean): Set<PlaybackLabelKind> =
+        if (hideAll) PlaybackLabelKind.entries.toSet() else emptySet()
+
     /** 显示频道预览 */
     var uiShowChannelPreview: Boolean
         get() = SP.getBoolean(KEY.UI_SHOW_CHANNEL_PREVIEW.name, false)
@@ -554,6 +580,10 @@ object Configs {
         get() = SP.getBoolean(KEY.UI_TIME_SHOW_SECONDS.name, true)
         set(value) = SP.putBoolean(KEY.UI_TIME_SHOW_SECONDS.name, value)
 
+    var uiShowPlaybackStatus: Boolean
+        get() = SP.getBoolean(KEY.UI_SHOW_PLAYBACK_STATUS.name, true)
+        set(value) = SP.putBoolean(KEY.UI_SHOW_PLAYBACK_STATUS.name, value)
+
     /** 焦点优化 */
     var uiFocusOptimize: Boolean
         get() = SP.getBoolean(KEY.UI_FOCUS_OPTIMIZE.name, true)
@@ -577,6 +607,13 @@ object Configs {
             .takeIf { it in Constants.GIT_RELEASE_LATEST_URL } ?: "stable"
         set(value) = SP.putString(KEY.UPDATE_CHANNEL.name,
             value.takeIf { it in Constants.GIT_RELEASE_LATEST_URL } ?: "stable")
+
+    var updateGitHubSource: GitHubUpdateSource
+        get() {
+            val value = SP.getString(KEY.UPDATE_GITHUB_SOURCE.name, GitHubUpdateSource.DIRECT.name)
+            return GitHubUpdateSource.entries.firstOrNull { it.name == value } ?: GitHubUpdateSource.DIRECT
+        }
+        set(value) = SP.putString(KEY.UPDATE_GITHUB_SOURCE.name, value.name)
 
     /** ==================== 播放器 ==================== */
     /** 播放器 内核 */
@@ -648,6 +685,13 @@ object Configs {
                 SP.getString(KEY.VIDEO_PLAYER_CHANNEL_DISPLAY_MODES.name, "{}"))
         }.getOrDefault(ChannelDisplayModeList())
         set(value) = SP.putString(KEY.VIDEO_PLAYER_CHANNEL_DISPLAY_MODES.name, Globals.json.encodeToString(value))
+
+    internal var channelSubtitleSelections: ChannelSubtitleSelectionList
+        get() = runCatching {
+            Globals.json.decodeFromString<ChannelSubtitleSelectionList>(
+                SP.getString(KEY.VIDEO_PLAYER_CHANNEL_SUBTITLE_SELECTIONS.name, "{}"))
+        }.getOrDefault(ChannelSubtitleSelectionList())
+        set(value) = SP.putString(KEY.VIDEO_PLAYER_CHANNEL_SUBTITLE_SELECTIONS.name, Globals.json.encodeToString(value))
 
     /** 播放器 强制音频软解 */
     var videoPlayerForceAudioSoftDecode: Boolean
@@ -795,6 +839,7 @@ object Configs {
 
     fun toPartial(): Partial {
         reconcileEpgCatalog()
+        val hiddenPlaybackLabels = uiHiddenPlaybackLabels
         return Partial(
             controlKeyActions = controlKeyActions,
             appBootLaunch = appBootLaunch,
@@ -828,16 +873,20 @@ object Configs {
             epgSourceCurrent = epgSourceCurrent,
             epgSourceList = epgSourceList,
             epgRefreshTimeThreshold = epgRefreshTimeThreshold,
+            epgPastDays = epgPastDays,
             epgChannelReserveList = epgChannelReserveList,
             uiShowEpgProgrammeProgress = uiShowEpgProgrammeProgress,
             uiShowEpgProgrammePermanentProgress = uiShowEpgProgrammePermanentProgress,
             uiShowChannelLogo = uiShowChannelLogo,
+            uiShowPlaybackMediaLabels = hiddenPlaybackLabels.size < PlaybackLabelKind.entries.size,
+            uiHiddenPlaybackLabels = hiddenPlaybackLabels.map { it.name }.toSet(),
             uiShowChannelPreview = uiShowChannelPreview,
             uiUseClassicPanelScreen = uiUseClassicPanelScreen,
             uiDensityScaleRatio = uiDensityScaleRatio,
             uiFontScaleRatio = uiFontScaleRatio,
             uiTimeShowMode = uiTimeShowMode,
             uiTimeShowSeconds = uiTimeShowSeconds,
+            uiShowPlaybackStatus = uiShowPlaybackStatus,
             uiFocusOptimize = uiFocusOptimize,
             uiScreenAutoCloseDelay = uiScreenAutoCloseDelay,
             uiLayoutMode = uiLayoutMode,
@@ -905,18 +954,26 @@ object Configs {
         configs.epgSourceCurrent?.let { epgSourceCurrent = it }
         configs.epgSourceList?.let { epgSourceList = it }
         configs.epgRefreshTimeThreshold?.let { epgRefreshTimeThreshold = it }
+        configs.epgPastDays?.let { epgPastDays = it }
         configs.epgChannelReserveList?.let { epgChannelReserveList = it }
         configs.uiShowEpgProgrammeProgress?.let { uiShowEpgProgrammeProgress = it }
         configs.uiShowEpgProgrammePermanentProgress?.let {
             uiShowEpgProgrammePermanentProgress = it
         }
         configs.uiShowChannelLogo?.let { uiShowChannelLogo = it }
+        val hiddenLabelKeys = configs.uiHiddenPlaybackLabels
+        if (hiddenLabelKeys != null) {
+            uiHiddenPlaybackLabels = PlaybackLabelKind.entries.filterTo(mutableSetOf()) { it.name in hiddenLabelKeys }
+        } else {
+            configs.uiShowPlaybackMediaLabels?.let { uiHiddenPlaybackLabels = hiddenPlaybackLabels(!it) }
+        }
         configs.uiShowChannelPreview?.let { uiShowChannelPreview = it }
         configs.uiUseClassicPanelScreen?.let { uiUseClassicPanelScreen = it }
         configs.uiDensityScaleRatio?.let { uiDensityScaleRatio = it }
         configs.uiFontScaleRatio?.let { uiFontScaleRatio = it }
         configs.uiTimeShowMode?.let { uiTimeShowMode = it }
         configs.uiTimeShowSeconds?.let { uiTimeShowSeconds = it }
+        configs.uiShowPlaybackStatus?.let { uiShowPlaybackStatus = it }
         configs.uiFocusOptimize?.let { uiFocusOptimize = it }
         configs.uiScreenAutoCloseDelay?.let { uiScreenAutoCloseDelay = it }
         configs.uiLayoutMode?.let { uiLayoutMode = it }
@@ -985,16 +1042,20 @@ object Configs {
         val epgSourceCurrent: EpgSource? = null,
         val epgSourceList: EpgSourceList? = null,
         val epgRefreshTimeThreshold: Int? = null,
+        val epgPastDays: Int? = null,
         val epgChannelReserveList: EpgProgrammeReserveList? = null,
         val uiShowEpgProgrammeProgress: Boolean? = null,
         val uiShowEpgProgrammePermanentProgress: Boolean? = null,
         val uiShowChannelLogo: Boolean? = null,
+        val uiShowPlaybackMediaLabels: Boolean? = null,
+        val uiHiddenPlaybackLabels: Set<String>? = null,
         val uiShowChannelPreview: Boolean? = null,
         val uiUseClassicPanelScreen: Boolean? = null,
         val uiDensityScaleRatio: Float? = null,
         val uiFontScaleRatio: Float? = null,
         val uiTimeShowMode: UiTimeShowMode? = null,
         val uiTimeShowSeconds: Boolean? = null,
+        val uiShowPlaybackStatus: Boolean? = null,
         val uiFocusOptimize: Boolean? = null,
         val uiScreenAutoCloseDelay: Long? = null,
         val uiLayoutMode: UiLayoutMode? = null,

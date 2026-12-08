@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -31,9 +32,13 @@ import top.yogiczy.mytv.tv.ui.rememberChildPadding
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.components.VideoPlayerError
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.components.VideoPlayerMetadata
-import top.yogiczy.mytv.tv.ui.screensold.videoplayer.components.createSystemSubtitleView
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.components.PlaybackSubtitleView
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.Media3VideoPlayer
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.translation.SubtitlePresentation
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.translation.SubtitleTranslationMode
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.translation.SubtitleTranslationSettings
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.translation.translatedSubtitleCues
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import top.yogiczy.mytv.tv.ui.tooling.PreviewWithLayoutGrids
 import top.yogiczy.mytv.tv.ui.utils.Configs
@@ -45,6 +50,7 @@ fun VideoPlayerScreen(
     state: VideoPlayerState = rememberVideoPlayerState(),
     surfaceVisible: Boolean = true,
     showMetadataProvider: () -> Boolean = { false },
+    subtitleTranslationMode: SubtitleTranslationMode = SubtitleTranslationMode.OFF,
 ) {
     val context = LocalContext.current
 
@@ -91,18 +97,28 @@ fun VideoPlayerScreen(
             }
         }
 
-        if (state.instance is Media3VideoPlayer) {
-            var cues by remember(state.instance) { mutableStateOf(ImmutableList.of<Cue>()) }
-            DisposableEffect(state.instance) {
-                val unsubscribe = state.instance.onCues { cues = it }
+        val player = state.instance
+        if (player is Media3VideoPlayer) {
+            var cues by remember(player) { mutableStateOf(ImmutableList.of<Cue>()) }
+            var revision by remember(player) { mutableIntStateOf(player.subtitleRevision) }
+            DisposableEffect(player) {
+                val unsubscribe = player.onCues {
+                    cues = it
+                    revision = player.subtitleRevision
+                }
                 onDispose { unsubscribe() }
             }
+            val visibleCues = if (surfaceVisible && subtitleTranslationMode != SubtitleTranslationMode.OFF) {
+                val settings = remember(context) { SubtitleTranslationSettings.get(context) }
+                val language = state.metadata.subtitleTracks.firstOrNull { it.isSelected == true }?.language
+                translatedSubtitleCues(cues, revision, subtitleTranslationMode, settings.config, language, player)
+            } else SubtitlePresentation(cues)
             AndroidView(
                 modifier = Modifier.align(Alignment.Center).then(displayModeModifier).clipToBounds(),
-                factory = ::createSystemSubtitleView,
+                factory = ::PlaybackSubtitleView,
                 update = {
                     it.visibility = if (surfaceVisible) View.VISIBLE else View.INVISIBLE
-                    it.setCues(cues)
+                    it.setPresentation(visibleCues)
                 },
             )
         }
@@ -129,7 +145,12 @@ private fun VideoPlayerScreenCover(
     Box(modifier = modifier.fillMaxSize()) {
         Visibility(showMetadataProvider) {
             VideoPlayerMetadata(
-                modifier = Modifier.padding(start = childPadding.start, top = childPadding.top),
+                modifier = Modifier.padding(
+                    start = childPadding.start,
+                    top = childPadding.top,
+                    end = childPadding.end,
+                    bottom = childPadding.bottom,
+                ),
                 metadataProvider = metadataProvider,
                 statsProvider = statsProvider,
             )

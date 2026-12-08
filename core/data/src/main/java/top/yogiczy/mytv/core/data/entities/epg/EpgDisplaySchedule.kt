@@ -6,7 +6,15 @@ import java.util.TimeZone
 /** Display-only entries: real programme times and the persisted guide stay unchanged. */
 object EpgDisplaySchedule {
     const val UNKNOWN_TITLE = "无信息"
+    const val LOADING_TITLE = "节目单加载中…"
+    val LOADING_PROGRAMME = EpgProgramme(startAt = 0L, endAt = 0L, title = LOADING_TITLE)
     private val hourlySchedules = linkedMapOf<Pair<Long, String>, EpgProgrammeList>()
+
+    fun isLoadingProgramme(programme: EpgProgramme?): Boolean =
+        programme != null && programme.startAt == 0L && programme.endAt == 0L && programme.title == LOADING_TITLE
+
+    fun isPlaceholderTitle(title: String): Boolean =
+        title.isBlank() || title == UNKNOWN_TITLE || title == LOADING_TITLE
 
     fun fillGaps(programmes: EpgProgrammeList, zone: TimeZone = TimeZone.getDefault()): EpgProgrammeList {
         val sorted = programmes.filter { it.endAt > it.startAt }.sortedBy { it.startAt }

@@ -4,33 +4,38 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Circle
 import androidx.compose.material.icons.filled.Lock
-import top.yogiczy.mytv.tv.ui.utils.LocalScreenFocus
-import top.yogiczy.mytv.tv.ui.utils.screenFocus
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.ListItem
+import androidx.tv.material3.ListItemDefaults
+import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import top.yogiczy.mytv.tv.ui.material.LocalPopupManager
 import top.yogiczy.mytv.tv.ui.material.SimplePopup
 import top.yogiczy.mytv.tv.ui.screen.push.PushContent
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
+import top.yogiczy.mytv.tv.ui.utils.LocalScreenFocus
 import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
+import top.yogiczy.mytv.tv.ui.utils.screenFocus
 
 @Composable
 fun SettingsListItem(
@@ -54,11 +59,19 @@ fun SettingsListItem(
     ListItem(
         selected = false,
         onClick = {},
+        shape = ListItemDefaults.shape(shape = RoundedCornerShape(12.dp)),
+        scale = ListItemDefaults.scale(focusedScale = 1.01f),
+        colors = ListItemDefaults.colors(
+            containerColor = Color.Transparent,
+            focusedContainerColor = MaterialTheme.colorScheme.onSurface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            focusedContentColor = MaterialTheme.colorScheme.surface,
+        ),
         headlineContent = { Text(text = headlineContent) },
         trailingContent = {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 trailingContent()
                 trailingIcon?.let {
@@ -85,12 +98,12 @@ fun SettingsListItem(
                     Icon(
                         Icons.Default.ChevronRight,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
         },
-        supportingContent = { supportingContent?.let { Text(it) } },
+        supportingContent = supportingContent?.let { text -> { Text(text) } },
         modifier = modifier
             .screenFocus(headlineContent)
             .focusRequester(focusRequester)
@@ -99,8 +112,7 @@ fun SettingsListItem(
                     if (onSelect != null) {
                         if (link) returnFocus?.selected(headlineContent)
                         onSelect()
-                    }
-                    else if (remoteConfig) {
+                    } else if (remoteConfig) {
                         popupManager.push(focusRequester, true)
                         showPush = true
                     }

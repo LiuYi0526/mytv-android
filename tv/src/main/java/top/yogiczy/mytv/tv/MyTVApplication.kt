@@ -2,24 +2,28 @@ package top.yogiczy.mytv.tv
 
 import android.app.Application
 import android.content.Intent
-import coil.ImageLoader
-import coil.ImageLoaderFactory
-import coil.decode.SvgDecoder
-import coil.disk.DiskCache
-import coil.memory.MemoryCache
-import coil.request.CachePolicy
-import coil.util.DebugLogger
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.disk.DiskCache
+import coil3.disk.directory
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.crossfade
+import coil3.svg.SvgDecoder
+import coil3.util.DebugLogger
 import io.sentry.Hint
 import io.sentry.Sentry
 import io.sentry.SentryEvent
 import io.sentry.SentryLevel
 import io.sentry.SentryOptions
 import io.sentry.android.core.SentryAndroid
+import okhttp3.OkHttpClient
 import top.yogiczy.mytv.core.data.AppData
+import top.yogiczy.mytv.core.data.network.TrustAllSSLSocketFactory
 import top.yogiczy.mytv.core.data.utils.Globals
 import kotlin.system.exitProcess
 
-class MyTVApplication : Application(), ImageLoaderFactory {
+class MyTVApplication : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
 
@@ -29,26 +33,33 @@ class MyTVApplication : Application(), ImageLoaderFactory {
         UnsafeTrustManager.enableUnsafeTrustManager()
     }
 
-    override fun newImageLoader(): ImageLoader {
-        return ImageLoader(this).newBuilder()
+    override fun newImageLoader(context: PlatformContext): ImageLoader {
+        // Coil 2 cache metadata cannot be read by Coil 3, so start from a fresh directory.
+        Thread { cacheDir.resolve("image_cache").deleteRecursively() }.start()
+
+        return ImageLoader.Builder(context)
             .logger(DebugLogger())
             .components {
+                // Coil 3 serves disk hits without revalidating origin cache headers, so cached
+                // logos still show when a slow or offline logo host would make Coil 2 fail.
+                add(OkHttpNetworkFetcherFactory(callFactory = { imageHttpClient }))
                 add(SvgDecoder.Factory())
             }
             .crossfade(true)
-            .memoryCachePolicy(CachePolicy.ENABLED)
-            .memoryCache {
-                MemoryCache.Builder(this)
-                    // .maxSizePercent(0.25)
-                    .build()
-            }
-            .diskCachePolicy(CachePolicy.ENABLED)
             .diskCache {
                 DiskCache.Builder()
-                    .directory(cacheDir.resolve("image_cache"))
-                    // .maxSizeBytes(1024 * 1024 * 100)
+                    .directory(cacheDir.resolve("image_cache_v3"))
+                    .maxSizeBytes(100L * 1024 * 1024)
                     .build()
             }
+            .build()
+    }
+
+    private val imageHttpClient by lazy {
+        // Logo hosts in IPTV playlists often use self-signed or mismatched certificates.
+        OkHttpClient.Builder()
+            .sslSocketFactory(TrustAllSSLSocketFactory.sslSocketFactory, TrustAllSSLSocketFactory.trustManager)
+            .hostnameVerifier { _, _ -> true }
             .build()
     }
 

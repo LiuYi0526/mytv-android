@@ -2,6 +2,8 @@ package top.yogiczy.mytv.core.data.repositories.epg
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
 import top.yogiczy.mytv.core.data.entities.epgsource.EpgSource
@@ -18,7 +20,10 @@ import java.io.IOException
 /**
  * 节目单获取
  */
-class EpgRepository(private val source: EpgSource) :
+class EpgRepository(
+    private val source: EpgSource,
+    private val pastDays: Int = EpgHistoryRetention.DEFAULT_DAYS,
+) :
     FileCacheRepository(source.cacheFileName(PARSED_CACHE_EXTENSION)) {
 
     private val log = Logger.create("EpgRepository")
@@ -27,14 +32,16 @@ class EpgRepository(private val source: EpgSource) :
 
     suspend fun getCachedGuide(
         refreshHour: Int,
+        selectionKey: String? = null,
         select: (EpgList) -> EpgList,
-    ): EpgCacheStore.CachedGuide? = cache.readCached(refreshHour, select)
+    ): EpgCacheStore.CachedGuide? = cache.readCached(refreshHour, selectionKey, EpgHistoryRetention(pastDays), select)
 
     suspend fun getCachedInfo(): EpgSourceCacheInfo? = cache.readInfo(xmlCache)
 
     private suspend fun refresh(
         previous: EpgValidators?,
         onProgress: (EpgUpdateProgress) -> Unit,
+        collectHistory: () -> Unit,
     ): EpgRefreshResult {
         onProgress(EpgUpdateProgress())
         val pendingXml = lazy { File.createTempFile("epg-", ".xml.tmp", xmlCache.parentFile) }
@@ -48,6 +55,9 @@ class EpgRepository(private val source: EpgSource) :
             }
             check(result is Download.Updated)
             onProgress(EpgUpdateProgress(EpgUpdateProgress.Stage.PARSING))
+            // Release the old full guide before allocating the freshly parsed one.
+            collectHistory()
+            currentCoroutineContext().ensureActive()
             val guide = pendingXml.value.inputStream().buffered().use { EpgParser.fromXml(it) }
             check(guide.any { it.programmeList.isNotEmpty() }) { "获取节目单为空" }
             if (!pendingXml.value.renameTo(xmlCache)) throw IOException("保存节目单 XML 失败")
@@ -104,13 +114,15 @@ class EpgRepository(private val source: EpgSource) :
         onProgress: (EpgUpdateProgress) -> Unit = {},
         displayed: EpgCacheStore.CachedGuide? = null,
         checkHttpOnStartup: Boolean = false,
+        selectionKey: String? = null,
         select: (EpgList) -> EpgList = { it },
     ): EpgList = withContext(Dispatchers.Default) {
         try {
             return@withContext cache.revalidate(
-                refreshHour, forceRefresh, onProgress, displayed, checkHttpOnStartup, select,
-            ) {
-                refresh(it, onProgress)
+                refreshHour, forceRefresh, onProgress, displayed, checkHttpOnStartup, selectionKey, select,
+                EpgHistoryRetention(pastDays),
+            ) { validators, collectHistory ->
+                refresh(validators, onProgress, collectHistory)
             }.also { epgList ->
                 log.i("加载节目单（${source.name}）：${epgList.size}个频道，${epgList.sumOf { it.programmeList.size }}个节目")
                 onProgress(EpgUpdateProgress(EpgUpdateProgress.Stage.COMPLETE))
@@ -130,7 +142,7 @@ class EpgRepository(private val source: EpgSource) :
     companion object {
         // v2 discarded XMLTV descriptions. Reparse once rather than showing a
         // description-less cache until the next scheduled refresh.
-        private const val PARSED_CACHE_EXTENSION = "v3.json"
+        internal const val PARSED_CACHE_EXTENSION = "v3.json"
         suspend fun clearAllCache() = withContext(Dispatchers.IO) {
             EpgSource.cacheDir.deleteRecursively()
         }

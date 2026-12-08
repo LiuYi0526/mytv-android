@@ -10,6 +10,7 @@ import top.yogiczy.mytv.tv.ui.material.DrawerPosition
 import top.yogiczy.mytv.tv.ui.screensold.components.rememberScreenAutoCloseState
 import top.yogiczy.mytv.tv.ui.screensold.subtitletracks.components.SubtitleTrackItemList
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.translation.SubtitleTranslationMode
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import top.yogiczy.mytv.tv.ui.tooling.PreviewWithLayoutGrids
 import top.yogiczy.mytv.tv.ui.utils.backHandler
@@ -21,6 +22,9 @@ fun SubtitleTracksScreen(
     trackListProvider: () -> List<VideoPlayer.Metadata.Subtitle> = { emptyList() },
     onTrackChanged: (VideoPlayer.Metadata.Subtitle?) -> Unit = {},
     onClose: () -> Unit = {},
+    showDefault: Boolean = false,
+    translationMode: SubtitleTranslationMode? = null,
+    onTranslationModeChanged: (SubtitleTranslationMode) -> Unit = {},
 ) {
     val screenAutoCloseState = rememberScreenAutoCloseState(onTimeout = onClose)
 
@@ -35,6 +39,9 @@ fun SubtitleTracksScreen(
             trackListProvider = trackListProvider,
             onSelected = onTrackChanged,
             onUserAction = { screenAutoCloseState.active() },
+            showDefault = showDefault,
+            translationMode = translationMode,
+            onTranslationModeChanged = onTranslationModeChanged,
         )
     }
 }

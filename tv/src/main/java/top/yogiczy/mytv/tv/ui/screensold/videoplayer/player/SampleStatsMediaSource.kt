@@ -4,6 +4,7 @@ import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.decoder.DecoderInputBuffer
 import androidx.media3.exoplayer.FormatHolder
@@ -13,19 +14,35 @@ import androidx.media3.exoplayer.source.SampleStream
 import androidx.media3.exoplayer.source.WrappingMediaSource
 import androidx.media3.exoplayer.trackselection.ExoTrackSelection
 import androidx.media3.exoplayer.upstream.Allocator
+import androidx.media3.extractor.text.CueDecoder
 
 @OptIn(UnstableApi::class)
-internal class SampleStatsMediaSource(source: MediaSource) : WrappingMediaSource(source) {
+internal class SampleStatsMediaSource(
+    source: MediaSource,
+    private val subtitlePreview: (SampleStatsMediaSource) -> ((List<String>) -> Unit)? = { null },
+) : WrappingMediaSource(source) {
     @Volatile private var video: MeasuringStream? = null
     @Volatile private var audio: MeasuringStream? = null
 
-    fun stats(): VideoPlayer.RealtimeStats {
+    fun stats(isPlaying: Boolean): VideoPlayer.RealtimeStats {
+        val videoStream = video
+        val scanType = videoStream?.scanType
+        val colorTransfer = videoStream?.preferredColorTransfer
+        val videoHasHdrStaticMetadata = videoStream?.hasHdrStaticMetadata == true
+        val videoHasHdr10Plus = videoStream?.hasHdr10Plus == true
         val nowMs = SystemClock.elapsedRealtime()
-        val videoReading = video?.window?.reading(nowMs)
+        val videoReading = if (isPlaying) videoStream?.window?.reading(nowMs) else null
+        val sampleRate = videoReading?.samplesPerSecond
+        val fieldRate = sampleRate?.takeIf { videoStream?.singleFieldSamples == true }
         return VideoPlayer.RealtimeStats(
             videoBitrate = videoReading?.bitsPerSecond,
-            audioBitrate = audio?.window?.reading(nowMs)?.bitsPerSecond,
-            videoFrameRate = videoReading?.samplesPerSecond,
+            audioBitrate = if (isPlaying) audio?.window?.reading(nowMs)?.bitsPerSecond else null,
+            videoFrameRate = fieldRate?.div(2f) ?: sampleRate,
+            videoScanType = scanType,
+            videoFieldRate = fieldRate,
+            videoPreferredColorTransfer = colorTransfer,
+            videoHasHdrStaticMetadata = videoHasHdrStaticMetadata,
+            videoHasHdr10Plus = videoHasHdr10Plus,
         )
     }
 
@@ -73,7 +90,8 @@ internal class SampleStatsMediaSource(source: MediaSource) : WrappingMediaSource
                 val child = childStreams[index]
                 val type = selections[index]?.trackGroup?.type
                 streams[index] = when {
-                    child == null || (type != C.TRACK_TYPE_VIDEO && type != C.TRACK_TYPE_AUDIO) -> child
+                    child == null || (type != C.TRACK_TYPE_VIDEO && type != C.TRACK_TYPE_AUDIO &&
+                        type != C.TRACK_TYPE_TEXT) -> child
                     old != null && old.upstream === child && old.type == type -> old
                     else -> MeasuringStream(child, type)
                 }
@@ -97,6 +115,19 @@ internal class SampleStatsMediaSource(source: MediaSource) : WrappingMediaSource
     private inner class MeasuringStream(val upstream: SampleStream, val type: Int) : SampleStream by upstream {
         val window = EncodedSampleWindow()
         private var format: Format? = null
+        private var scanProbe: VideoScanProbe? = null
+        private var transferProbe: HevcSeiTransferProbe? = null
+        @Volatile var preferredColorTransfer: Int? = null
+            private set
+        @Volatile var hasHdrStaticMetadata = false
+            private set
+        @Volatile var hasHdr10Plus = false
+            private set
+        @Volatile var scanType: VideoScanType? = null
+            private set
+        @Volatile var singleFieldSamples = false
+            private set
+        private val cueDecoder = if (type == C.TRACK_TYPE_TEXT) CueDecoder() else null
 
         override fun readData(holder: FormatHolder, buffer: DecoderInputBuffer, readFlags: Int): Int {
             // Some renderers append samples after codec initialization data already in the buffer.
@@ -105,16 +136,63 @@ internal class SampleStatsMediaSource(source: MediaSource) : WrappingMediaSource
             if (result == C.RESULT_FORMAT_READ && format != holder.format) {
                 window.reset()
                 format = holder.format
+                if (type == C.TRACK_TYPE_VIDEO) {
+                    scanProbe = format?.let(VideoScanProbe::from)
+                    transferProbe = format?.takeIf { it.sampleMimeType == MimeTypes.VIDEO_H265 }
+                        ?.let { HevcSeiTransferProbe(it.initializationData) }
+                    preferredColorTransfer = transferProbe?.preferredTransfer
+                    hasHdrStaticMetadata = transferProbe?.hasHdrStaticMetadata == true
+                    hasHdr10Plus = transferProbe?.hasHdr10Plus == true
+                    scanType = scanProbe?.scanType
+                    singleFieldSamples = false
+                    video = this
+                }
             } else if (result == C.RESULT_BUFFER_READ && !buffer.isEndOfStream &&
                 (readFlags and (SampleStream.FLAG_PEEK or SampleStream.FLAG_OMIT_SAMPLE_DATA)) == 0
             ) {
                 val bytes = (buffer.data?.position() ?: 0) - before
-                if (bytes > 0 && buffer.timeUs != C.TIME_UNSET) {
+                if (type == C.TRACK_TYPE_TEXT) {
+                    previewSubtitle(buffer, before, bytes)
+                } else if (bytes > 0 && buffer.timeUs != C.TIME_UNSET) {
                     window.add(bytes, buffer.timeUs, SystemClock::elapsedRealtime)
-                    if (type == C.TRACK_TYPE_VIDEO) video = this else audio = this
+                    if (type == C.TRACK_TYPE_VIDEO) {
+                        val data = buffer.data
+                        if (data != null && !buffer.isEncrypted) {
+                            scanProbe?.let { probe ->
+                                probe.readSample(data, before, bytes, buffer.isKeyFrame)
+                                scanType = probe.scanType
+                                singleFieldSamples = probe.singleFieldSamples
+                            }
+                            transferProbe?.let { probe ->
+                                probe.readSample(data, before, bytes, buffer.isKeyFrame)
+                                preferredColorTransfer = probe.preferredTransfer
+                                hasHdrStaticMetadata = probe.hasHdrStaticMetadata
+                                hasHdr10Plus = probe.hasHdr10Plus
+                            }
+                        }
+                        video = this
+                    } else audio = this
                 }
             }
             return result
+        }
+
+        private fun previewSubtitle(buffer: DecoderInputBuffer, start: Int, size: Int) {
+            if (format?.sampleMimeType != MimeTypes.APPLICATION_MEDIA3_CUES ||
+                buffer.isEncrypted || size !in 1..65_536
+            ) return
+            val listener = subtitlePreview(this@SampleStatsMediaSource) ?: return
+            val data = buffer.data?.takeIf { it.hasArray() } ?: return
+            // Media3 has read this sample ahead. Inspect its bytes without advancing the buffer.
+            val sample = try {
+                cueDecoder?.decode(buffer.timeUs, data.array(), data.arrayOffset() + start, size)
+            } catch (_: RuntimeException) {
+                return
+            }
+            val texts = sample?.cues?.mapNotNull { cue ->
+                cue.text?.toString()?.takeIf { it.isNotBlank() }
+            }.orEmpty()
+            if (texts.isNotEmpty()) listener(texts)
         }
 
         override fun skipData(positionUs: Long): Int = upstream.skipData(positionUs).also { skipped ->

@@ -10,6 +10,8 @@ import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.launch
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelFavoriteList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelHistoryList
@@ -20,10 +22,14 @@ import top.yogiczy.mytv.core.data.entities.epgsource.EpgSource
 import top.yogiczy.mytv.core.data.entities.epgsource.EpgSourceList
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
+import top.yogiczy.mytv.core.data.repositories.git.GitHubUpdateSource
+import top.yogiczy.mytv.core.data.repositories.git.GitRepository
+import top.yogiczy.mytv.core.data.utils.Constants
 import top.yogiczy.mytv.tv.sync.CloudSyncProvider
 import top.yogiczy.mytv.tv.ui.screen.Screens
 import top.yogiczy.mytv.tv.ui.screen.components.AppThemeDef
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerDisplayMode
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.PlaybackLabelKind
 import top.yogiczy.mytv.core.data.media.PlaybackSeekSteps
 import top.yogiczy.mytv.core.data.utils.UiLayoutMode
 import top.yogiczy.mytv.tv.ui.utils.Configs
@@ -226,6 +232,7 @@ class SettingsViewModel : ViewModel() {
         Configs.iptvChannelHistory = iptvChannelHistory
         channelDisplayModes = channelDisplayModes.updateSource(old, updated)
         Configs.videoPlayerChannelDisplayModes = channelDisplayModes
+        Configs.channelSubtitleSelections = Configs.channelSubtitleSelections.updateSource(old, updated)
     }
 
     fun recordChannelWatch(channel: Channel) {
@@ -333,6 +340,15 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
+    private var _epgPastDays by mutableIntStateOf(Configs.epgPastDays)
+    var epgPastDays: Int
+        get() = _epgPastDays
+        set(value) {
+            Configs.epgPastDays = value
+            _epgPastDays = Configs.epgPastDays
+            afterSetWhenCloudSyncAutoPull()
+        }
+
     private var _epgChannelReserveList by mutableStateOf(EpgProgrammeReserveList())
     var epgChannelReserveList: EpgProgrammeReserveList
         get() = _epgChannelReserveList
@@ -366,6 +382,15 @@ class SettingsViewModel : ViewModel() {
         set(value) {
             _uiShowChannelLogo = value
             Configs.uiShowChannelLogo = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
+    private var _uiHiddenPlaybackLabels by mutableStateOf(emptySet<PlaybackLabelKind>())
+    internal var uiHiddenPlaybackLabels: Set<PlaybackLabelKind>
+        get() = _uiHiddenPlaybackLabels
+        set(value) {
+            _uiHiddenPlaybackLabels = value
+            Configs.uiHiddenPlaybackLabels = value
             afterSetWhenCloudSyncAutoPull()
         }
 
@@ -423,6 +448,14 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
+    private var _uiShowPlaybackStatus by mutableStateOf(true)
+    var uiShowPlaybackStatus: Boolean
+        get() = _uiShowPlaybackStatus
+        set(value) {
+            _uiShowPlaybackStatus = value
+            Configs.uiShowPlaybackStatus = value
+        }
+
     private var _uiFocusOptimize by mutableStateOf(false)
     var uiFocusOptimize: Boolean
         get() = _uiFocusOptimize
@@ -466,6 +499,41 @@ class SettingsViewModel : ViewModel() {
             Configs.updateChannel = value
             afterSetWhenCloudSyncAutoPull()
         }
+
+    var updateGitHubSource by mutableStateOf(GitHubUpdateSource.DIRECT)
+        private set
+
+    fun selectUpdateGitHubSource(value: GitHubUpdateSource) {
+        Configs.updateGitHubSource = value
+        updateGitHubSource = value
+    }
+
+    var updateSourceLatencies by mutableStateOf<Map<GitHubUpdateSource, Long?>>(emptyMap())
+        private set
+    var testingUpdateSources by mutableStateOf(false)
+        private set
+
+    fun preferredUpdateMirrors(): List<GitHubUpdateSource> = updateSourceLatencies.entries
+        .mapNotNull { (source, latency) -> latency?.let { source to it } }
+        .filter { (source, _) -> source.host.isNotEmpty() }
+        .sortedBy { (_, latency) -> latency }
+        .map { (source, _) -> source }
+
+    fun testUpdateSources() {
+        if (testingUpdateSources) return
+        testingUpdateSources = true
+        updateSourceLatencies = emptyMap()
+        viewModelScope.launch {
+            try {
+                val manifest = Constants.GIT_RELEASE_LATEST_URL.getValue(updateChannel)
+                GitRepository().measureUpdateSources(manifest) { source, latency ->
+                    updateSourceLatencies = updateSourceLatencies + (source to latency)
+                }
+            } finally {
+                testingUpdateSources = false
+            }
+        }
+    }
 
     private var _videoPlayerCore by mutableStateOf(Configs.VideoPlayerCore.MEDIA3)
     var videoPlayerCore: Configs.VideoPlayerCore
@@ -742,21 +810,25 @@ class SettingsViewModel : ViewModel() {
         _epgSourceCurrent = Configs.epgSourceCurrent
         _epgSourceList = Configs.epgSourceList
         _epgRefreshTimeThreshold = Configs.epgRefreshTimeThreshold
+        _epgPastDays = Configs.epgPastDays
         _epgChannelReserveList = Configs.epgChannelReserveList
         _uiShowEpgProgrammeProgress = Configs.uiShowEpgProgrammeProgress
         _uiShowEpgProgrammePermanentProgress = Configs.uiShowEpgProgrammePermanentProgress
         _uiShowChannelLogo = Configs.uiShowChannelLogo
+        _uiHiddenPlaybackLabels = Configs.uiHiddenPlaybackLabels
         _uiShowChannelPreview = Configs.uiShowChannelPreview
         _uiUseClassicPanelScreen = Configs.uiUseClassicPanelScreen
         _uiDensityScaleRatio = Configs.uiDensityScaleRatio
         _uiFontScaleRatio = Configs.uiFontScaleRatio
         _uiTimeShowMode = Configs.uiTimeShowMode
         _uiTimeShowSeconds = Configs.uiTimeShowSeconds
+        _uiShowPlaybackStatus = Configs.uiShowPlaybackStatus
         _uiFocusOptimize = Configs.uiFocusOptimize
         _uiScreenAutoCloseDelay = Configs.uiScreenAutoCloseDelay
         _uiLayoutMode = Configs.uiLayoutMode
         _updateForceRemind = Configs.updateForceRemind
         _updateChannel = Configs.updateChannel
+        updateGitHubSource = Configs.updateGitHubSource
         _videoPlayerCore = Configs.videoPlayerCore
         _videoPlayerRenderMode = Configs.videoPlayerRenderMode
         _videoPlayerUserAgent = Configs.videoPlayerUserAgent

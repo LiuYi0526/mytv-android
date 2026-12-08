@@ -2,9 +2,11 @@ package top.yogiczy.mytv.tv.ui.screen.channels.components
 
 import android.content.Context
 import android.graphics.Bitmap
-import coil.request.ImageRequest
-import coil.size.Size
-import coil.transform.Transformation
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.request.transformations
+import coil3.size.Size
+import coil3.transform.Transformation
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 
 internal fun Channel.resolveLogo(overrideSourceLogo: Boolean, provider: String): String? =
@@ -22,7 +24,7 @@ internal fun channelLogoRequest(context: Context, logo: String?): ImageRequest =
         .transformations(TrimTransparentLogo)
         .build()
 
-internal object TrimTransparentLogo : Transformation {
+internal object TrimTransparentLogo : Transformation() {
     override val cacheKey = "top.yogiczy.mytv.TrimTransparentLogo.v1"
 
     override suspend fun transform(input: Bitmap, size: Size): Bitmap {

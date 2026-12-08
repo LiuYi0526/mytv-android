@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.epg.Epg
+import top.yogiczy.mytv.core.data.entities.epg.EpgDisplaySchedule
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme.Companion.isLive
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeList
@@ -56,6 +57,7 @@ import top.yogiczy.mytv.tv.ui.utils.saveRequestFocus
 fun EpgProgrammeItemList(
     modifier: Modifier = Modifier,
     epgProgrammeListProvider: () -> EpgProgrammeList = { EpgProgrammeList() },
+    isLoading: Boolean = false,
     epgProgrammeReserveListProvider: () -> EpgProgrammeReserveList = { EpgProgrammeReserveList() },
     supportPlaybackProvider: () -> Boolean = { false },
     currentPlaybackProvider: () -> EpgProgramme? = { null },
@@ -84,7 +86,10 @@ fun EpgProgrammeItemList(
                 .focusable(),
             contentAlignment = Alignment.TopCenter,
         ) {
-            Text("暂无节目单", Modifier.padding(vertical = 20.dp))
+            Text(
+                if (isLoading) EpgDisplaySchedule.LOADING_TITLE else "暂无节目单",
+                Modifier.padding(vertical = 20.dp),
+            )
         }
         return
     }

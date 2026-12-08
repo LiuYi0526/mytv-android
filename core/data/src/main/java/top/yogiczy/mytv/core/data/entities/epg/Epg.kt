@@ -1,9 +1,8 @@
 package top.yogiczy.mytv.core.data.entities.epg
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import top.yogiczy.mytv.core.data.entities.channel.Channel
-import top.yogiczy.mytv.core.data.utils.Logger
-import kotlin.time.measureTimedValue
 
 /**
  * 频道节目单
@@ -26,6 +25,9 @@ data class Epg(
     val programmeList: EpgProgrammeList = EpgProgrammeList(),
 
     val channelId: String? = null,
+
+    @Transient
+    val isLoading: Boolean = false,
 ) {
     // Delegated properties are not serialized. Fill old cached guides without
     // downloading again or rebuilding the display schedule on every position tick.
@@ -52,18 +54,9 @@ data class Epg(
     }
 
     companion object {
-        private val log = Logger.create("Epg")
-
         fun Epg.recentProgramme(): EpgProgrammeRecent {
             if (this == Epg()) return EpgProgrammeRecent()
-
-            val t = measureTimedValue {
-                val currentTime = System.currentTimeMillis()
-                EpgDisplaySchedule.recent(programmeList, currentTime)
-            }
-            log.v("recentProgramme: ${channelList.firstOrNull()}", null, t.duration)
-
-            return t.value
+            return EpgDisplaySchedule.recent(programmeList, System.currentTimeMillis())
         }
 
         fun example(channel: Channel): Epg {

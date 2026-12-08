@@ -25,6 +25,7 @@ import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList.Companion.ch
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLineList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelList
+import top.yogiczy.mytv.core.data.entities.channel.ChannelSubtitleSelection
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.displayGuide
@@ -43,11 +44,17 @@ import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerState
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerDisplayMode
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
+import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.rememberVideoPlayerState
 import kotlin.math.max
 import kotlin.math.min
 
 private const val LIVE_EDGE_SNAP_MS = 5_000L
+
+internal enum class PlaybackStatus(val label: String) {
+    REPLAY("回看"),
+    TIMESHIFT("时移"),
+}
 
 @Stable
 class MainContentState(
@@ -70,6 +77,8 @@ class MainContentState(
 
     private var _currentPlaybackEpgProgramme by mutableStateOf<EpgProgramme?>(null)
     val currentPlaybackEpgProgramme get() = _currentPlaybackEpgProgramme
+    internal var playbackStatus by mutableStateOf<PlaybackStatus?>(null)
+        private set
     private var playbackSessionStartAt: Long? = null
     private var continuationJob: Job? = null
     private var playbackGeneration = 0L
@@ -314,16 +323,25 @@ class MainContentState(
         val url = playbackRequest?.line?.url ?: selectedLine.playableUrl
 
         settingsViewModel.iptvChannelLastPlay = channel
+        if (settingsViewModel.iptvChannelFavoriteListVisible &&
+            (!settingsViewModel.iptvChannelFavoriteEnable || channel !in favoriteChannelListProvider())
+        ) {
+            settingsViewModel.iptvChannelFavoriteListVisible = false
+        }
 
         val positionChanged = channel.groupName != _currentChannel.groupName || channel.index != _currentChannel.index
         // Reuse the stream for another occurrence, but retain the existing
         // explicit reselect/reload behavior when the selected position is unchanged.
         if (!forceReload && channel == _currentChannel && selectedLineIdx == _currentChannelLineIdx &&
             playbackEpgProgramme == _currentPlaybackEpgProgramme &&
+            (playbackEpgProgramme != null || playbackStatus == null) &&
             (lineIdx == _currentChannelLineIdx || positionChanged)) {
             _currentChannel = channel
             restoreDisplayMode()
-            if (positionChanged) settingsViewModel.recordChannelWatch(channel)
+            if (positionChanged) {
+                videoPlayerState.restoreSubtitleSelection(currentSubtitleSelection())
+                settingsViewModel.recordChannelWatch(channel)
+            }
             return
         }
 
@@ -340,6 +358,9 @@ class MainContentState(
         _currentChannelLineIdx = selectedLineIdx
 
         _currentPlaybackEpgProgramme = playbackEpgProgramme
+        playbackStatus = playbackEpgProgramme?.let {
+            if (it.endAt <= nowProvider()) PlaybackStatus.REPLAY else PlaybackStatus.TIMESHIFT
+        }
 
         val line = playbackRequest?.line ?: currentChannelLine.resolveHttpOptions().copy(url = url)
 
@@ -350,7 +371,7 @@ class MainContentState(
             videoPlayerState.stop()
         } else {
             playbackRequestId++
-            videoPlayerState.prepare(line, playbackRequest?.range)
+            prepareCurrentChannel(line, playbackRequest?.range)
         }
         restoreDisplayMode()
     }
@@ -358,6 +379,21 @@ class MainContentState(
     private fun restoreDisplayMode() {
         videoPlayerState.displayMode = settingsViewModel.channelDisplayMode(
             currentChannel, channelGroupListProvider().channelList)
+    }
+
+    private fun prepareCurrentChannel(line: ChannelLine, playbackRange: PlaybackRange?) {
+        videoPlayerState.prepare(line, playbackRange, currentSubtitleSelection(), ChannelSubtitleSelection.lineId(currentChannelLine.url))
+    }
+
+    private fun currentSubtitleSelection() = Configs.channelSubtitleSelections.selection(
+        settingsViewModel.iptvSourceCurrent, currentChannel, channelGroupListProvider().channelList,
+    )
+
+    internal fun selectSubtitleTrack(track: VideoPlayer.Metadata.Subtitle?) {
+        val selection = videoPlayerState.selectSubtitleTrack(track) ?: return
+        Configs.channelSubtitleSelections = Configs.channelSubtitleSelections.remember(
+            settingsViewModel.iptvSourceCurrent, currentChannel, channelGroupListProvider().channelList, selection,
+        )
     }
 
     fun playProgrammeFromStart(programme: EpgProgramme) {
@@ -396,14 +432,19 @@ class MainContentState(
         val canSeek = videoPlayerState.instance.canSeekTo(position)
         if (!videoPlayerState.positionIsAbsolute ||
             (!settingsViewModel.videoPlayerPlaybackReload && canSeek && !startingTimeshift)) {
-            videoPlayerState.seekTo(position)
+            seekInCurrentStream(position, absoluteTarget && canSeek)
             return
         }
         if (!reloadPlaybackAt(position, videoPlayerState.playRequested,
                 currentPlaybackEpgProgramme ?: liveProgramme)) {
-            if (canSeek) videoPlayerState.seekTo(position)
+            if (canSeek) seekInCurrentStream(position, absoluteTarget)
             else Snackbar.show("当前播放窗口无法定位，且频道未提供可用的回看地址")
         }
+    }
+
+    private fun seekInCurrentStream(position: Long, absoluteTarget: Boolean) {
+        videoPlayerState.seekTo(position)
+        if (absoluteTarget && playbackStatus == null) playbackStatus = PlaybackStatus.TIMESHIFT
     }
 
     internal fun programmeAt(position: Long, fallback: EpgProgramme?): EpgProgramme {
@@ -423,8 +464,9 @@ class MainContentState(
         val displayMode = videoPlayerState.displayMode
         if (playbackSessionStartAt == null) playbackSessionStartAt = programme.startAt
         _currentPlaybackEpgProgramme = programme
+        if (playbackStatus == null) playbackStatus = PlaybackStatus.TIMESHIFT
         playbackRequestId++
-        videoPlayerState.prepare(request.line, request.range)
+        prepareCurrentChannel(request.line, request.range)
         videoPlayerState.displayMode = displayMode
         if (!shouldPlay) videoPlayerState.pause()
         return true

@@ -21,7 +21,7 @@ fun EpgProgrammeProgressScreen(
     currentEpgProgrammeProvider: () -> EpgProgramme? = { null },
     videoPlayerCurrentPositionProvider: () -> Long = { System.currentTimeMillis() },
 ) {
-    val currentEpgProgramme = currentEpgProgrammeProvider() ?: return
+    val currentEpgProgramme = currentEpgProgrammeProvider()?.takeIf { it.endAt > it.startAt } ?: return
     val videoPlayerCurrentPosition = videoPlayerCurrentPositionProvider()
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -35,7 +35,7 @@ fun EpgProgrammeProgressScreen(
             Box(
                 modifier = Modifier
                     .height(3.dp)
-                    .fillMaxWidth(currentEpgProgramme.progress(videoPlayerCurrentPosition))
+                    .fillMaxWidth(currentEpgProgramme.progress(videoPlayerCurrentPosition).coerceIn(0f, 1f))
                     .background(MaterialTheme.colorScheme.inverseSurface),
             ) {}
         }

@@ -332,4 +332,59 @@ class ClassicPanelNavigationTest {
         press(Key.DirectionRight)
         focusProgramme(second.first())
     }
+
+    @Test fun browsingFavoritesDoesNotPersistFavoriteModeUntilChannelIsSelected() {
+        var persistedFavoriteMode = false
+        var selectedChannel: Channel? = null
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                MyTvTheme {
+                    Box(Modifier.width(960.dp).height(540.dp)) {
+                        PopupContent(visibleProvider = { true }) {
+                            ClassicChannelScreen(
+                                channelGroupListProvider = { groups },
+                                currentChannelProvider = { current },
+                                favoriteChannelListProvider = { ChannelList(listOf(first.first())) },
+                                channelFavoriteEnabledProvider = { true },
+                                channelFavoriteListVisibleProvider = { persistedFavoriteMode },
+                                onChannelFavoriteListVisibleChange = { persistedFavoriteMode = it },
+                                onChannelSelected = { selectedChannel = it },
+                                epgListProvider = { epgs },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        focus(current.name)
+
+        // Open group list and move up onto "我的收藏": merely browsing must NOT flip persistedFavoriteMode!
+        press(Key.DirectionLeft)
+        focus("分组一")
+        press(Key.DirectionUp)
+        focus("我的收藏")
+        assertFalse(persistedFavoriteMode)
+
+        // Move down to "分组二" and pick its first channel -> persistedFavoriteMode stays false
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        focus("分组二")
+        press(Key.DirectionRight)
+        focus(second.first().name)
+        press(Key.Enter)
+        assertEquals(second.first(), selectedChannel)
+        assertFalse(persistedFavoriteMode)
+
+        // Now move to "我的收藏" and actually select a favorite channel -> persistedFavoriteMode becomes true
+        press(Key.DirectionLeft)
+        focus("分组二")
+        press(Key.DirectionUp)
+        press(Key.DirectionUp)
+        focus("我的收藏")
+        press(Key.DirectionRight)
+        focus(first.first().name)
+        press(Key.Enter)
+        assertEquals(first.first(), selectedChannel)
+        assertTrue(persistedFavoriteMode)
+    }
 }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.AspectRatio
 import androidx.compose.material.icons.outlined.Audiotrack
@@ -14,6 +15,7 @@ import androidx.compose.material.icons.outlined.Book
 import androidx.compose.material.icons.outlined.ControlCamera
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Hd
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Sd
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SlowMotionVideo
@@ -92,7 +94,9 @@ fun QuickOpBtnList(
     val firstFocus = remember { FocusRequester() }
     val lastFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
-    val keys = remember { listOf("epg", "line", "controller", "engine", "decode", "video", "audio", "subtitle", "display", "timing", "dashboard", "settings") }
+    val keys = remember {
+        listOf("epg", "line", "controller", "engine", "decode", "video", "audio", "subtitle", "display", "timing", "metadata", "dashboard", "settings")
+    }
     val initialFocusKey = remember {
         initialFocusKeyProvider().takeIf { it in keys && when (it) {
             "video" -> hasVideo
@@ -287,6 +291,22 @@ fun QuickOpBtnList(
                 modifier = focusKey("timing"),
                 imageVector = Icons.Outlined.Alarm,
                 onSelect = onShowTimingClose,
+            )
+        }
+
+        item(key = "metadata") {
+            val settingsViewModel = settingsVM
+            val showing = settingsViewModel.debugShowVideoPlayerMetadata
+            val status = if (showing) "已开启" else "已关闭"
+            QuickOpBtn(
+                title = "播放信息\n$status",
+                description = "播放信息，$status",
+                modifier = focusKey("metadata"),
+                imageVector = if (showing) Icons.Filled.Info else Icons.Outlined.Info,
+                onSelect = {
+                    onUserAction()
+                    settingsViewModel.debugShowVideoPlayerMetadata = !settingsViewModel.debugShowVideoPlayerMetadata
+                },
             )
         }
 

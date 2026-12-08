@@ -1,196 +1,199 @@
 package top.yogiczy.mytv.tv.ui.screen.settings
 
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.tween
+import android.view.KeyEvent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
-import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.ColorLens
 import androidx.compose.material.icons.outlined.ControlCamera
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.DisplaySettings
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.SmartDisplay
-import androidx.compose.material.icons.outlined.Update
 import androidx.compose.material.icons.outlined.Wifi
-import top.yogiczy.mytv.tv.ui.utils.FocusReturnScope
-import top.yogiczy.mytv.tv.ui.utils.screenFocus
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.IntSize
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
-import top.yogiczy.mytv.tv.ui.material.PaddedLazyVerticalGrid
+import top.yogiczy.mytv.tv.ui.material.PaddedLazyColumn
 import top.yogiczy.mytv.tv.ui.rememberChildPadding
-import top.yogiczy.mytv.tv.ui.screen.components.AppScreen
-import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
-import top.yogiczy.mytv.tv.ui.tooling.PreviewWithLayoutGrids
-import top.yogiczy.mytv.tv.ui.utils.focusOnLaunched
-import top.yogiczy.mytv.tv.ui.utils.gridColumns
+import top.yogiczy.mytv.tv.ui.utils.clickableNoIndication
 import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
-import top.yogiczy.mytv.tv.ui.utils.ifElse
 import top.yogiczy.mytv.tv.ui.utils.saveFocusRestorer
+import top.yogiczy.mytv.tv.ui.utils.saveRequestFocus
 
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun SettingsCategoriesScreen(
+internal fun SettingsSidebar(
+    selectedCategory: SettingsCategories,
+    otherAreaHasFocus: Boolean,
+    categoryRequesters: Map<SettingsCategories, FocusRequester>,
+    listState: LazyListState = rememberLazyListState(),
+    onSelectCategory: (SettingsCategories) -> Unit,
+    onEnterRightPane: () -> Unit,
+    onMoveUpFromFirst: () -> Boolean = { false },
     modifier: Modifier = Modifier,
-    toSettingsCategoryScreen: (category: SettingsCategories) -> Unit = {},
-    onBackPressed: () -> Unit = {},
 ) {
     val childPadding = rememberChildPadding()
+    val selectedRequester = categoryRequesters[selectedCategory] ?: FocusRequester.Default
 
-    FocusReturnScope(SettingsCategories.entries.first().name, SettingsCategories.entries.map { it.name }) { focus ->
-        AppScreen(
-            modifier = modifier
-                .padding(top = 10.dp),
-            header = { Text("设置") },
-            canBack = true,
-            onBackPressed = onBackPressed,
-        ) {
-            val firstItemFocusRequester = remember { FocusRequester() }
+    PaddedLazyColumn(
+        modifier = modifier
+            .width(236.dp)
+            .fillMaxHeight()
+            .saveFocusRestorer { selectedRequester }
+            .focusGroup(),
+        state = listState,
+        contentPadding = PaddingValues(
+            start = childPadding.start,
+            top = 2.dp,
+            end = 12.dp,
+            bottom = childPadding.bottom,
+        ),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        itemsIndexed(SettingsCategories.entries, key = { _, it -> it.name }) { index, category ->
+            val requester = categoryRequesters.getValue(category)
+            SettingsSidebarItem(
+                category = category,
+                isFirst = index == 0,
+                isSelected = category == selectedCategory,
+                otherAreaHasFocus = otherAreaHasFocus,
+                requester = requester,
+                onFocus = { onSelectCategory(category) },
+                onTouchClick = {
+                    onSelectCategory(category)
+                    requester.saveRequestFocus()
+                },
+                onEnterRightPane = {
+                    onSelectCategory(category)
+                    onEnterRightPane()
+                },
+                onMoveUpFromFirst = onMoveUpFromFirst,
+            )
+        }
+    }
+}
 
-            PaddedLazyVerticalGrid(
-                modifier = Modifier.ifElse(
-                    settingsVM.uiFocusOptimize && !focus.restoring,
-                    Modifier.saveFocusRestorer { firstItemFocusRequester },
-                ),
-                columns = GridCells.Fixed(6),
-                contentPadding = childPadding.copy(top = 10.dp).paddingValues,
-                verticalArrangement = Arrangement.spacedBy(20.dp),
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
-            ) {
-                items(SettingsCategories.entries) {
-                    SettingsCategoryItem(
-                        modifier = Modifier.screenFocus(it.name).ifElse(
-                            it == SettingsCategories.entries.first(),
-                            Modifier.focusRequester(firstItemFocusRequester)
-                        ),
-                        title = it.title,
-                        imageVector = it.icon,
-                        onSelected = { focus.selected(it.name); toSettingsCategoryScreen(it) },
-                    )
+@Composable
+private fun SettingsSidebarItem(
+    category: SettingsCategories,
+    isFirst: Boolean,
+    isSelected: Boolean,
+    otherAreaHasFocus: Boolean,
+    requester: FocusRequester,
+    onFocus: () -> Unit,
+    onTouchClick: () -> Unit,
+    onEnterRightPane: () -> Unit,
+    onMoveUpFromFirst: () -> Boolean,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+
+    val containerColor = when {
+        isSelected && !otherAreaHasFocus -> colorScheme.onSurface
+        isSelected && otherAreaHasFocus -> colorScheme.onSurface.copy(alpha = 0.14f)
+        else -> Color.Transparent
+    }
+    val contentColor = when {
+        isSelected && !otherAreaHasFocus -> colorScheme.surface
+        isSelected && otherAreaHasFocus -> colorScheme.onSurface
+        else -> colorScheme.onSurface.copy(alpha = 0.72f)
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 46.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(containerColor)
+            .focusRequester(requester)
+            .onFocusChanged { state ->
+                if (state.isFocused || state.hasFocus) {
+                    onFocus()
                 }
             }
-        }
-    }
-}
-
-@Composable
-fun SettingsCategoryItem(
-    modifier: Modifier = Modifier,
-    title: String,
-    imageVector: ImageVector,
-    onSelected: () -> Unit = {},
-) {
-    var isFocused by remember { mutableStateOf(false) }
-
-    Surface(
-        modifier = modifier
-            .size(1.6f.gridColumns())
-            .onFocusChanged { isFocused = it.isFocused || it.hasFocus }
-            .handleKeyEvents(onSelect = onSelected),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.onSurface.copy(0.1f),
-        ),
-        onClick = {},
-    ) {
-        if (title == SettingsCategories.THEME.title && isFocused) {
-            SettingsCategoryItemThemeBackground()
-        }
-
-        Column(
-            modifier = Modifier.align(Alignment.Center),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Icon(imageVector, contentDescription = null, modifier = Modifier.size(28.dp))
-            Spacer(Modifier.height(10.dp))
-            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-        }
-    }
-}
-
-@Composable
-private fun SettingsCategoryItemThemeBackground() {
-    val colors = listOf(
-        Color(0xFFE8FBFC),
-        Color(0xFFB3EAFD),
-        Color(0xFFBED6FF),
-        Color(0xFFD7CFFE),
-        Color(0xFFE8CEF2),
-        Color(0xFFFBCFDB),
-        Color(0xFFFFECC0),
-    )
-
-    val infiniteTransition = rememberInfiniteTransition(label = "")
-    val animatedOffset = infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "",
-    )
-
-    var size by remember { mutableStateOf(IntSize(0, 0)) }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .onSizeChanged { size = it }
-            .background(
-                Brush.linearGradient(
-                    colors = colors,
-                    start = Offset(
-                        -animatedOffset.value * size.width / 2,
-                        -animatedOffset.value * size.height / 2
-                    ),
-                    end = Offset(
-                        -animatedOffset.value * size.width + size.width * 2,
-                        -animatedOffset.value * size.height + size.height * 2
-                    ),
-                )
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                when {
+                    event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight -> {
+                        onEnterRightPane()
+                        true
+                    }
+                    isFirst && event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp -> {
+                        onMoveUpFromFirst()
+                    }
+                    else -> false
+                }
+            }
+            .handleKeyEvents(
+                onKeyTap = mapOf(
+                    KeyEvent.KEYCODE_DPAD_CENTER to onEnterRightPane,
+                    KeyEvent.KEYCODE_ENTER to onEnterRightPane,
+                    KeyEvent.KEYCODE_NUMPAD_ENTER to onEnterRightPane,
+                ),
             )
-    )
+            .clickableNoIndication(onClick = onTouchClick)
+            .padding(horizontal = 16.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = category.icon,
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+            tint = contentColor,
+        )
+        Spacer(modifier = Modifier.width(14.dp))
+        Text(
+            text = category.title,
+            style = MaterialTheme.typography.titleMedium,
+            color = contentColor,
+            maxLines = 1,
+            modifier = Modifier.weight(1f),
+        )
+        if (isSelected) {
+            Icon(
+                imageVector = Icons.Default.Check,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = contentColor,
+            )
+        }
+    }
 }
 
 enum class SettingsCategories(
@@ -203,7 +206,6 @@ enum class SettingsCategories(
     UI(Icons.Outlined.DisplaySettings, "界面"),
     CONTROL(Icons.Outlined.ControlCamera, "控制"),
     VIDEO_PLAYER(Icons.Outlined.SmartDisplay, "播放器"),
-    UPDATE(Icons.Outlined.Update, "更新"),
 
     // FAVORITE(Icons.Outlined.FavoriteBorder, "收藏"),
     // EPG_RESERVE(Icons.Default.BookmarkBorder, "预约"),
@@ -213,6 +215,14 @@ enum class SettingsCategories(
     DEBUG(Icons.Outlined.BugReport, "调试"),
     LOG(Icons.AutoMirrored.Outlined.FormatListBulleted, "日志"),
     PERMISSIONS(Icons.Outlined.Shield, "权限"),
+    ABOUT(Icons.Outlined.Info, "关于");
+
+    companion object {
+        fun fromRoute(name: String?): SettingsCategories = when (name) {
+            "UPDATE", "UPDATE_CHANNEL" -> ABOUT
+            else -> entries.firstOrNull { it.name == name } ?: APP
+        }
+    }
 }
 
 enum class SettingsSubCategories {
@@ -231,29 +241,5 @@ enum class SettingsSubCategories {
     VIDEO_PLAYER_RENDER_MODE,
     VIDEO_PLAYER_DISPLAY_MODE,
     VIDEO_PLAYER_LOAD_TIMEOUT,
-    UPDATE_CHANNEL,
     CLOUD_SYNC_PROVIDER,
-}
-
-@Preview(device = "id:Android TV (720p)")
-@Composable
-private fun SettingsCategoriesScreenPreview() {
-    MyTvTheme {
-        SettingsCategoriesScreen()
-        PreviewWithLayoutGrids { }
-    }
-}
-
-@Preview
-@Composable
-private fun SettingsCategoryItemThemePreview() {
-    MyTvTheme {
-        SettingsCategoryItem(
-            modifier = Modifier
-                .focusOnLaunched()
-                .padding(20.dp),
-            title = SettingsCategories.THEME.title,
-            imageVector = SettingsCategories.THEME.icon,
-        )
-    }
 }

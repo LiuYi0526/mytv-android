@@ -2,6 +2,8 @@ package top.yogiczy.mytv.tv.ui.screen.settings.subcategories
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.focusRequester
@@ -51,7 +53,7 @@ internal fun SourceEpgField(
                 }
             }
         },
-        link = true, onSelect = { popup.push(focus, true); visible = true },
+        trailingIcon = Icons.Default.ChevronRight, onSelect = { popup.push(focus, true); visible = true },
     )
     SimplePopup(visibleProvider = { visible }, onDismissRequest = { visible = false }) {
         var selection by remember { mutableStateOf(epgUrls) }

@@ -57,6 +57,7 @@ android {
     sourceSets {
         getByName("main") {
             jniLibs.srcDirs("jniLibs")
+            assets.srcDir(layout.buildDirectory.dir("generated/update-history"))
         }
     }
 
@@ -98,6 +99,14 @@ android {
         }
     }
 }
+
+val bundleUpdateHistory by tasks.registering(Sync::class) {
+    from(rootProject.layout.projectDirectory.dir("docs/release-notes")) {
+        include("*.md")
+    }
+    into(layout.buildDirectory.dir("generated/update-history/release-notes"))
+}
+tasks.named("preBuild") { dependsOn(bundleUpdateHistory) }
 
 dependencies {
     implementation(libs.androidx.core.ktx)
@@ -152,9 +161,15 @@ dependencies {
     implementation(libs.qrose)
 
     implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
     implementation(libs.coil.svg)
 
     implementation(libs.okhttp)
+    implementation(libs.mlkit.translate)
+    implementation(libs.opencc4j) {
+        // The transitive API status annotations are only for Java tooling.
+        exclude(group = "org.apiguardian", module = "apiguardian-api")
+    }
     implementation(libs.androidasync)
 
     implementation(libs.tinypinyin)
@@ -176,6 +191,7 @@ dependencies {
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.ui.test.junit4)
+    androidTestImplementation(libs.mockwebserver)
     debugImplementation(libs.androidx.ui.tooling)
     debugImplementation(libs.androidx.ui.test.manifest)
     coreLibraryDesugaring(libs.desugar.jdk.libs)

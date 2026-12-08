@@ -3,7 +3,7 @@ package top.yogiczy.mytv.tv.ui.screensold.videotracks.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -11,28 +11,29 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.ListItem
-import androidx.tv.material3.RadioButton
-import androidx.tv.material3.Text
 import kotlinx.coroutines.flow.distinctUntilChanged
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer.Metadata.VideoTrackMode
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
-import top.yogiczy.mytv.tv.ui.utils.focusOnLaunchedSaveable
-import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
-import top.yogiczy.mytv.tv.ui.utils.ifElse
-import kotlin.math.max
 
 @Composable
 fun VideoTrackItemList(
     modifier: Modifier = Modifier,
-    trackListProvider: () -> List<VideoPlayer.Metadata.Video> = { emptyList() },
+    metadataProvider: () -> VideoPlayer.Metadata = { VideoPlayer.Metadata() },
+    onAdaptiveSelected: () -> Unit = {},
     onSelected: (VideoPlayer.Metadata.Video?) -> Unit = {},
     onUserAction: () -> Unit = {},
 ) {
-    val trackList = trackListProvider()
-
-    val listState =
-        rememberLazyListState(max(0, trackList.indexOfFirst { it.isSelected == true } - 2))
+    val metadata = metadataProvider()
+    val trackList = metadata.videoTracks
+    val mode = metadata.videoTrackMode
+    val isAdaptive = mode == VideoTrackMode.ADAPTIVE
+    val showAdaptive = metadata.supportsAdaptiveVideo || isAdaptive
+    val selectedTrackIndex = if (isAdaptive || mode == VideoTrackMode.DISABLED) -1
+        else trackList.indexOfFirst { it.isSelected == true }
+    val trackStart = if (showAdaptive) 2 else 1
+    val firstVisibleIndex = (trackStart + selectedTrackIndex - 2).coerceAtLeast(0)
+    val listState = rememberLazyListState(firstVisibleIndex)
 
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }
@@ -47,25 +48,24 @@ fun VideoTrackItemList(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            ListItem(
-                modifier = modifier
-                    .ifElse(
-                        trackList.all { it.isSelected != true },
-                        Modifier.focusOnLaunchedSaveable()
-                    )
-                    .handleKeyEvents(onSelect = { onSelected(null) }),
-                selected = false,
-                onClick = {},
-                headlineContent = { Text("关闭") },
-                trailingContent = {
-                    RadioButton(selected = trackList.all { it.isSelected != true }, onClick = {})
-                },
+            VideoTrackItem(
+                label = "关闭",
+                isSelected = !isAdaptive && selectedTrackIndex < 0,
+                onSelected = { onSelected(null) },
+            )
+        }
+        if (showAdaptive) item {
+            VideoTrackItem(
+                label = "自动（随网速）",
+                isSelected = isAdaptive,
+                onSelected = onAdaptiveSelected,
             )
         }
 
-        items(trackList) { track ->
+        itemsIndexed(trackList) { index, track ->
             VideoTrackItem(
-                trackProvider = { track },
+                label = track.shortLabel,
+                isSelected = index == selectedTrackIndex,
                 onSelected = { onSelected(track) },
             )
         }
@@ -77,8 +77,8 @@ fun VideoTrackItemList(
 private fun VideoTrackItemListPreview() {
     MyTvTheme {
         VideoTrackItemList(
-            trackListProvider = {
-                listOf(
+            metadataProvider = {
+                VideoPlayer.Metadata(videoTracks = listOf(
                     VideoPlayer.Metadata.Video(
                         width = 1920,
                         height = 1080,
@@ -90,7 +90,7 @@ private fun VideoTrackItemListPreview() {
                         bitrate = 1_000_000,
                         isSelected = true,
                     )
-                )
+                ), supportsAdaptiveVideo = true)
             },
         )
     }

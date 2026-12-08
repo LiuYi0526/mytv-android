@@ -1,0 +1,129 @@
+package top.yogiczy.mytv.tv.ui.screen.update
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.tv.material3.Button
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import kotlinx.coroutines.launch
+import top.yogiczy.mytv.core.data.entities.git.GitRelease
+import top.yogiczy.mytv.core.util.utils.ApkInstaller
+import top.yogiczy.mytv.tv.ui.material.Snackbar
+import top.yogiczy.mytv.tv.ui.material.SnackbarType
+import top.yogiczy.mytv.tv.ui.theme.colors
+import top.yogiczy.mytv.tv.ui.utils.clickableNoIndication
+import top.yogiczy.mytv.tv.ui.utils.focusOnLaunched
+import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
+import top.yogiczy.mytv.tv.ui.utils.rememberCanRequestPackageInstallsPermission
+import java.io.File
+
+@Composable
+internal fun UpdateAvailablePopup(updateViewModel: UpdateViewModel, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pendingInstall by remember { mutableStateOf<File?>(null) }
+    var downloadFailed by remember { mutableStateOf(false) }
+    val (_, requestPermission) = rememberCanRequestPackageInstallsPermission { granted ->
+        val file = pendingInstall ?: return@rememberCanRequestPackageInstallsPermission
+        pendingInstall = null
+        if (granted) {
+            runCatching {
+                check(file.isFile)
+                ApkInstaller.installApk(context, file.path)
+            }.onFailure { Snackbar.show("无法打开更新安装界面", type = SnackbarType.ERROR) }
+        }
+    }
+
+    ReleaseUpdateDialog(
+        release = updateViewModel.latestRelease,
+        busy = updateViewModel.isUpdating || pendingInstall != null,
+        downloadFailed = downloadFailed,
+        onDismiss = onDismiss,
+        onConfirm = {
+            scope.launch {
+                if (pendingInstall != null || updateViewModel.isUpdating) return@launch
+                downloadFailed = false
+                val file = updateViewModel.downloadVerifiedUpdate(context)
+                if (file == null) downloadFailed = true
+                else {
+                    pendingInstall = file
+                    requestPermission()
+                }
+            }
+        },
+    )
+}
+
+@Composable
+internal fun ReleaseUpdateDialog(
+    release: GitRelease,
+    busy: Boolean,
+    downloadFailed: Boolean = false,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val dismiss = { if (!busy) onDismiss() }
+    Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.matchParentSize().clickableNoIndication(onClick = dismiss))
+            Column(
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .padding(horizontal = 24.dp, vertical = 44.dp)
+                    .widthIn(max = 560.dp).fillMaxWidth()
+                    .background(MaterialTheme.colors.surfaceContainer, MaterialTheme.shapes.large)
+                    .clickableNoIndication { }
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("发现新版本 v${release.version}", style = MaterialTheme.typography.titleLarge)
+                if (release.description.isNotBlank()) {
+                    Text(
+                        text = release.description,
+                        modifier = Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState()),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                if (downloadFailed) Text("下载安装包或校验失败，请重试。")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                ) {
+                    Button(
+                        onClick = onDismiss,
+                        enabled = !busy,
+                        modifier = Modifier.handleKeyEvents(onSelect = onDismiss.takeUnless { busy }),
+                    ) { Text("取消") }
+                    Button(
+                        onClick = onConfirm,
+                        enabled = !busy,
+                        modifier = Modifier.focusOnLaunched().handleKeyEvents(onSelect = onConfirm.takeUnless { busy }),
+                    ) {
+                        Text(if (busy) "正在下载并校验" else "立即更新")
+                    }
+                }
+            }
+        }
+    }
+}

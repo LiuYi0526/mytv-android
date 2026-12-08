@@ -2,7 +2,9 @@ package top.yogiczy.mytv.tv.ui.screen.settings.categories
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
@@ -19,8 +21,11 @@ import top.yogiczy.mytv.tv.ui.material.TagDefaults
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
+import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsOptionPickerItem
+import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsPickerOption
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
+import top.yogiczy.mytv.tv.ui.utils.Configs
 
 @Composable
 fun SettingsIptvScreen(
@@ -28,11 +33,38 @@ fun SettingsIptvScreen(
     channelGroupListProvider: () -> ChannelGroupList = { ChannelGroupList() },
     settingsViewModel: SettingsViewModel = settingsVM,
     toIptvSourceScreen: () -> Unit = {},
-    toIptvSourceCacheTimeScreen: () -> Unit = {},
     toChannelGroupVisibilityScreen: () -> Unit = {},
-    toIptvHybridModeScreen: () -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
+    val cacheTimeOptions = remember {
+        val values = (0..<24).map { it * 1000L * 60 * 60 } +
+            (1..15).map { it * 1000L * 60 * 60 * 24 } +
+            Long.MAX_VALUE
+        values.map { ms ->
+            SettingsPickerOption(
+                value = ms,
+                label = when (ms) {
+                    0L -> "不缓存"
+                    Long.MAX_VALUE -> "永久"
+                    else -> ms.humanizeMs()
+                },
+            )
+        }
+    }
+    val hybridModeOptions = remember {
+        Configs.IptvHybridMode.entries.map { mode ->
+            SettingsPickerOption(
+                value = mode,
+                label = mode.label,
+                supportingText = when (mode) {
+                    Configs.IptvHybridMode.DISABLE -> "不启用混合线路"
+                    Configs.IptvHybridMode.IPTV_FIRST -> "优先尝试播放订阅源中线路，若所有订阅源线路不可用，则尝试混合线路"
+                    Configs.IptvHybridMode.HYBRID_FIRST -> "优先尝试播放混合线路，若混合线路不可用，则播放订阅源中线路"
+                },
+            )
+        }
+    }
+
     SettingsCategoryScreen(
         modifier = modifier,
         header = { Text("设置 / 订阅源") },
@@ -66,15 +98,16 @@ fun SettingsIptvScreen(
         item {
             val cacheTime = settingsViewModel.iptvSourceCacheTime
 
-            SettingsListItem(
-                headlineContent = "订阅源缓存时间",
-                trailingContent = when (cacheTime) {
+            SettingsOptionPickerItem(
+                title = "订阅源缓存时间",
+                valueText = when (cacheTime) {
                     0L -> "不缓存"
                     Long.MAX_VALUE -> "永久"
                     else -> cacheTime.humanizeMs()
                 },
-                onSelect = toIptvSourceCacheTimeScreen,
-                link = true,
+                options = cacheTimeOptions,
+                isSelected = { it == cacheTime },
+                onSelected = { settingsViewModel.iptvSourceCacheTime = it },
             )
         }
 
@@ -147,11 +180,13 @@ fun SettingsIptvScreen(
         item {
             val hybridMode = settingsViewModel.iptvHybridMode
 
-            SettingsListItem(
-                headlineContent = "混合模式",
-                trailingContent = { Text(hybridMode.label) },
-                onSelect = toIptvHybridModeScreen,
-                link = true,
+            SettingsOptionPickerItem(
+                title = "混合模式",
+                valueText = hybridMode.label,
+                options = hybridModeOptions,
+                isSelected = { it == hybridMode },
+                columns = GridCells.Fixed(1),
+                onSelected = { settingsViewModel.iptvHybridMode = it },
             )
         }
     }

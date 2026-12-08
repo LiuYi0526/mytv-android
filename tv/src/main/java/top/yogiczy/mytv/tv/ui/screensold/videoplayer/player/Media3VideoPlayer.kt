@@ -2,6 +2,8 @@ package top.yogiczy.mytv.tv.ui.screensold.videoplayer.player
 
 import android.content.Context
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.view.SurfaceView
 import android.view.TextureView
 import androidx.annotation.OptIn
@@ -44,15 +46,21 @@ import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.trackselection.ExoTrackSelection
+import androidx.media3.exoplayer.trackselection.MappingTrackSelector.MappedTrackInfo
 import androidx.media3.exoplayer.util.EventLogger
 import androidx.media3.extractor.metadata.id3.PrivFrame
 import com.google.common.collect.ImmutableList
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
+import top.yogiczy.mytv.core.data.entities.channel.ChannelSubtitleSelection
+import top.yogiczy.mytv.core.data.entities.channel.SubtitleTrackKey
 import top.yogiczy.mytv.core.data.media.ClearKeyLicense
 import top.yogiczy.mytv.core.data.media.PlaybackRange
 import top.yogiczy.mytv.core.data.media.Av3aHeader
@@ -66,11 +74,13 @@ import top.yogiczy.mytv.core.data.network.TransparentGzipInterceptor
 import top.yogiczy.mytv.core.data.network.TrustAllSSLSocketFactory
 import top.yogiczy.mytv.core.util.utils.toHeaders
 import top.yogiczy.mytv.tv.ui.utils.Configs
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer.Metadata.VideoTrackMode
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.mmt.MmtExtractorsFactory
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.av3a.Av3aHlsExtractorFactory
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.rtsp.RtspSourceFactory
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.arib.AribCaptionController
 import java.util.concurrent.TimeUnit
+import android.util.Pair as AndroidPair
 
 @OptIn(UnstableApi::class)
 class Media3VideoPlayer(
@@ -83,6 +93,7 @@ class Media3VideoPlayer(
     private var softwareDecodePreferred = initialSoftwareDecodePreferred
     private var audioDecoderFallback = false
     private var videoDecoderFallback = false
+    private lateinit var trackSelector: PlaybackTrackSelector
     private var videoPlayer = getPlayer()
     private var statsSource: SampleStatsMediaSource? = null
 
@@ -90,6 +101,7 @@ class Media3VideoPlayer(
     private var textureView: TextureView? = null
 
     private var currentChannelLine = ChannelLine()
+    private var playbackAddressRequestId = 0L
     private var playbackCookies = PlaybackCookieJar()
     private var redirectHeaders = HttpRedirectHeaders()
     private var initialHlsResponse = HlsInitialResponse()
@@ -105,18 +117,49 @@ class Media3VideoPlayer(
 
     private val onCuesListeners = mutableListOf<(ImmutableList<Cue>) -> Unit>()
     private var currentCues = ImmutableList.of<Cue>()
+    @Volatile
+    internal var subtitleRevision = 0
+        private set
+    @Volatile private var subtitlePreviewListener: ((List<String>) -> Unit)? = null
+    private val subtitlePreviewHandler by lazy { Handler(Looper.getMainLooper()) }
     private var aribCaptions: AribCaptionController? = null
-    private var nativeTextDisabledBeforeArib: Boolean? = null
+    private var subtitleSelection: ChannelSubtitleSelection? = null
+    private var subtitleLineId: String? = null
+    private var subtitleTracksReady = false
+    private var applyingSubtitleSelection = false
+    private var manualSubtitleTrack: Metadata.Subtitle? = null
 
     private fun triggerCues(cues: ImmutableList<Cue>) {
         currentCues = cues
         onCuesListeners.forEach { it(cues) }
     }
 
+    private fun clearCues() {
+        subtitleRevision++
+        triggerCues(ImmutableList.of())
+    }
+
     fun onCues(listener: (ImmutableList<Cue>) -> Unit): () -> Unit {
         onCuesListeners.add(listener)
         listener(currentCues)
         return { onCuesListeners.remove(listener) }
+    }
+
+    internal fun onSubtitlePreview(listener: (List<String>) -> Unit): () -> Unit {
+        subtitlePreviewListener = listener
+        return { if (subtitlePreviewListener === listener) subtitlePreviewListener = null }
+    }
+
+    private fun subtitlePreviewFor(source: SampleStatsMediaSource): ((List<String>) -> Unit)? {
+        val listener = subtitlePreviewListener ?: return null
+        val revision = subtitleRevision
+        return { texts ->
+            subtitlePreviewHandler.post {
+                if (statsSource === source && subtitleRevision == revision && subtitlePreviewListener === listener) {
+                    listener(texts)
+                }
+            }
+        }
     }
 
     private fun getPlayer(): ExoPlayer {
@@ -137,7 +180,7 @@ class Media3VideoPlayer(
                 }
                 .setEnableDecoderFallback(true)
 
-        val trackSelector = DefaultTrackSelector(context).apply {
+        trackSelector = PlaybackTrackSelector(context).apply {
             parameters = buildUponParameters()
                 .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
                 .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
@@ -155,6 +198,36 @@ class Media3VideoPlayer(
             .apply { playWhenReady = true }
     }
 
+    private class PlaybackTrackSelector(context: Context) : DefaultTrackSelector(context) {
+        override fun selectAudioTrack(
+            mappedTrackInfo: MappedTrackInfo,
+            rendererFormatSupports: Array<Array<IntArray>>,
+            mixedMimeTypeSupports: IntArray,
+            params: Parameters,
+        ): AndroidPair<ExoTrackSelection.Definition, Int>? = super.selectAudioTrack(
+            mappedTrackInfo,
+            rendererFormatSupports,
+            mixedMimeTypeSupports,
+            // The adaptive option is for video. Retain the existing default audio policy.
+            params.buildUpon().setForceHighestSupportedBitrate(true).build(),
+        )
+
+        fun defaultSubtitle(audioLanguage: String?): ExoTrackSelection.Definition? {
+            val mapped = currentMappedTrackInfo ?: return null
+            val supports = Array<Array<IntArray>>(mapped.rendererCount) { renderer ->
+                if (mapped.getRendererType(renderer) != C.TRACK_TYPE_TEXT) emptyArray()
+                else {
+                    val groups = mapped.getTrackGroups(renderer)
+                    Array(groups.length) { group ->
+                        IntArray(groups[group].length) { track -> mapped.getCapabilities(renderer, group, track) }
+                    }
+                }
+            }
+            // Query the same selector without applying the current text override or disabled state.
+            return selectTextTrack(mapped, supports, parameters, audioLanguage)?.first
+        }
+    }
+
     private fun reInitPlayer() {
         statsSource = null
         resetInitialHlsResponse()
@@ -165,7 +238,7 @@ class Media3VideoPlayer(
         val seekPosition = videoPlayer.currentPosition.takeIf {
             playbackRange == null && videoPlayer.isCurrentMediaItemSeekable && !videoPlayer.isCurrentMediaItemLive
         }
-        triggerCues(ImmutableList.of())
+        clearCues()
         videoPlayer.removeListener(playerListener)
         videoPlayer.removeAnalyticsListener(metadataListener)
         videoPlayer.removeAnalyticsListener(eventLogger)
@@ -290,9 +363,7 @@ class Media3VideoPlayer(
         return ClearKeyPlayback(manager, keyIds, sampleKeys)
     }
 
-    private fun getMediaSource(contentType: Int): MediaSource? {
-        val playableUrl = currentChannelLine.playableUrl
-        val uri = Uri.parse(HttpBasicAuth.parse(playableUrl)?.url?.toString() ?: playableUrl)
+    private fun getMediaSource(contentType: Int, uri: Uri, onEntryResponse: (Uri) -> Unit): MediaSource? {
         val mediaItem = MediaItem.fromUri(uri)
         mediaSourceFactory?.let { return it.createMediaSource(mediaItem) }
 
@@ -305,8 +376,12 @@ class Media3VideoPlayer(
                 val clearKey = if (ClearKeyLicense.isSupported(currentChannelLine.licenseType))
                     createClearKeyPlayback(readSampleKeys = true) ?: return null
                 else null
-                val factory = HlsMediaSource.Factory(initialHlsResponse.replayingFactory(dataSourceFactory))
-                    .setPlaylistParserFactory(HlsPlaylistParserFactoryCompat())
+                val factory = HlsMediaSource.Factory(
+                    initialHlsResponse.replayingFactory(dataSourceFactory).observePlaybackEntry(uri, onEntryResponse),
+                )
+                    .setPlaylistParserFactory(HlsPlaylistParserFactoryCompat(
+                        inlineCbcsEnabled = !clearKey?.sampleKeys.isNullOrEmpty(),
+                    ))
                     .setExtractorFactory(Av3aHlsExtractorFactory(clearKeys = clearKey?.sampleKeys.orEmpty()))
                     // Some playlists omit AV3A from CODECS; discover all tracks from the TS PMT.
                     .setAllowChunklessPreparation(false)
@@ -322,10 +397,11 @@ class Media3VideoPlayer(
                     createClearKeyPlayback(readSampleKeys = true) ?: return null
                 else null
                 val sampleKeys = clearKey?.sampleKeys.orEmpty()
-                val factory = if (sampleKeys.isEmpty()) DashMediaSource.Factory(dataSourceFactory)
+                val observedFactory = dataSourceFactory.observePlaybackEntry(uri, onEntryResponse)
+                val factory = if (sampleKeys.isEmpty()) DashMediaSource.Factory(observedFactory)
                     else DashMediaSource.Factory(
-                        DefaultDashChunkSource.Factory(ClearKeyDashChunkExtractorFactory(sampleKeys), dataSourceFactory, 1),
-                        dataSourceFactory,
+                        DefaultDashChunkSource.Factory(ClearKeyDashChunkExtractorFactory(sampleKeys), observedFactory, 1),
+                        observedFactory,
                     )
                 factory.setSubtitleParserFactory(DashSubtitleParserFactory())
                 var dashMediaItem = mediaItem
@@ -358,7 +434,7 @@ class Media3VideoPlayer(
             C.CONTENT_TYPE_OTHER -> {
                 val factory = if (Media3ContentType.explicit(currentChannelLine.manifestType) == null)
                     initialHlsResponse.detectingFactory(dataSourceFactory) else dataSourceFactory
-                ProgressiveMediaSource.Factory(factory, MmtExtractorsFactory(forceMmt))
+                ProgressiveMediaSource.Factory(factory.observePlaybackEntry(uri, onEntryResponse), MmtExtractorsFactory(forceMmt))
                     .createMediaSource(mediaItem)
             }
 
@@ -370,17 +446,41 @@ class Media3VideoPlayer(
     }
 
     private fun prepare(contentType: Int? = null) {
-        aribCaptions?.reset(keepSelection = true)
+        subtitleTracksReady = false
+        manualSubtitleTrack = null
+        aribCaptions?.reset()
+        applySubtitleTrack(null, disabled = subtitleSelection?.let { it.track == null } == true)
         updatePositionJob?.cancel()
         updatePositionJob = null
-        val uri = Uri.parse(currentChannelLine.playableUrl)
+        val playableUrl = currentChannelLine.playableUrl
+        val uri = Uri.parse(HttpBasicAuth.parse(playableUrl)?.url?.toString() ?: playableUrl)
         val resolvedContentType = Media3ContentType.resolve(uri, currentChannelLine.manifestType, contentType)
-        val mediaSource = getMediaSource(resolvedContentType)?.let(::SampleStatsMediaSource)
+        val addressRequestId = ++playbackAddressRequestId
+        val entryHttpUrl = uri.toString().substringBefore('#').toHttpUrlOrNull()
+        val mediaSource = getMediaSource(resolvedContentType, uri) { responseUri ->
+            val responseHttpUrl = responseUri.toString().substringBefore('#').toHttpUrlOrNull()
+            val redirectedAddress = responseUri.takeIf {
+                entryHttpUrl != null && responseHttpUrl != null && responseHttpUrl != entryHttpUrl
+            }?.toDiagnosticAddress()
+            coroutineScope.launch(Dispatchers.Main.immediate) {
+                if (addressRequestId == playbackAddressRequestId && metadata.redirectedAddress != redirectedAddress) {
+                    metadata = metadata.copy(redirectedAddress = redirectedAddress)
+                    triggerMetadata(metadata)
+                }
+            }
+        }?.let {
+            SampleStatsMediaSource(it, ::subtitlePreviewFor)
+        }
         statsSource = mediaSource
 
         if (mediaSource != null) {
             contentTypeAttempts[resolvedContentType] = true
             triggerPrepared()
+        }
+        metadata = metadata.copy(originalAddress = uri.toDiagnosticAddress().ifEmpty { null }, redirectedAddress = null)
+        triggerMetadata(metadata)
+
+        if (mediaSource != null) {
             if (playbackRange != null) {
                 pendingPlaybackPositionAt = playbackPositionAt ?: playbackRange!!.sourceStartAt
                 videoPlayer.playWhenReady = false
@@ -388,6 +488,7 @@ class Media3VideoPlayer(
             } else {
                 videoPlayer.setMediaSource(mediaSource)
             }
+            subtitleTracksReady = true
             videoPlayer.prepare()
             if (playbackRange == null) videoPlayer.playWhenReady = playbackShouldPlay
         }
@@ -475,6 +576,7 @@ class Media3VideoPlayer(
 
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
             if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) {
+                clearCues()
                 aribCaptions?.reset(keepSelection = true)
             }
         }
@@ -634,8 +736,8 @@ class Media3VideoPlayer(
             )
             triggerMetadata(metadata)
 
-            val videoFormats = videoPlayer.currentTracks.groups
-                .filter { it.mediaTrackGroup.type == C.TRACK_TYPE_VIDEO }
+            val videoGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
+            val videoFormats = videoGroups
                 .flatMap { group ->
                     List(group.mediaTrackGroup.length) { trackIndex ->
                         group.mediaTrackGroup
@@ -648,7 +750,14 @@ class Media3VideoPlayer(
                     metadata.copy(index = index)
                 }
 
-            metadata = metadata.copy(videoTracks = videoFormats)
+            metadata = metadata.copy(
+                videoTracks = videoFormats,
+                supportsAdaptiveVideo = videoGroups.any { group ->
+                    group.isAdaptiveSupported && (0 until group.length).count { index ->
+                        group.isTrackSupported(index) && group.getTrackFormat(index).bitrate > 0
+                    } >= 2
+                },
+            )
 
             val audioFormats = videoPlayer.currentTracks.groups
                 .filter { it.mediaTrackGroup.type == C.TRACK_TYPE_AUDIO }
@@ -670,38 +779,54 @@ class Media3VideoPlayer(
         }
 
         override fun onCues(cueGroup: CueGroup) {
-            if (aribCaptions?.selectedIndex == null) triggerCues(cueGroup.cues)
+            if (subtitleTracksReady && aribCaptions?.selectedIndex == null &&
+                subtitleSelection?.let { it.track == null } != true
+            ) triggerCues(cueGroup.cues)
+        }
+    }
+
+    private fun subtitleTracks(): List<Metadata.Subtitle> {
+        val aribSelection = aribCaptions?.selectedIndex
+        val default = trackSelector.defaultSubtitle(metadata.audioTracks.firstOrNull { it.isSelected == true }?.language)
+        val defaultIndex = default?.tracks?.firstOrNull()
+        val nativeTracks = videoPlayer.currentTracks.groups
+            .filter { it.mediaTrackGroup.type == C.TRACK_TYPE_TEXT }
+            .flatMap { group ->
+                List(group.mediaTrackGroup.length) { trackIndex ->
+                    group.mediaTrackGroup.getFormat(trackIndex).toSubtitleMetadata(group.isTrackSupported(trackIndex))
+                        .copy(
+                            isSelected = aribSelection == null && group.isTrackSelected(trackIndex),
+                            isDefault = default != null && default.group == group.mediaTrackGroup && defaultIndex == trackIndex,
+                        )
+                }
+            }.mapIndexed { index, metadata -> metadata.copy(index = index) }
+
+        return nativeTracks + aribCaptions?.tracks.orEmpty().map { track ->
+            Metadata.Subtitle(
+                index = track.index, isSelected = track.index == aribSelection,
+                mimeType = AribCaptionPacket.MIME_TYPE, language = track.language, label = track.label,
+                selectionKey = SubtitleTrackKey(id = track.index.toString(), language = track.language,
+                    label = track.label, mimeType = AribCaptionPacket.MIME_TYPE, service = -track.index),
+            )
         }
     }
 
     private fun updateSubtitleMetadata() {
-            val aribSelection = aribCaptions?.selectedIndex
-            val subtitleFormats = videoPlayer.currentTracks.groups
-                .filter { it.mediaTrackGroup.type == C.TRACK_TYPE_TEXT }
-                .flatMap { group ->
-                    List(group.mediaTrackGroup.length) { trackIndex ->
-                        group.mediaTrackGroup
-                            .getFormat(trackIndex)
-                            // Text tracks may be subtitles, captions, combined roles, or untagged.
-                            // Keep the same flattened list used by fromIndexFindTrack when selecting.
-                            .toSubtitleMetadata()
-                            .copy(isSelected = aribSelection == null && group.isTrackSelected(trackIndex))
-                    }
-                }
-                .mapIndexed { index, metadata ->
-                    metadata.copy(index = index)
-                }
-
-            val allSubtitles = subtitleFormats + aribCaptions?.tracks.orEmpty().map { track ->
-                Metadata.Subtitle(index = track.index, isSelected = track.index == aribSelection,
-                    mimeType = AribCaptionPacket.MIME_TYPE, language = track.language, label = track.label)
+        if (!subtitleTracksReady || applyingSubtitleSelection) return
+        var tracks = subtitleTracks()
+        val selection = subtitleSelection
+        val key = selection?.track
+        if (key != null) {
+            val candidates = tracks.filter { it.selectionKey != null }
+            val manual = manualSubtitleTrack?.let { saved ->
+                candidates.firstOrNull { it.index == saved.index && it.selectionKey == saved.selectionKey }
             }
-            metadata = metadata.copy(
-                subtitleTracks = allSubtitles,
-                subtitle = allSubtitles.firstOrNull { it.isSelected == true },
-            )
-
-            triggerMetadata(metadata)
+            val match = manual ?: key.findIn(candidates.mapNotNull { it.selectionKey }, selection.lineId == subtitleLineId)
+                ?.let(candidates::get)
+            if (applySubtitleTrack(match)) tracks = subtitleTracks()
+        }
+        metadata = metadata.copy(subtitleTracks = tracks, subtitle = tracks.firstOrNull { it.isSelected == true })
+        triggerMetadata(metadata)
     }
 
     private fun Int.fromIndexFindTrack(type: @C.TrackType Int): Pair<TrackGroup, Int> {
@@ -728,6 +853,7 @@ class Media3VideoPlayer(
             frameRate = frameRate,
             bitrate = bitrate,
             mimeType = sampleMimeType,
+            codecs = codecs,
         )
     }
 
@@ -742,12 +868,18 @@ class Media3VideoPlayer(
         )
     }
 
-    private fun Format.toSubtitleMetadata(subtitle: Metadata.Subtitle? = null): Metadata.Subtitle {
-        return (subtitle ?: Metadata.Subtitle()).copy(
+    private fun Format.toSubtitleMetadata(supported: Boolean): Metadata.Subtitle {
+        return Metadata.Subtitle(
             bitrate = bitrate,
             mimeType = sampleMimeType,
             language = language,
             label = label,
+            selectionKey = if (supported) SubtitleTrackKey(
+                id = id, language = language, label = label,
+                mimeType = if (sampleMimeType == MimeTypes.APPLICATION_MEDIA3_CUES) codecs ?: sampleMimeType else sampleMimeType,
+                roleFlags = roleFlags, forced = (selectionFlags and C.SELECTION_FLAG_FORCED) != 0,
+                service = accessibilityChannel.takeUnless { it == Format.NO_VALUE },
+            ) else null,
         )
     }
 
@@ -807,14 +939,16 @@ class Media3VideoPlayer(
     }
 
     override fun release() {
+        playbackAddressRequestId++
         statsSource = null
         initialHlsResponse.close()
         aribCaptions?.close()
         aribCaptions = null
         playbackCookies.clear()
         redirectHeaders.clear()
-        triggerCues(ImmutableList.of())
+        clearCues()
         onCuesListeners.clear()
+        subtitlePreviewListener = null
         videoPlayer.removeListener(playerListener)
         videoPlayer.removeAnalyticsListener(metadataListener)
         videoPlayer.removeAnalyticsListener(eventLogger)
@@ -828,19 +962,24 @@ class Media3VideoPlayer(
     }
 
     override fun prepare(line: ChannelLine, playbackRange: PlaybackRange?) {
-        nativeTextDisabledBeforeArib?.let { disabled ->
-            videoPlayer.trackSelectionParameters = videoPlayer.trackSelectionParameters.buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, disabled).build()
-            nativeTextDisabledBeforeArib = null
-        }
-        aribCaptions?.reset()
-        triggerCues(ImmutableList.of())
+        prepare(line, playbackRange, null, null)
+    }
+
+    internal fun prepare(line: ChannelLine, playbackRange: PlaybackRange?, selection: ChannelSubtitleSelection?, lineId: String?) {
+        subtitleTracksReady = false
+        subtitleSelection = selection
+        subtitleLineId = lineId
+        clearCues()
         if (Configs.videoPlayerStopPreviousMediaItem)
             videoPlayer.stop()
 
         contentTypeAttempts.clear()
         resetInitialHlsResponse()
-        currentChannelLine = line.resolveHttpOptions()
+        val nextLine = line.resolveHttpOptions()
+        if (nextLine.playableUrl != currentChannelLine.playableUrl && metadata.videoTrackMode != VideoTrackMode.HIGHEST) {
+            setAdaptiveVideoTrackSelection(false)
+        }
+        currentChannelLine = nextLine
         // A new channel/programme must not inherit another playback's authenticated session.
         // Internal reconnects and decoder fallback reuse the current jar.
         playbackCookies = PlaybackCookieJar()
@@ -921,12 +1060,13 @@ class Media3VideoPlayer(
     }
 
     internal override fun realtimeStats(): RealtimeStats =
-        statsSource?.takeIf { videoPlayer.isPlaying }?.stats() ?: RealtimeStats()
+        statsSource?.stats(videoPlayer.isPlaying) ?: RealtimeStats()
 
     override fun stop() {
+        playbackAddressRequestId++
         statsSource = null
         resetInitialHlsResponse()
-        triggerCues(ImmutableList.of())
+        clearCues()
         videoPlayer.stop()
         updatePositionJob?.cancel()
         super.stop()
@@ -939,21 +1079,28 @@ class Media3VideoPlayer(
 
     override fun selectVideoTrack(track: Metadata.Video?) {
         if (track?.index == null) {
-            videoPlayer.trackSelectionParameters = videoPlayer.trackSelectionParameters
-                .buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
-                .build()
-
+            updateVideoTrackSelection(VideoTrackMode.DISABLED)
             return
         }
 
         val (group, trackIndex) = track.index.fromIndexFindTrack(C.TRACK_TYPE_VIDEO)
+        updateVideoTrackSelection(VideoTrackMode.FIXED, TrackSelectionOverride(group, trackIndex))
+    }
 
-        videoPlayer.trackSelectionParameters = videoPlayer.trackSelectionParameters
+    override fun setAdaptiveVideoTrackSelection(adaptive: Boolean) {
+        updateVideoTrackSelection(if (adaptive) VideoTrackMode.ADAPTIVE else VideoTrackMode.HIGHEST)
+    }
+
+    private fun updateVideoTrackSelection(mode: VideoTrackMode, trackOverride: TrackSelectionOverride? = null) {
+        val selection = videoPlayer.trackSelectionParameters
             .buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
-            .setOverrideForType(TrackSelectionOverride(group, trackIndex))
-            .build()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, mode == VideoTrackMode.DISABLED)
+            .setForceHighestSupportedBitrate(mode != VideoTrackMode.ADAPTIVE)
+            .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+        trackOverride?.let(selection::setOverrideForType)
+        videoPlayer.trackSelectionParameters = selection.build()
+        metadata = metadata.copy(videoTrackMode = mode)
+        triggerMetadata(metadata)
     }
 
     override fun selectAudioTrack(track: Metadata.Audio?) {
@@ -976,32 +1123,53 @@ class Media3VideoPlayer(
     }
 
     override fun selectSubtitleTrack(track: Metadata.Subtitle?) {
-        if (track?.mimeType == AribCaptionPacket.MIME_TYPE) {
-            if (nativeTextDisabledBeforeArib == null) {
-                nativeTextDisabledBeforeArib = C.TRACK_TYPE_TEXT in videoPlayer.trackSelectionParameters.disabledTrackTypes
-            }
-            videoPlayer.trackSelectionParameters = videoPlayer.trackSelectionParameters.buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
-            aribCaptions?.select(track.index)
-            return
-        }
-        nativeTextDisabledBeforeArib = null
-        aribCaptions?.select(null)
-        if (track == null) {
-            videoPlayer.trackSelectionParameters = videoPlayer.trackSelectionParameters
-                .buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                .build()
+        selectSubtitleTrackForMemory(track)
+    }
 
-            return
+    internal fun selectSubtitleTrackForMemory(track: Metadata.Subtitle?): ChannelSubtitleSelection? {
+        if (!subtitleTracksReady) return null
+        val selected = track?.let { requested ->
+            subtitleTracks().firstOrNull {
+                it.index == requested.index && it.selectionKey != null && it.selectionKey == requested.selectionKey
+            } ?: return null
         }
+        val selection = ChannelSubtitleSelection(selected?.selectionKey, subtitleLineId.takeIf { selected != null })
+        manualSubtitleTrack = selected
+        subtitleSelection = selection
+        applySubtitleTrack(selected, disabled = selected == null)
+        updateSubtitleMetadata()
+        return selection
+    }
 
-        val (group, trackIndex) = (track.index ?: return).fromIndexFindTrack(C.TRACK_TYPE_TEXT)
-        videoPlayer.trackSelectionParameters = videoPlayer.trackSelectionParameters
-            .buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-            .setOverrideForType(TrackSelectionOverride(group, trackIndex))
-            .build()
+    internal fun restoreSubtitleSelection(selection: ChannelSubtitleSelection?) {
+        if (subtitleSelection == selection) return
+        subtitleSelection = selection
+        manualSubtitleTrack = null
+        if (!subtitleTracksReady) return
+        if (selection?.track == null) applySubtitleTrack(null, disabled = selection != null)
+        updateSubtitleMetadata()
+    }
+
+    private fun applySubtitleTrack(track: Metadata.Subtitle?, disabled: Boolean = false): Boolean {
+        val aribIndex = track?.takeIf { it.mimeType == AribCaptionPacket.MIME_TYPE }?.index
+        val current = videoPlayer.trackSelectionParameters
+        val updated = current.buildUpon().clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, disabled || aribIndex != null)
+        if (track?.index != null && aribIndex == null) {
+            val (group, trackIndex) = track.index.fromIndexFindTrack(C.TRACK_TYPE_TEXT)
+            updated.setOverrideForType(TrackSelectionOverride(group, trackIndex))
+        }
+        val parameters = updated.build()
+        val changed = parameters != current || aribCaptions?.selectedIndex != aribIndex
+        applyingSubtitleSelection = true
+        try {
+            if (changed) clearCues()
+            if (parameters != current) videoPlayer.trackSelectionParameters = parameters
+            aribCaptions?.select(aribIndex)
+        } finally {
+            applyingSubtitleSelection = false
+        }
+        return changed
     }
 
     override fun setVideoSurfaceView(surfaceView: SurfaceView) {

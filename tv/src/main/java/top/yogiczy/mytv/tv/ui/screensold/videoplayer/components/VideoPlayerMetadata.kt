@@ -4,6 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -18,6 +21,8 @@ import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
 import top.yogiczy.mytv.core.util.utils.humanizeBitrate
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.displayVideoFrameRate
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.toVideoTransferLabel
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import java.text.NumberFormat
 
@@ -28,6 +33,7 @@ internal fun VideoPlayerMetadata(
     statsProvider: () -> VideoPlayer.RealtimeStats = { VideoPlayer.RealtimeStats() },
 ) {
     val metadata = metadataProvider()
+    val scrollState = rememberScrollState()
     val stats by produceState(VideoPlayer.RealtimeStats(), statsProvider) {
         while (true) {
             value = statsProvider()
@@ -45,7 +51,8 @@ internal fun VideoPlayerMetadata(
                     MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
                     MaterialTheme.shapes.medium,
                 )
-                .padding(8.dp),
+                .padding(8.dp)
+                .verticalScroll(scrollState, enabled = scrollState.maxValue > 0),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             metadata.video?.let { nnVideo ->
@@ -53,11 +60,17 @@ internal fun VideoPlayerMetadata(
                     Text("视频", style = MaterialTheme.typography.titleMedium)
                     Column(modifier = Modifier.padding(start = 10.dp)) {
                         nnVideo.width?.let { nnWidth -> Text("分辨率: ${nnWidth}x${nnVideo.height}") }
-                        Text("颜色空间: ${nnVideo.color?.description ?: "未知"}")
+                        Text("扫描方式: ${stats.videoScanType?.label ?: "未知"}")
+                        val transfer = stats.videoPreferredColorTransfer?.toVideoTransferLabel()
+                        val color = if (transfer != null) {
+                            (nnVideo.color ?: VideoPlayer.Metadata.Video.Color()).copy(transfer = transfer)
+                        } else nnVideo.color
+                        Text("颜色空间: ${color?.description ?: "未知"}")
                         nnVideo.color?.bitDepthDescription?.let { Text("位深: $it") }
-                        val frameRate = nnVideo.frameRate?.takeIf { it.isFinite() && it > 0 }
-                            ?: stats.videoFrameRate
-                        Text("帧率: ${frameRate.displayFrameRate()}")
+                        val fieldRate = stats.videoFieldRate
+                        val frameRate = stats.displayVideoFrameRate(nnVideo.frameRate)
+                        val fields = fieldRate?.let { "（${it.formatRate()} 场/秒）" }.orEmpty()
+                        Text("帧率: ${frameRate.displayFrameRate()}$fields")
                         Text("码率: ${stats.videoBitrate.displayBitrate()}")
                         nnVideo.mimeType?.let { nnMimeType -> Text("编码: $nnMimeType") }
                         nnVideo.decoder?.let { nnDecoder -> Text("解码器: $nnDecoder") }
@@ -77,7 +90,27 @@ internal fun VideoPlayerMetadata(
                     }
                 }
             }
+
+            metadata.originalAddress?.let { original ->
+                Column(
+                    modifier = Modifier.widthIn(max = 640.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    PlaybackAddressText("原地址", original)
+                    metadata.redirectedAddress?.let { redirected ->
+                        PlaybackAddressText("跳转后地址", redirected)
+                    }
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun PlaybackAddressText(label: String, address: String) {
+    Column {
+        Text(label)
+        Text(address)
     }
 }
 
@@ -85,9 +118,10 @@ private fun Int?.displayBitrate(): String = this?.takeIf { it > 0 }?.humanizeBit
 
 private fun Float?.displayFrameRate(): String {
     val frameRate = this?.takeIf { it.isFinite() && it > 0 } ?: return "未知"
-    val formatted = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 2 }.format(frameRate)
-    return "$formatted fps"
+    return "${frameRate.formatRate()} fps"
 }
+
+private fun Float.formatRate(): String = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 2 }.format(this)
 
 @Preview
 @Composable

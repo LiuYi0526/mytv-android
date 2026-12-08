@@ -185,11 +185,11 @@ private fun ChannelItemProgress(
     val showEpgProgrammeProgress = showEpgProgrammeProgressProvider()
     val isFocused = isFocusedProvider()
 
-    recentEpgProgramme?.now?.let { nowProgramme ->
+    recentEpgProgramme?.now?.takeIf { it.endAt > it.startAt }?.let { nowProgramme ->
         if (showEpgProgrammeProgress) {
             Box(
                 modifier = modifier
-                    .fillMaxWidth(nowProgramme.progress())
+                    .fillMaxWidth(nowProgramme.progress().coerceIn(0f, 1f))
                     .height(2.dp)
                     .background(
                         if (isFocused) MaterialTheme.colorScheme.surface.copy(alpha = 0.8f)

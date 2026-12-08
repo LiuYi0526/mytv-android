@@ -50,9 +50,11 @@ import top.yogiczy.mytv.tv.ui.screensold.channelline.ChannelLineScreen
 import top.yogiczy.mytv.tv.ui.screensold.quickop.QuickOpNavigationState
 import top.yogiczy.mytv.tv.ui.screensold.quickop.components.QuickOpBtnList
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerState
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.components.VideoPlayerMetadata
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.Media3VideoPlayer
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
+import top.yogiczy.mytv.tv.ui.utils.Configs
 import java.io.File
 
 /** Dispatch real window input without Espresso/UiAutomation's incompatible API-37 service paths. */
@@ -156,6 +158,12 @@ class QuickOpNativeInputTest {
         val toolbar = mutableStateOf(true)
         val child = mutableStateOf<String?>(null)
         val lineIndex = mutableStateOf(0)
+        val originalAddress = "https://example.test/live?token=abc%2B123"
+        val redirectedAddress = "https://cdn.example.test/master.m3u8?session=first"
+        val diagnostics = mutableStateOf(VideoPlayer.Metadata(
+            originalAddress = originalAddress,
+            redirectedAddress = redirectedAddress,
+        ))
         val channel = Channel(name = "Return test", lineList = ChannelLineList(listOf(
             ChannelLine(url = "udp://239.0.0.1:1234", name = "线路 A"),
             ChannelLine(url = "udp://239.0.0.2:1234", name = "线路 B"),
@@ -202,6 +210,9 @@ class QuickOpNativeInputTest {
                         MyTvTheme {
                             PopupHandleableApplication {
                                 Box(Modifier.fillMaxSize().background(Color.Black).popupable()) {
+                                    if (SettingsViewModel.instance!!.debugShowVideoPlayerMetadata) {
+                                        VideoPlayerMetadata(metadataProvider = { diagnostics.value })
+                                    }
                                     PopupContent(visibleProvider = { child.value == "line" }, onDismissRequest = { close("line") }) {
                                         ChannelLineScreen(channelProvider = { channel },
                                             currentLineProvider = { channel.lineList[lineIndex.value] },
@@ -267,6 +278,26 @@ class QuickOpNativeInputTest {
             await("Display mode must follow the track buttons") { node("原始")?.isFocused == true }
             key(KeyEvent.KEYCODE_DPAD_RIGHT)
             await("Sleep timer must follow display mode") { node("定时关闭")?.isFocused == true }
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Player information must follow the sleep timer") {
+                node("播放信息，已关闭")?.isFocused == true && hasText("播放信息\n已关闭")
+            }
+            assertFalse(hasText(originalAddress))
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Player information did not turn on") {
+                node("播放信息，已开启")?.isFocused == true && hasText("播放信息\n已开启") &&
+                    hasText("原地址") && hasText(originalAddress) && hasText("跳转后地址") && hasText(redirectedAddress)
+            }
+            main { assertTrue(Configs.debugShowVideoPlayerMetadata) }
+            main { diagnostics.value = diagnostics.value.copy(redirectedAddress = null) }
+            await("The overlay kept a redirect from the previous source") {
+                !hasText("跳转后地址") && hasText(originalAddress)
+            }
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("Player information did not turn off") {
+                node("播放信息，已关闭")?.isFocused == true && hasText("播放信息\n已关闭") && !hasText(originalAddress)
+            }
+            main { assertFalse(Configs.debugShowVideoPlayerMetadata) }
             key(KeyEvent.KEYCODE_BACK)
             await("Second Back did not close toolbar") { !toolbar.value && node("节目单") == null }
             main { navigation.leaveToolbar(); child.value = "line" }
@@ -325,7 +356,7 @@ class QuickOpNativeInputTest {
                 assertFalse("Loading slot must be disabled", node(it)!!.isEnabled)
             }
             capture("quick-track-loading.png")
-            key(KeyEvent.KEYCODE_DPAD_RIGHT, 7)
+            key(KeyEvent.KEYCODE_DPAD_RIGHT, 8)
             await("Remote did not skip loading tracks") { node("主界面")?.isFocused == true }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             assertEquals(listOf("dashboard"), actions.toList())
@@ -338,7 +369,7 @@ class QuickOpNativeInputTest {
                 ready.value = true
             }
             await("Loaded tracks moved existing focus") { node("主界面")?.isFocused == true && node("字幕，关闭")?.isEnabled == true }
-            key(KeyEvent.KEYCODE_DPAD_LEFT, 3)
+            key(KeyEvent.KEYCODE_DPAD_LEFT, 4)
             await("Subtitle cannot receive focus after discovery") { node("字幕，关闭")?.isFocused == true }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             assertEquals(listOf("dashboard", "subtitle"), actions.toList())

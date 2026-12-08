@@ -18,6 +18,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
+import top.yogiczy.mytv.core.data.entities.channel.ChannelSubtitleSelection
 import top.yogiczy.mytv.core.data.media.PlaybackRange
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.IjkVideoPlayer
@@ -86,7 +87,12 @@ class VideoPlayerState(
     var tracksReady by mutableStateOf(false)
         private set
 
-    fun prepare(line: ChannelLine, playbackRange: PlaybackRange? = null) {
+    fun prepare(
+        line: ChannelLine,
+        playbackRange: PlaybackRange? = null,
+        subtitleSelection: ChannelSubtitleSelection? = null,
+        subtitleLineId: String? = null,
+    ) {
         hasRenderedFirstFrame = false
         playRequested = true
         endedWindowAt = null
@@ -96,7 +102,9 @@ class VideoPlayerState(
         duration = playbackRange?.durationMs ?: 0L
         metadata = VideoPlayer.Metadata()
         tracksReady = false
-        instance.prepare(line, playbackRange)
+        val player = instance
+        if (player is Media3VideoPlayer) player.prepare(line, playbackRange, subtitleSelection, subtitleLineId)
+        else player.prepare(line, playbackRange)
         currentPosition = if (positionIsAbsolute) playbackRange?.sourceStartAt ?: 0L else 0L
     }
 
@@ -132,13 +140,23 @@ class VideoPlayerState(
         instance.selectVideoTrack(track)
     }
 
+    fun setAdaptiveVideoTrackSelection(adaptive: Boolean) {
+        instance.setAdaptiveVideoTrackSelection(adaptive)
+    }
+
     fun selectAudioTrack(track: VideoPlayer.Metadata.Audio?) {
         instance.selectAudioTrack(track)
     }
 
-    fun selectSubtitleTrack(track: VideoPlayer.Metadata.Subtitle?) {
-        instance.selectSubtitleTrack(track)
+    internal fun selectSubtitleTrack(track: VideoPlayer.Metadata.Subtitle?): ChannelSubtitleSelection? {
+        val player = instance
+        if (player is Media3VideoPlayer) return player.selectSubtitleTrackForMemory(track)
+        player.selectSubtitleTrack(track)
+        return null
     }
+
+    internal fun restoreSubtitleSelection(selection: ChannelSubtitleSelection?) =
+        (instance as? Media3VideoPlayer)?.restoreSubtitleSelection(selection)
 
     fun setVideoSurfaceView(surfaceView: SurfaceView) {
         instance.setVideoSurfaceView(surfaceView)

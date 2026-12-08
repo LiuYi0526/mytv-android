@@ -8,6 +8,10 @@ import java.io.Closeable
 import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -39,10 +43,13 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelFavoriteList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList.Companion.channelList
+import top.yogiczy.mytv.core.data.entities.epg.EpgDisplaySchedule
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.match
+import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.recentProgramme
 import top.yogiczy.mytv.core.data.entities.epgsource.EpgSource
 import top.yogiczy.mytv.core.data.entities.epgsource.EpgSourceList
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
@@ -50,6 +57,7 @@ import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
 import top.yogiczy.mytv.core.data.repositories.epg.EpgCacheStore
 import top.yogiczy.mytv.core.data.repositories.epg.EpgParser
 import top.yogiczy.mytv.core.data.repositories.epg.EpgRepository
+import top.yogiczy.mytv.core.data.repositories.epg.EpgStartupSnapshotStore
 import top.yogiczy.mytv.core.data.repositories.epg.EpgUpdateProgress
 import top.yogiczy.mytv.core.data.repositories.iptv.IptvRepository
 import top.yogiczy.mytv.core.data.utils.Globals
@@ -60,6 +68,35 @@ import top.yogiczy.mytv.tv.ui.utils.Configs
 
 @RunWith(AndroidJUnit4::class)
 class EpgStartupCacheTest {
+    @Test fun updatedXmlRetainsMissingHistoryAcrossCacheReadsAndRevalidation() = runBlocking {
+        withValidatedGuide { server, repository, _, _ ->
+            val historical = programmeXml("Five days ago", today.minusDays(5))
+            val expired = programmeXml("Eight days ago", today.minusDays(8))
+            val olderRevision = programmeXml("Old revision", today.minusDays(2))
+            server.setReply(xml("Old guide", expired + historical + olderRevision).toByteArray(), headers = mapOf("ETag" to "\"v1\""))
+            val previous = repository.getEpgList()
+            assertEquals(listOf("Five days ago", "Old revision", "Old guide"), previous.single().programmeList.map { it.title })
+
+            val corrected = programmeXml("Corrected revision", today.minusDays(2))
+            server.setReply(xml("New guide", corrected).toByteArray(), headers = mapOf("ETag" to "\"v2\""))
+            val refreshed = repository.getEpgList(forceRefresh = true)
+            val expected = listOf("Five days ago", "Corrected revision", "New guide")
+            assertEquals(expected, refreshed.single().programmeList.map { it.title })
+
+            val reopened = EpgRepository(server.source)
+            val cached = requireNotNull(reopened.getCachedGuide(0) { it })
+            assertEquals(expected, cached.guide.single().programmeList.map { it.title })
+
+            server.setReply(status = 304)
+            val unchanged = reopened.getEpgList(displayed = cached, checkHttpOnStartup = true)
+            assertEquals(expected, unchanged.single().programmeList.map { it.title })
+            assertEquals("\"v2\"", server.lastRequest["if-none-match"])
+
+            val shorter = EpgRepository(server.source, pastDays = 1).getCachedGuide(0) { it }
+            assertEquals("New guide", requireNotNull(shorter).guide.title())
+        }
+    }
+
     @Test fun expiredGuideAppearsBeforeDownloadCompletesAndIsReplacedOnSuccess() = runBlocking {
         GuideServer(xml("New guide")).use { server ->
             startup(server) { model, cache, jobs ->
@@ -180,10 +217,38 @@ class EpgStartupCacheTest {
             startup(server, seedCache = false) { model, cache, jobs ->
                 withTimeout(10_000) { server.requested.await() }
                 assertNull(model.uiState.value.title())
+                assertTrue(model.uiState.value.epgList.isInitializing)
+                val channel = (model.uiState.value as MainUiState.Ready).channelGroupList.channelList.single()
+                assertEquals(
+                    EpgDisplaySchedule.LOADING_TITLE,
+                    model.uiState.value.epgList.recentProgramme(channel)?.now?.title,
+                )
                 server.respond()
                 withTimeout(15_000) { jobs.joinAll() }
+                assertFalse(model.uiState.value.epgList.isInitializing)
                 assertEquals("New guide", model.uiState.value.title())
                 assertTrue(cache.isFile)
+            }
+        }
+    }
+
+    @Test fun failedFirstLoadSettlesFromLoadingTitleToUnknown() = runBlocking {
+        val emptyXml = """<tv><channel id="test"><display-name>Test channel</display-name></channel></tv>"""
+        GuideServer(emptyXml).use { server ->
+            startup(server, seedCache = false) { model, _, jobs ->
+                withTimeout(10_000) { server.requested.await() }
+                val channel = (model.uiState.value as MainUiState.Ready).channelGroupList.channelList.single()
+                assertEquals(
+                    EpgDisplaySchedule.LOADING_TITLE,
+                    model.uiState.value.epgList.recentProgramme(channel)?.now?.title,
+                )
+                server.respond()
+                withTimeout(15_000) { jobs.joinAll() }
+                assertFalse(model.uiState.value.epgList.isInitializing)
+                assertEquals(
+                    EpgDisplaySchedule.UNKNOWN_TITLE,
+                    model.uiState.value.epgList.recentProgramme(channel)?.now?.title,
+                )
             }
         }
     }
@@ -329,9 +394,96 @@ class EpgStartupCacheTest {
             assertFalse(cache.exists())
             assertFalse(raw.exists())
             assertFalse(validationFile(cache).exists())
+            assertFalse(projectionFile(cache).exists())
             assertEquals("New guide", repository.getEpgList().title())
             assertNull(server.lastRequest["if-none-match"])
             assertEquals(3, server.requests.get())
+        }
+    }
+
+    @Test fun projectionCacheReusesSelectedGuideUntilChannelSetOrGuideChanges() = runBlocking {
+        withValidatedGuide { server, repository, cache, _ ->
+            val twoChannelsXml = """
+                <tv>
+                  <channel id="test"><display-name>Test channel</display-name></channel>
+                  <channel id="other"><display-name>Other channel</display-name></channel>
+                  <programme channel="test" start="${xmlTime(today, 9)}" stop="${xmlTime(today, 10)}">
+                    <title>Primary show</title>
+                  </programme>
+                  <programme channel="other" start="${xmlTime(today, 9)}" stop="${xmlTime(today, 10)}">
+                    <title>Other show</title>
+                  </programme>
+                </tv>
+            """.trimIndent()
+            server.setReply(twoChannelsXml.toByteArray(), headers = mapOf("ETag" to "\"v1\""))
+            val testChannel = Channel(name = "Test channel", epgId = "test")
+            val otherChannel = Channel(name = "Other channel", epgId = "other")
+            val keyOne = EpgStartupSnapshotStore.selectionKey(listOf(testChannel))
+            val keyBoth = EpgStartupSnapshotStore.selectionKey(listOf(testChannel, otherChannel))
+
+            val initial = repository.getEpgList(
+                selectionKey = keyOne,
+                select = { guide -> EpgList(guide.filter { it.channelId == "test" }) },
+            )
+            assertEquals(listOf("Primary show"), initial.map { it.programmeList.single().title })
+            assertTrue(projectionFile(cache).isFile)
+
+            val fromProjection = requireNotNull(
+                repository.getCachedGuide(0, selectionKey = keyOne) {
+                    error("Expected projection cache to bypass full guide select")
+                }
+            )
+            assertEquals(listOf("Primary show"), fromProjection.guide.map { it.programmeList.single().title })
+
+            val expanded = requireNotNull(
+                repository.getCachedGuide(0, selectionKey = keyBoth) { guide -> guide }
+            )
+            assertEquals(2, expanded.guide.size)
+        }
+    }
+
+    @Test fun startupSnapshotWritesOnPublishAndInvalidatesWhenSourceCacheClears() = runBlocking {
+        val fmt = java.text.SimpleDateFormat("yyyyMMddHHmmss Z", java.util.Locale.US)
+        val now = System.currentTimeMillis()
+        val liveGuideXml = """
+            <tv>
+              <channel id="test"><display-name>Test channel</display-name></channel>
+              <programme channel="test" start="${fmt.format(java.util.Date(now - 1_800_000L))}" stop="${fmt.format(java.util.Date(now + 1_800_000L))}">
+                <title>Live guide</title>
+              </programme>
+            </tv>
+        """.trimIndent()
+        GuideServer(liveGuideXml).use { server ->
+            startup(
+                server,
+                expired = false,
+                prepareCache = { repository ->
+                    server.setReply(liveGuideXml.toByteArray(), headers = mapOf("ETag" to "\"v1\""))
+                    server.respond()
+                    repository.getEpgList()
+                    server.setReply(status = 304)
+                },
+            ) { model, _, jobs ->
+                withTimeout(10_000) { jobs.joinAll() }
+                assertEquals("Live guide", model.uiState.value.title())
+
+                val iptvUrl = Configs.iptvSourceCurrent.url
+                val sources = Configs.epgSourceList.toList()
+                val snapshot = EpgStartupSnapshotStore.readIfValid(
+                    iptvSourceUrl = iptvUrl,
+                    sources = sources,
+                )
+                assertNotNull(snapshot)
+                assertEquals("Live guide", snapshot!!.title())
+
+                EpgRepository(sources.first()).clearCache()
+                assertNull(
+                    EpgStartupSnapshotStore.readIfValid(
+                        iptvSourceUrl = iptvUrl,
+                        sources = sources,
+                    )
+                )
+            }
         }
     }
 
@@ -357,6 +509,8 @@ class EpgStartupCacheTest {
     private fun EpgList.title() = single().programmeList.single().title
 
     private fun validationFile(cache: File) = File(cache.path + ".validation")
+
+    private fun projectionFile(cache: File) = File(cache.path + ".projection")
 
     private fun expireValidation(cache: File, downloadedDaysAgo: Long? = null) {
         val file = validationFile(cache)
@@ -419,7 +573,7 @@ class EpgStartupCacheTest {
         val source = EpgSource("EPG startup $suffix", server.url)
         val fallbackSource = fallback?.let { EpgSource("EPG fallback $suffix", it.url) }
         val sources = listOfNotNull(source, fallbackSource)
-        val repositories = sources.map(::EpgRepository)
+        val repositories = sources.map { EpgRepository(it) }
         val cache = File(Globals.cacheDir, source.cacheFileName("v3.json"))
         val playlist = File.createTempFile("epg-startup-", ".m3u", Globals.fileDir).apply {
             writeText("#EXTM3U\n#EXTINF:-1 tvg-id=\"test\",Test channel\nhttps://example.test/live.m3u8\n")
@@ -450,6 +604,7 @@ class EpgStartupCacheTest {
                 Configs.epgSourceList = EpgSourceList(sources)
                 Configs.epgSourceCurrent = source
                 Configs.epgRefreshTimeThreshold = 0
+                Configs.epgPastDays = 7
                 val vm = MainViewModel().also { model = it }
                 vm to vm.viewModelScope.coroutineContext[Job]!!.children.toList()
             }
@@ -473,12 +628,22 @@ class EpgStartupCacheTest {
         return ready.epgList.match(channel)?.programmeList?.singleOrNull()?.title
     }
 
-    private fun xml(title: String) = """
-        <tv>
-          <channel id="test"><display-name>Test channel</display-name></channel>
-          <programme channel="test" start="20261126090000 +0800" stop="20261126100000 +0800">
+    private val today = LocalDate.now()
+
+    private fun xmlTime(day: LocalDate, hour: Int): String = day.atTime(hour, 0).atZone(ZoneId.systemDefault())
+        .format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss Z", Locale.ROOT))
+
+    private fun programmeXml(title: String, day: LocalDate) = """
+          <programme channel="test" start="${xmlTime(day, 9)}" stop="${xmlTime(day, 10)}">
             <title>$title</title>
           </programme>
+    """.trimIndent()
+
+    private fun xml(title: String, history: String = "") = """
+        <tv>
+          <channel id="test"><display-name>Test channel</display-name></channel>
+          ${programmeXml(title, today)}
+          $history
         </tv>
     """.trimIndent()
 

@@ -9,6 +9,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -35,6 +36,8 @@ import top.yogiczy.mytv.core.data.entities.epgsource.EpgSourceCatalog
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
 import top.yogiczy.mytv.core.data.network.HttpException
 import top.yogiczy.mytv.core.data.repositories.epg.EpgRepository
+import top.yogiczy.mytv.core.data.repositories.epg.EpgHistoryRetention
+import top.yogiczy.mytv.core.data.repositories.epg.EpgStartupSnapshotStore
 import top.yogiczy.mytv.core.data.repositories.iptv.IptvRepository
 import top.yogiczy.mytv.core.data.utils.ChannelAlias
 import top.yogiczy.mytv.core.data.utils.ChannelUtil
@@ -49,10 +52,13 @@ import java.util.IdentityHashMap
 import java.util.UUID
 
 class MainViewModel : ViewModel() {
-    private val _uiState = MutableStateFlow<MainUiState>(MainUiState.Loading())
+    private val _uiState = MutableStateFlow<MainUiState>(
+        MainUiState.Loading(epgList = EpgList(isInitializing = shouldInitializeEpg()))
+    )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     private var _lastJob: Job? = null
+    private var _snapshotSaveJob: Job? = null
     private var startupEpgSources: Set<EpgSource>? = null
     private val startupEpgJobs = mutableMapOf<EpgSource, Job>()
 
@@ -67,22 +73,59 @@ class MainViewModel : ViewModel() {
         }
     }
 
+    private fun shouldInitializeEpg(): Boolean = runCatching {
+        if (!Configs.epgEnable) return false
+        val iptvSource = Configs.iptvSourceCurrent
+        if (iptvSource.url.isBlank()) return false
+        EpgSourceCatalog.resolve(
+            iptvSource, Configs.epgSourceList, Configs.epgSourceCurrent,
+        ).isNotEmpty()
+    }.getOrDefault(false)
+
     fun init() {
         _lastJob?.cancel()
         _lastJob = viewModelScope.launch {
             Configs.reconcileEpgCatalog()
-            ChannelAlias.refresh()
+            val iptvSource = Configs.iptvSourceCurrent
+            val epgEnabled = Configs.epgEnable
+            val startupSources = if (epgEnabled && iptvSource.url.isNotBlank()) {
+                EpgSourceCatalog.resolve(iptvSource, Configs.epgSourceList, Configs.epgSourceCurrent)
+            } else {
+                emptyList()
+            }
             coroutineScope {
+                var fullEpgPublished = false
+                var earlyEpg = EpgList(isInitializing = startupSources.isNotEmpty())
+                val snapshotJob = if (startupSources.isNotEmpty()) {
+                    launch {
+                        val snapshot = EpgStartupSnapshotStore.readIfValid(iptvSource.url, startupSources)
+                        if (snapshot != null && !fullEpgPublished) {
+                            val loadingSnapshot = EpgHistoryRetention(Configs.epgPastDays).trim(snapshot)
+                                .copy(isInitializing = true)
+                            earlyEpg = loadingSnapshot
+                            when (val current = _uiState.value) {
+                                is MainUiState.Loading -> _uiState.value = current.copy(epgList = loadingSnapshot)
+                                is MainUiState.Ready -> if (current.epgList.isEmpty()) {
+                                    _uiState.value = current.copy(epgList = loadingSnapshot)
+                                }
+                                is MainUiState.Error -> Unit
+                            }
+                        }
+                    }
+                } else null
+
+                ChannelAlias.refresh()
                 var epgJob: Job? = null
-                refreshChannel {
+                refreshChannel(earlyEpgProvider = { earlyEpg }) {
                     // Load EPG while an expired subscription refreshes in the background.
                     // A new channel list must not receive results filtered for the old list.
                     epgJob?.cancelAndJoin()
                     epgJob = launch {
-                        refreshEpg()
+                        refreshEpg(onPublished = { fullEpgPublished = true })
                         mergeEpgMetadata()
                     }
                 }
+                snapshotJob?.cancel()
             }
         }
     }
@@ -90,7 +133,7 @@ class MainViewModel : ViewModel() {
     private suspend fun pullCloudSyncData() {
         if (!Configs.cloudSyncAutoPull) return
 
-        _uiState.value = MainUiState.Loading("拉取云端数据")
+        _uiState.value = MainUiState.Loading("拉取云端数据", epgList = _uiState.value.epgList)
         runCatching {
             val syncData = CloudSync.pull()
 
@@ -101,14 +144,17 @@ class MainViewModel : ViewModel() {
         }
     }
 
-    private suspend fun refreshChannel(onChannelsLoaded: suspend () -> Unit) {
+    private suspend fun refreshChannel(
+        earlyEpgProvider: () -> EpgList = { EpgList() },
+        onChannelsLoaded: suspend () -> Unit,
+    ) {
         val source = Configs.iptvSourceCurrent
         if (source.url.isBlank()) {
             _uiState.value = MainUiState.Ready()
             return
         }
         // Check the local cache silently; only a real first download needs a loading page.
-        _uiState.value = MainUiState.Loading()
+        _uiState.value = MainUiState.Loading(epgList = earlyEpgProvider())
 
         val refreshMessageId = "subscription-refresh-${UUID.randomUUID()}"
         var showingRefresh = false
@@ -121,7 +167,7 @@ class MainViewModel : ViewModel() {
                         duration = Long.MAX_VALUE, id = refreshMessageId,
                     )
                 } else {
-                    _uiState.value = MainUiState.Loading("加载订阅源")
+                    _uiState.value = MainUiState.Loading("加载订阅源", epgList = earlyEpgProvider())
                 }
             }
                 .map { mergeSimilarChannel(it) }
@@ -143,7 +189,7 @@ class MainViewModel : ViewModel() {
                             .withMetadata()
                     }
                     val previous = _uiState.value as? MainUiState.Ready
-                    _uiState.value = (previous ?: MainUiState.Ready()).copy(
+                    _uiState.value = (previous ?: MainUiState.Ready(epgList = earlyEpgProvider())).copy(
                         channelGroupList = groupList,
                         filteredChannelGroupList = filtered,
                     )
@@ -163,8 +209,9 @@ class MainViewModel : ViewModel() {
         withContext(Dispatchers.Default) {
             if (!Configs.iptvSimilarChannelMerge) return@withContext channelGroupList
 
-            if ((_uiState.value as? MainUiState.Loading)?.showProgress == true) {
-                _uiState.value = MainUiState.Loading("合并相似频道")
+            val currentLoading = _uiState.value as? MainUiState.Loading
+            if (currentLoading?.showProgress == true) {
+                _uiState.value = MainUiState.Loading("合并相似频道", epgList = currentLoading.epgList)
             }
 
             return@withContext ChannelGroupList(channelGroupList.map { group ->
@@ -199,9 +246,10 @@ class MainViewModel : ViewModel() {
 
     private suspend fun hybridChannel(channelGroupList: ChannelGroupList) =
         withContext(Dispatchers.Default) {
+            val currentLoading = _uiState.value as? MainUiState.Loading
             if (Configs.iptvHybridMode != Configs.IptvHybridMode.DISABLE &&
-                (_uiState.value as? MainUiState.Loading)?.showProgress == true) {
-                _uiState.value = MainUiState.Loading("混合订阅源")
+                currentLoading?.showProgress == true) {
+                _uiState.value = MainUiState.Loading("混合订阅源", epgList = currentLoading.epgList)
             }
 
             return@withContext when (Configs.iptvHybridMode) {
@@ -232,17 +280,33 @@ class MainViewModel : ViewModel() {
             }
         }
 
-    private suspend fun refreshEpg() {
-        if (!Configs.epgEnable) return
+    private suspend fun refreshEpg(onPublished: () -> Unit = {}) {
+        if (!Configs.epgEnable) {
+            val ready = _uiState.value as? MainUiState.Ready
+            if (ready != null && (ready.epgList.isNotEmpty() || ready.epgList.isInitializing)) {
+                _uiState.value = ready.copy(epgList = EpgList())
+            }
+            return
+        }
         val state = _uiState.value as? MainUiState.Ready ?: return
         val channelGroupList = state.channelGroupList
-        if (channelGroupList.isEmpty()) return
+        if (channelGroupList.isEmpty()) {
+            if (state.epgList.isInitializing) {
+                _uiState.value = state.copy(epgList = EpgList())
+            }
+            return
+        }
+        val iptvSource = Configs.iptvSourceCurrent
         val channels = channelGroupList.channelList + Configs.iptvChannelFavoriteList.map { it.channel }
+        val selectionKey = withContext(Dispatchers.Default) {
+            EpgStartupSnapshotStore.selectionKey(channels)
+        }
         val sources = EpgSourceCatalog.resolve(
-            Configs.iptvSourceCurrent, Configs.epgSourceList, Configs.epgSourceCurrent,
+            iptvSource, Configs.epgSourceList, Configs.epgSourceCurrent,
         )
         val initialSources = startupEpgSources ?: sources.toSet().also { startupEpgSources = it }
-        val repositories = sources.map(::EpgRepository)
+        val pastDays = Configs.epgPastDays
+        val repositories = sources.map { EpgRepository(it, pastDays) }
         val refreshHour = Configs.epgRefreshTimeThreshold
 
         fun select(guide: EpgList): EpgList {
@@ -251,22 +315,38 @@ class MainViewModel : ViewModel() {
             return EpgList(guide.filter { it in matched })
         }
 
-        val guides = MutableList<EpgList?>(repositories.size) { null }
-        suspend fun publish() {
-            val guide = withContext(Dispatchers.Default) {
-                select(EpgList(guides.filterNotNull().flatMap { it.value }))
-            }
+        fun settleInitializingIfNeeded() {
             val current = _uiState.value as? MainUiState.Ready ?: return
-            if (current.channelGroupList === channelGroupList) {
-                _uiState.value = current.copy(epgList = guide)
+            if (current.channelGroupList === channelGroupList && current.epgList.isInitializing) {
+                _uiState.value = current.copy(epgList = current.epgList.copy(isInitializing = false))
             }
         }
 
-        // Load local guides before waiting on any source's network refresh.
-        val cachedGuides = repositories.mapIndexed { index, repository ->
-            startupEpgJobs[sources[index]]?.join()
-            repository.getCachedGuide(refreshHour, ::select).also { guides[index] = it?.guide }
+        val guides = MutableList<EpgList?>(repositories.size) { null }
+        suspend fun publish(initializing: Boolean) {
+            val guide = withContext(Dispatchers.Default) {
+                select(EpgList(guides.filterNotNull().flatMap { it.value })).copy(isInitializing = initializing)
+            }
+            val current = _uiState.value as? MainUiState.Ready ?: return
+            if (current.channelGroupList === channelGroupList && Configs.epgPastDays == pastDays) {
+                onPublished()
+                _uiState.value = current.copy(epgList = guide)
+                saveStartupSnapshot(iptvSource.url, sources, current.filteredChannelGroupList, guide)
+            }
+        }
+
+        // Load local guides concurrently before waiting on any source's network refresh.
+        val cachedGuides = coroutineScope {
+            repositories.mapIndexed { index, repository ->
+                async {
+                    startupEpgJobs[sources[index]]?.join()
+                    repository.getCachedGuide(refreshHour, selectionKey = selectionKey, select = ::select)
+                }
+            }.awaitAll()
         }.toMutableList()
+        cachedGuides.forEachIndexed { index, cached ->
+            guides[index] = cached?.guide
+        }
         val pending = repositories.indices.filter { index ->
             val source = sources[index]
             val cached = cachedGuides[index]
@@ -276,10 +356,19 @@ class MainViewModel : ViewModel() {
                 else -> cached.expired
             }
         }
-        if (repositories.isEmpty() || guides.any { it != null }) publish()
-        if (pending.isEmpty()) return
+        val initiallyUncached = pending.filter { cachedGuides[it] == null }
+        if (repositories.isEmpty() || guides.any { it != null }) {
+            publish(initializing = initiallyUncached.isNotEmpty())
+        } else if (initiallyUncached.isNotEmpty()) {
+            publish(initializing = true)
+        }
+        if (pending.isEmpty()) {
+            settleInitializingIfNeeded()
+            return
+        }
 
-        flow<Unit> {
+        flow<Boolean> {
+            val remainingUncached = initiallyUncached.toMutableSet()
             var failure: Exception? = null
             for (index in pending) {
                 val source = sources[index]
@@ -296,6 +385,7 @@ class MainViewModel : ViewModel() {
                                     refreshHour,
                                     displayed = displayed,
                                     checkHttpOnStartup = displayed?.hasHttpValidator == true,
+                                    selectionKey = selectionKey,
                                     select = ::select,
                                 )
                             } finally {
@@ -305,15 +395,22 @@ class MainViewModel : ViewModel() {
                         startupEpgJobs[source] = job
                         job.await()
                     } else {
-                        repository.getEpgList(refreshHour, displayed = displayed, select = ::select)
+                        repository.getEpgList(
+                            refreshHour,
+                            displayed = displayed,
+                            selectionKey = selectionKey,
+                            select = ::select,
+                        )
                     }
+                    remainingUncached.remove(index)
                 } catch (ex: CancellationException) {
                     throw ex
                 } catch (ex: Exception) {
+                    remainingUncached.remove(index)
                     failure = ex
                     continue
                 }
-                emit(Unit)
+                emit(remainingUncached.isNotEmpty())
             }
             if (failure != null) {
                 if (guides.all { it == null }) throw failure
@@ -325,7 +422,56 @@ class MainViewModel : ViewModel() {
             true
         }.catch {
             Snackbar.show("节目单获取失败，请检查网络连接", type = SnackbarType.ERROR)
-        }.collect { publish() }
+        }.collect { stillLoadingUncached -> publish(initializing = stillLoadingUncached) }
+        settleInitializingIfNeeded()
+    }
+
+    suspend fun refreshEpgRetention() {
+        val current = _uiState.value as? MainUiState.Ready
+        if (current != null) {
+            _uiState.value = current.copy(epgList = EpgHistoryRetention(Configs.epgPastDays).trim(current.epgList))
+        }
+        _lastJob?.join()
+        refreshEpg()
+    }
+
+    fun scheduleStartupSnapshotRefresh() {
+        _snapshotSaveJob?.cancel()
+        _snapshotSaveJob = viewModelScope.launch {
+            delay(300)
+            if (!Configs.epgEnable) return@launch
+            val ready = _uiState.value as? MainUiState.Ready ?: return@launch
+            if (ready.epgList.isEmpty()) return@launch
+            val iptvSource = Configs.iptvSourceCurrent
+            val sources = EpgSourceCatalog.resolve(
+                iptvSource, Configs.epgSourceList, Configs.epgSourceCurrent,
+            )
+            saveStartupSnapshot(iptvSource.url, sources, ready.filteredChannelGroupList, ready.epgList)
+        }
+    }
+
+    private suspend fun saveStartupSnapshot(
+        iptvSourceUrl: String,
+        sources: List<EpgSource>,
+        filteredChannelGroupList: ChannelGroupList,
+        guide: EpgList,
+    ) {
+        if (iptvSourceUrl.isBlank() || sources.isEmpty() || guide.isEmpty()) return
+        val priorityChannels = withContext(Dispatchers.Default) {
+            buildList {
+                addAll(Configs.iptvChannelFavoriteList.map { it.channel })
+                addAll(Configs.iptvChannelHistory.value.take(30).map { it.channel })
+                val lastPlay = Configs.iptvChannelLastPlay
+                if (lastPlay.name.isNotBlank()) add(lastPlay)
+                addAll(filteredChannelGroupList.channelList.take(80))
+            }
+        }
+        EpgStartupSnapshotStore.write(
+            iptvSourceUrl = iptvSourceUrl,
+            sources = sources,
+            guide = guide,
+            priorityChannels = priorityChannels,
+        )
     }
 
     private suspend fun mergeEpgMetadata() = withContext(Dispatchers.Default) {
@@ -393,15 +539,19 @@ class MainViewModel : ViewModel() {
 }
 
 sealed interface MainUiState {
+    val epgList: EpgList
+        get() = EpgList()
+
     data class Loading(
         val message: String? = null,
         val showProgress: Boolean = message != null,
+        override val epgList: EpgList = EpgList(),
     ) : MainUiState
     data class Error(val message: String? = null) : MainUiState
     data class Ready(
         val channelGroupList: ChannelGroupList = ChannelGroupList(),
         val filteredChannelGroupList: ChannelGroupList = ChannelGroupList(),
-        val epgList: EpgList = EpgList(),
+        override val epgList: EpgList = EpgList(),
     ) : MainUiState
 }
 

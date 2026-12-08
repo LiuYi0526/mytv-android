@@ -2,6 +2,7 @@ package top.yogiczy.mytv.tv.ui.screensold.subtitletracks.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -12,10 +13,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ListItem
+import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.RadioButton
 import androidx.tv.material3.Text
 import kotlinx.coroutines.flow.distinctUntilChanged
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.translation.SubtitleTranslationMode
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import top.yogiczy.mytv.tv.ui.utils.focusOnLaunchedSaveable
 import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
@@ -28,11 +31,17 @@ fun SubtitleTrackItemList(
     trackListProvider: () -> List<VideoPlayer.Metadata.Subtitle> = { emptyList() },
     onSelected: (VideoPlayer.Metadata.Subtitle?) -> Unit = {},
     onUserAction: () -> Unit = {},
+    showDefault: Boolean = false,
+    translationMode: SubtitleTranslationMode? = null,
+    onTranslationModeChanged: (SubtitleTranslationMode) -> Unit = {},
 ) {
     val trackList = trackListProvider()
+    val activeTrack = trackList.indexOfFirst { it.isSelected == true }
+    val closed = activeTrack < 0
+    val defaultOff = showDefault && trackList.none { it.isDefault }
 
     val listState =
-        rememberLazyListState(max(0, trackList.indexOfFirst { it.isSelected == true } - 2))
+        rememberLazyListState(max(0, activeTrack - 2))
 
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }
@@ -50,15 +59,15 @@ fun SubtitleTrackItemList(
             ListItem(
                 modifier = modifier
                     .ifElse(
-                        trackList.all { it.isSelected != true },
+                        closed,
                         Modifier.focusOnLaunchedSaveable()
                     )
                     .handleKeyEvents(onSelect = { onSelected(null) }),
                 selected = false,
                 onClick = {},
-                headlineContent = { Text("关闭") },
+                headlineContent = { SubtitleOptionTitle("关闭", defaultOff) },
                 trailingContent = {
-                    RadioButton(selected = trackList.all { it.isSelected != true }, onClick = {})
+                    RadioButton(selected = closed, onClick = { onSelected(null) })
                 },
             )
         }
@@ -67,7 +76,27 @@ fun SubtitleTrackItemList(
             SubtitleTrackItem(
                 trackProvider = { track },
                 onSelected = { onSelected(track) },
+                showDefault = showDefault,
             )
+        }
+
+        if (translationMode != null) {
+            item {
+                Text("字幕翻译", modifier = Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.titleSmall)
+            }
+            items(SubtitleTranslationMode.entries, key = { it.name }) { mode ->
+                val select = {
+                    onUserAction()
+                    onTranslationModeChanged(mode)
+                }
+                ListItem(
+                    modifier = Modifier.handleKeyEvents(onSelect = select),
+                    selected = mode == translationMode,
+                    onClick = {},
+                    headlineContent = { Text(mode.title) },
+                    trailingContent = { RadioButton(selected = mode == translationMode, onClick = select) },
+                )
+            }
         }
     }
 }
