@@ -58,7 +58,8 @@ fun SettingsEpgSourceScreen(
     onSetCurrent: (EpgSource) -> Unit = {},
     onDelete: (EpgSource) -> Unit = {},
     onClearCache: (EpgSource) -> Unit = {},
-    onUpdate: suspend (EpgSource, (EpgUpdateProgress) -> Unit) -> Unit = { _, _ -> },
+    updateProgressProvider: (EpgSource) -> EpgUpdateProgress? = { null },
+    onUpdate: (EpgSource) -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
     val sources = epgSourceListProvider()
@@ -110,7 +111,8 @@ fun SettingsEpgSourceScreen(
                         selectedUrl = null
                     },
                     onClearCache = { selected?.let(onClearCache) },
-                    onUpdate = { progress -> selected?.let { onUpdate(it, progress) } },
+                    updateProgress = selected?.let(updateProgressProvider),
+                    onUpdate = { selected?.let(onUpdate) },
                     onBackPressed = detailBack,
                 )
             }
@@ -119,9 +121,11 @@ fun SettingsEpgSourceScreen(
     }
 
     val padding = rememberChildPadding()
+    val updatingSources = sources.filter { updateProgressProvider(it) != null }
     var cacheInfo by remember { mutableStateOf<Map<EpgSource, EpgSourceCacheInfo?>>(emptyMap()) }
-    LaunchedEffect(sources) {
+    LaunchedEffect(sources, updatingSources) {
         for (source in sources) {
+            if (source in updatingSources) continue
             cacheInfo = cacheInfo + (source to EpgRepository(source).getCachedInfo())
         }
     }

@@ -6,6 +6,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -30,10 +31,17 @@ class SnackbarUIState(
 
     private var messageJob: Job? = null
     private var pendingId: String? = null
+    private val _stackedMessages = mutableStateListOf<SnackbarData>()
+    val stackedMessages: List<SnackbarData> get() = _stackedMessages
+    private val stackedTimers = mutableMapOf<String, Job>()
 
     fun show(text: String, data: SnackbarData = SnackbarData()) {
         // Callers also include IO jobs; serialize ownership and animations on the UI scope.
         coroutineScope.launch {
+            if (data.stacked) {
+                showStacked(data.copy(text = text))
+                return@launch
+            }
             messageJob?.cancel()
             pendingId = data.id
             messageJob = launch {
@@ -52,9 +60,29 @@ class SnackbarUIState(
         }
     }
 
+    private fun showStacked(data: SnackbarData) {
+        stackedTimers.remove(data.id)?.cancel()
+        val index = _stackedMessages.indexOfFirst { it.id == data.id }
+        if (data.duration <= 0) {
+            if (index >= 0) _stackedMessages.removeAt(index)
+            return
+        }
+        if (index >= 0) _stackedMessages[index] = data
+        else _stackedMessages.add(data)
+        if (data.duration != Long.MAX_VALUE) {
+            stackedTimers[data.id] = coroutineScope.launch {
+                delay(data.duration)
+                stackedTimers.remove(data.id)
+                _stackedMessages.removeAll { it.id == data.id }
+            }
+        }
+    }
+
     /** Only the owner of this message can dismiss it, including a pending animation. */
     fun dismiss(id: String) {
         coroutineScope.launch {
+            stackedTimers.remove(id)?.cancel()
+            _stackedMessages.removeAll { it.id == id }
             if (pendingId != id) return@launch
             messageJob?.cancel()
             pendingId = null
@@ -90,6 +118,7 @@ data class SnackbarData(
     val type: SnackbarType = SnackbarType.DEFAULT,
     val duration: Long = DEFAULT_DURATION,
     val id: String = UUID.randomUUID().toString(),
+    val stacked: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_DURATION = 2300L
@@ -128,6 +157,7 @@ object Snackbar {
         type: SnackbarType = SnackbarType.DEFAULT,
         duration: Long = 2300,
         id: String = UUID.randomUUID().toString(),
+        stacked: Boolean = false,
     ) {
         if (!SnackbarUIState.isInitialized()) return
 
@@ -143,6 +173,7 @@ object Snackbar {
                 type = type,
                 duration = duration,
                 id = id,
+                stacked = stacked,
             )
         )
     }

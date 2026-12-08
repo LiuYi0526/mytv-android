@@ -43,10 +43,11 @@ import kotlinx.coroutines.launch
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelFavoriteList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList
-import top.yogiczy.mytv.core.data.entities.epgsource.EpgSourceCatalog
+import top.yogiczy.mytv.core.data.entities.epgsource.EpgSource
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
 import top.yogiczy.mytv.core.data.repositories.epg.EpgRepository
+import top.yogiczy.mytv.core.data.repositories.epg.EpgUpdateProgress
 import top.yogiczy.mytv.core.data.repositories.iptv.IptvRepository
 import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.screen.components.AppScreen
@@ -103,6 +104,8 @@ fun SettingsScreen(
     toUpdateHistory: () -> Unit = {},
     onReload: () -> Unit = {},
     onBackPressed: () -> Unit = {},
+    epgUpdateProgressProvider: (EpgSource) -> EpgUpdateProgress? = { null },
+    onUpdateEpgSource: (EpgSource) -> Unit = {},
 ) {
     val coroutineScope = rememberCoroutineScope()
 
@@ -231,6 +234,8 @@ fun SettingsScreen(
                             onSetCurrentIptvSource = ::setCurrentIptvSource,
                             onDeleteIptvSource = ::deleteIptvSource,
                             onUpdateIptvSource = ::updateIptvSource,
+                            epgUpdateProgressProvider = epgUpdateProgressProvider,
+                            onUpdateEpgSource = onUpdateEpgSource,
                             toUpdateScreen = toUpdateScreen,
                             toUpdateHistory = toUpdateHistory,
                             onReload = onReload,
@@ -346,15 +351,8 @@ fun SettingsScreen(
                         SettingsEpgSourceScreen(
                             currentEpgSourceProvider = { settingsViewModel.epgSourceCurrent },
                             epgSourceListProvider = { settingsViewModel.epgSourceList },
-                            onUpdate = { source, progress ->
-                                EpgRepository(source).getEpgList(forceRefresh = true, onProgress = progress)
-                                val activeSources = EpgSourceCatalog.resolve(
-                                    settingsViewModel.iptvSourceCurrent,
-                                    settingsViewModel.epgSourceList,
-                                    settingsViewModel.epgSourceCurrent,
-                                )
-                                if (Configs.epgEnable && activeSources.any { it.url == source.url }) onReload()
-                            },
+                            updateProgressProvider = epgUpdateProgressProvider,
+                            onUpdate = onUpdateEpgSource,
                             onSave = { old, updated ->
                                 settingsViewModel.saveEpgSource(old, updated)
                                 Snackbar.show("节目单已保存")
@@ -504,6 +502,8 @@ internal fun SettingsSplitScreen(
     onSetCurrentIptvSource: (IptvSource) -> Unit = {},
     onDeleteIptvSource: (IptvSource) -> Unit = {},
     onUpdateIptvSource: suspend (IptvSource) -> Unit = {},
+    epgUpdateProgressProvider: (EpgSource) -> EpgUpdateProgress? = { null },
+    onUpdateEpgSource: (EpgSource) -> Unit = {},
     toUpdateScreen: () -> Unit = {},
     toUpdateHistory: () -> Unit = {},
     onReload: () -> Unit = {},
@@ -699,15 +699,8 @@ internal fun SettingsSplitScreen(
                             SettingsEpgSourceScreen(
                                 currentEpgSourceProvider = { settingsViewModel.epgSourceCurrent },
                                 epgSourceListProvider = { settingsViewModel.epgSourceList },
-                                onUpdate = { source, progress ->
-                                    EpgRepository(source).getEpgList(forceRefresh = true, onProgress = progress)
-                                    val activeSources = EpgSourceCatalog.resolve(
-                                        settingsViewModel.iptvSourceCurrent,
-                                        settingsViewModel.epgSourceList,
-                                        settingsViewModel.epgSourceCurrent,
-                                    )
-                                    if (Configs.epgEnable && activeSources.any { it.url == source.url }) onReload()
-                                },
+                                updateProgressProvider = epgUpdateProgressProvider,
+                                onUpdate = onUpdateEpgSource,
                                 onSave = { old, updated ->
                                     settingsViewModel.saveEpgSource(old, updated)
                                     Snackbar.show("节目单已保存")

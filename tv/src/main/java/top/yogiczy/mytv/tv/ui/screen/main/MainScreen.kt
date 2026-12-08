@@ -408,6 +408,7 @@ fun MainScreen(
                     navArgument(SettingsScreen.START_DESTINATION) { type = NavType.StringType }
                 ),
             ) { backStackEntry ->
+                val manualEpgProgress by mainViewModel.manualEpgProgress.collectAsState()
                 SettingsScreen(
                     startDestinationProvider = {
                         val startDestination =
@@ -420,6 +421,8 @@ fun MainScreen(
                     latestVersionProvider = { updateViewModel.latestRelease.version },
                     toUpdateScreen = { checkUpdate(quiet = false) },
                     toUpdateHistory = { navController.navigateSingleTop(Screens.UpdateHistory()) },
+                    epgUpdateProgressProvider = { manualEpgProgress[it.url] },
+                    onUpdateEpgSource = mainViewModel::updateEpgSource,
                     onReload = { reload() },
                     onBackPressed = {
                         // At the root, navigateUp() may relaunch the graph's start destination.
@@ -431,11 +434,14 @@ fun MainScreen(
             }
 
             composable(Screens.About()) {
+                val manualEpgProgress by mainViewModel.manualEpgProgress.collectAsState()
                 SettingsScreen(
                     startDestinationProvider = { SettingsCategories.ABOUT.name },
                     latestVersionProvider = { updateViewModel.latestRelease.version },
                     toUpdateScreen = { checkUpdate(quiet = false) },
                     toUpdateHistory = { navController.navigateSingleTop(Screens.UpdateHistory()) },
+                    epgUpdateProgressProvider = { manualEpgProgress[it.url] },
+                    onUpdateEpgSource = mainViewModel::updateEpgSource,
                     onBackPressed = { navController.navigateUp() },
                 )
             }

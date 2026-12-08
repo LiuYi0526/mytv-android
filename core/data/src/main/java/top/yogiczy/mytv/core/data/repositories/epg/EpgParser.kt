@@ -10,12 +10,19 @@ import java.io.InputStream
 import kotlin.time.measureTimedValue
 
 object EpgParser : Loggable("EpgParser") {
-    suspend fun fromXml(inputStream: InputStream): EpgList = withContext(Dispatchers.IO) {
+    suspend fun fromXml(inputStream: InputStream, logStages: Boolean = false): EpgList = withContext(Dispatchers.IO) {
         try {
             log.d("开始解析节目单xml...")
+            val onTiming = if (logStages) { timing: XmltvParser.Timing ->
+                log.i(
+                    "XMLTV 分段计时 xmlScanUs=${timing.scanNanos / 1_000} textUs=${timing.textNanos / 1_000} " +
+                        "timestampUs=${timing.timestampNanos / 1_000} buildUs=${timing.buildNanos / 1_000} " +
+                        "sortedChannels=${timing.channelsNeedingSort}/${timing.channelsWithProgrammes}",
+                )
+            } else null
             val result = measureTimedValue {
                 inputStream.use { stream ->
-                    XmltvParser(Xml.newPullParser(), ChannelAlias::standardChannelName).parse(stream)
+                    XmltvParser(Xml.newPullParser(), ChannelAlias::standardChannelName).parse(stream, onTiming)
                 }
             }
             log.i("节目单xml解析完成", null, result.duration)

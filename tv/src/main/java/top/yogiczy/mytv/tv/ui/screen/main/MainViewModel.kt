@@ -19,9 +19,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import top.yogiczy.mytv.core.data.entities.channel.ChannelFavoriteList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList
@@ -35,9 +39,11 @@ import top.yogiczy.mytv.core.data.entities.epgsource.EpgSource
 import top.yogiczy.mytv.core.data.entities.epgsource.EpgSourceCatalog
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
 import top.yogiczy.mytv.core.data.network.HttpException
+import top.yogiczy.mytv.core.data.repositories.epg.EpgCacheStore
 import top.yogiczy.mytv.core.data.repositories.epg.EpgRepository
 import top.yogiczy.mytv.core.data.repositories.epg.EpgHistoryRetention
 import top.yogiczy.mytv.core.data.repositories.epg.EpgStartupSnapshotStore
+import top.yogiczy.mytv.core.data.repositories.epg.EpgUpdateProgress
 import top.yogiczy.mytv.core.data.repositories.iptv.IptvRepository
 import top.yogiczy.mytv.core.data.utils.ChannelAlias
 import top.yogiczy.mytv.core.data.utils.ChannelUtil
@@ -47,6 +53,7 @@ import top.yogiczy.mytv.tv.sync.CloudSyncData
 import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.material.SnackbarType
 import top.yogiczy.mytv.tv.ui.utils.Configs
+import top.yogiczy.mytv.tv.ui.utils.label
 import java.util.Collections
 import java.util.IdentityHashMap
 import java.util.UUID
@@ -56,6 +63,9 @@ class MainViewModel : ViewModel() {
         MainUiState.Loading(epgList = EpgList(isInitializing = shouldInitializeEpg()))
     )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
+    private val _manualEpgProgress = MutableStateFlow<Map<String, EpgUpdateProgress>>(emptyMap())
+    val manualEpgProgress = _manualEpgProgress.asStateFlow()
+    private val manualEpgPublishMutex = Mutex()
 
     private var _lastJob: Job? = null
     private var _snapshotSaveJob: Job? = null
@@ -121,7 +131,7 @@ class MainViewModel : ViewModel() {
                     // A new channel list must not receive results filtered for the old list.
                     epgJob?.cancelAndJoin()
                     epgJob = launch {
-                        refreshEpg(onPublished = { fullEpgPublished = true })
+                        refreshEpg(showDownloadNotice = true, onPublished = { fullEpgPublished = true })
                         mergeEpgMetadata()
                     }
                 }
@@ -164,7 +174,7 @@ class MainViewModel : ViewModel() {
                     showingRefresh = true
                     Snackbar.show(
                         "正在刷新订阅源：${source.name}", leadingLoading = true,
-                        duration = Long.MAX_VALUE, id = refreshMessageId,
+                        duration = Long.MAX_VALUE, id = refreshMessageId, stacked = true,
                     )
                 } else {
                     _uiState.value = MainUiState.Loading("加载订阅源", epgList = earlyEpgProvider())
@@ -176,7 +186,7 @@ class MainViewModel : ViewModel() {
                     if (_uiState.value is MainUiState.Ready) {
                         Snackbar.show(
                             "订阅源刷新失败，继续使用缓存", type = SnackbarType.ERROR,
-                            id = refreshMessageId,
+                            id = refreshMessageId, stacked = true,
                         )
                         showingRefresh = false
                     } else {
@@ -197,7 +207,7 @@ class MainViewModel : ViewModel() {
                     onChannelsLoaded()
                 }
             if (showingRefresh) {
-                Snackbar.show("订阅源刷新完成：${source.name}", id = refreshMessageId)
+                Snackbar.show("订阅源刷新完成：${source.name}", id = refreshMessageId, stacked = true)
                 showingRefresh = false
             }
         } finally {
@@ -280,7 +290,12 @@ class MainViewModel : ViewModel() {
             }
         }
 
-    private suspend fun refreshEpg(onPublished: () -> Unit = {}) {
+    private suspend fun refreshEpg(
+        showDownloadNotice: Boolean = false,
+        cachedOnly: Boolean = false,
+        committedGuide: EpgCacheStore.CachedGuide? = null,
+        onPublished: () -> Unit = {},
+    ) {
         if (!Configs.epgEnable) {
             val ready = _uiState.value as? MainUiState.Ready
             if (ready != null && (ready.epgList.isNotEmpty() || ready.epgList.isInitializing)) {
@@ -340,14 +355,16 @@ class MainViewModel : ViewModel() {
             repositories.mapIndexed { index, repository ->
                 async {
                     startupEpgJobs[sources[index]]?.join()
-                    repository.getCachedGuide(refreshHour, selectionKey = selectionKey, select = ::select)
+                    repository.getCachedGuide(
+                        refreshHour, selectionKey = selectionKey, committedGuide = committedGuide, select = ::select,
+                    )
                 }
             }.awaitAll()
         }.toMutableList()
         cachedGuides.forEachIndexed { index, cached ->
             guides[index] = cached?.guide
         }
-        val pending = repositories.indices.filter { index ->
+        val pending = if (cachedOnly) emptyList() else repositories.indices.filter { index ->
             val source = sources[index]
             val cached = cachedGuides[index]
             when {
@@ -375,19 +392,46 @@ class MainViewModel : ViewModel() {
                 val repository = repositories[index]
                 val displayed = cachedGuides[index]
                 cachedGuides[index] = null
+                suspend fun loadGuide(checkHttpOnStartup: Boolean = false): EpgList {
+                    var noticeId: String? = null
+                    try {
+                        return coroutineScope {
+                            repository.getEpgList(
+                                refreshHour,
+                                displayed = displayed,
+                                checkHttpOnStartup = checkHttpOnStartup,
+                                selectionKey = selectionKey,
+                                select = ::select,
+                                onProgress = { progress ->
+                                    // DOWNLOADING starts after HTTP and gzip validation, before the body is read.
+                                    if (showDownloadNotice && progress.stage == EpgUpdateProgress.Stage.DOWNLOADING &&
+                                        progress.bytesRead == 0L
+                                    ) {
+                                        launch {
+                                            if (noticeId == null) {
+                                                val id = "epg-refresh-${UUID.randomUUID()}"
+                                                noticeId = id
+                                                Snackbar.show(
+                                                    "正在刷新节目单：${source.name}", leadingLoading = true,
+                                                    duration = Long.MAX_VALUE, id = id, stacked = true,
+                                                )
+                                            }
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                    } finally {
+                        noticeId?.let(Snackbar::dismiss)
+                    }
+                }
                 try {
                     guides[index] = if (source in initialSources && checkedStartupEpgSources.add(source)) {
                         // A playlist reload may replace the channel projection during this check.
                         // Let the request finish so the next projection can read the updated cache.
                         val job = viewModelScope.async(start = CoroutineStart.LAZY) {
                             try {
-                                repository.getEpgList(
-                                    refreshHour,
-                                    displayed = displayed,
-                                    checkHttpOnStartup = displayed?.hasHttpValidator == true,
-                                    selectionKey = selectionKey,
-                                    select = ::select,
-                                )
+                                loadGuide(checkHttpOnStartup = displayed?.hasHttpValidator == true)
                             } finally {
                                 startupEpgJobs.remove(source)
                             }
@@ -395,12 +439,7 @@ class MainViewModel : ViewModel() {
                         startupEpgJobs[source] = job
                         job.await()
                     } else {
-                        repository.getEpgList(
-                            refreshHour,
-                            displayed = displayed,
-                            selectionKey = selectionKey,
-                            select = ::select,
-                        )
+                        loadGuide()
                     }
                     remainingUncached.remove(index)
                 } catch (ex: CancellationException) {
@@ -424,6 +463,53 @@ class MainViewModel : ViewModel() {
             Snackbar.show("节目单获取失败，请检查网络连接", type = SnackbarType.ERROR)
         }.collect { stillLoadingUncached -> publish(initializing = stillLoadingUncached) }
         settleInitializingIfNeeded()
+    }
+
+    fun updateEpgSource(source: EpgSource) {
+        val initialProgress = EpgUpdateProgress()
+        val previous = _manualEpgProgress.getAndUpdate { current ->
+            if (source.url in current) current else current + (source.url to initialProgress)
+        }
+        if (source.url in previous) return
+
+        viewModelScope.launch {
+            val noticeId = "epg-manual-refresh-${UUID.randomUUID()}"
+            fun report(progress: EpgUpdateProgress) {
+                _manualEpgProgress.update { it + (source.url to progress) }
+                Snackbar.show(
+                    "正在刷新节目单：${source.name}\n${progress.label()}",
+                    leadingLoading = true, duration = Long.MAX_VALUE, id = noticeId, stacked = true,
+                )
+            }
+            try {
+                report(initialProgress)
+                val committedGuide = EpgRepository(source, Configs.epgPastDays).refreshGuide(
+                    onProgress = { if (it.stage != EpgUpdateProgress.Stage.COMPLETE) report(it) },
+                )
+                manualEpgPublishMutex.withLock {
+                    _lastJob?.join()
+                    val activeSources = EpgSourceCatalog.resolve(
+                        Configs.iptvSourceCurrent, Configs.epgSourceList, Configs.epgSourceCurrent,
+                    )
+                    if (Configs.epgEnable && activeSources.any { it.url == source.url }) {
+                        report(EpgUpdateProgress(EpgUpdateProgress.Stage.LOADING))
+                        refreshEpg(cachedOnly = true, committedGuide = committedGuide)
+                        mergeEpgMetadata()
+                    }
+                }
+                Snackbar.show("节目单已更新：${source.name}", id = noticeId, stacked = true)
+            } catch (ex: CancellationException) {
+                Snackbar.dismiss(noticeId)
+                throw ex
+            } catch (ex: Exception) {
+                Snackbar.show(
+                    "更新失败：${ex.message ?: "请稍后重试"}", type = SnackbarType.ERROR,
+                    id = noticeId, stacked = true,
+                )
+            } finally {
+                _manualEpgProgress.update { it - source.url }
+            }
+        }
     }
 
     suspend fun refreshEpgRetention() {

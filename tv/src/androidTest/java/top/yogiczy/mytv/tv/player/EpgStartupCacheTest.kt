@@ -1,5 +1,7 @@
 package top.yogiczy.mytv.tv.player
 
+import android.util.AtomicFile
+import android.util.Log
 import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -8,6 +10,7 @@ import java.io.Closeable
 import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.security.MessageDigest
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -22,6 +25,7 @@ import java.util.zip.Deflater
 import java.util.zip.GZIPOutputStream
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
@@ -31,8 +35,10 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToStream
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -62,12 +68,70 @@ import top.yogiczy.mytv.core.data.repositories.epg.EpgUpdateProgress
 import top.yogiczy.mytv.core.data.repositories.iptv.IptvRepository
 import top.yogiczy.mytv.core.data.utils.Globals
 import top.yogiczy.mytv.core.data.utils.SP
+import top.yogiczy.mytv.tv.ui.material.SnackbarData
+import top.yogiczy.mytv.tv.ui.material.SnackbarUIState
 import top.yogiczy.mytv.tv.ui.screen.main.MainUiState
 import top.yogiczy.mytv.tv.ui.screen.main.MainViewModel
 import top.yogiczy.mytv.tv.ui.utils.Configs
 
 @RunWith(AndroidJUnit4::class)
 class EpgStartupCacheTest {
+    @Test fun compactOffsetDatesMatchTheLegacyFormatAndOnlyDisorderedSchedulesNeedReordering() = runBlocking {
+        val xml = """
+            <tv>
+              <programme channel="ordered" start="20240229080000 +0800"><title>First</title></programme>
+              <programme channel="mixed" start="20240229020000Z" stop="20240229030000Z"><title>Later</title></programme>
+              <programme channel="ordered" start="20240229090000 +08:00" stop="20240229100000 +0800"><title>Second</title></programme>
+              <programme channel="mixed" start="20240229080000 +08:00" stop="20240229090000 +0800"><title>Earlier</title></programme>
+              <programme channel="mixed" start="20240230080000 +0800" stop="20240301090000 +0800"><title>Invalid</title></programme>
+            </tv>
+        """.trimIndent()
+        val guide = EpgParser.fromXml(xml.byteInputStream())
+        val ordered = guide.first { it.channelId == "ordered" }.programmeList
+        val mixed = guide.first { it.channelId == "mixed" }.programmeList
+        assertEquals(listOf("First", "Second"), ordered.map { it.title })
+        assertEquals(listOf("Earlier", "Later"), mixed.map { it.title })
+        assertEquals(ordered[0].startAt, mixed[0].startAt)
+        assertEquals(ordered[1].startAt, ordered[0].endAt)
+        assertEquals(mixed[1].startAt, ordered[1].endAt)
+    }
+
+    @Test fun startupShowsRefreshNoticeOnlyAfterDownloadBeginsAndDismissesItOnCompletion() = runBlocking {
+        withRefreshSnackbar { snackbar ->
+            GuideServer("").use { server ->
+                server.setReply(xml("New guide").toByteArray(), headers = mapOf("ETag" to "\"v2\""))
+                server.holdBody()
+                startup(server) { model, _, jobs ->
+                    withTimeout(10_000) { server.requested.await() }
+                    assertEquals("Old guide", model.uiState.value.title())
+                    withContext(Dispatchers.Main) {
+                        assertTrue(snackbar.stackedMessages.isEmpty())
+                        snackbar.show("正在刷新订阅源", SnackbarData(id = "subscription", duration = Long.MAX_VALUE, stacked = true))
+                    }
+
+                    server.respond()
+                    withTimeout(5_000) {
+                        while (!withContext(Dispatchers.Main) { snackbar.stackedMessages.size == 2 }) delay(10)
+                    }
+                    withContext(Dispatchers.Main) {
+                        val (subscription, epg) = snackbar.stackedMessages
+                        assertEquals("subscription", subscription.id)
+                        assertTrue(epg.text.startsWith("正在刷新节目单："))
+                        assertTrue(epg.leadingLoading)
+                    }
+                    assertEquals("Old guide", model.uiState.value.title())
+
+                    server.sendBody()
+                    withTimeout(10_000) { jobs.joinAll() }
+                    assertEquals("New guide", model.uiState.value.title())
+                    withContext(Dispatchers.Main) {
+                        assertEquals(listOf("subscription"), snackbar.stackedMessages.map { it.id })
+                    }
+                }
+            }
+        }
+    }
+
     @Test fun updatedXmlRetainsMissingHistoryAcrossCacheReadsAndRevalidation() = runBlocking {
         withValidatedGuide { server, repository, _, _ ->
             val historical = programmeXml("Five days ago", today.minusDays(5))
@@ -94,6 +158,125 @@ class EpgStartupCacheTest {
 
             val shorter = EpgRepository(server.source, pastDays = 1).getCachedGuide(0) { it }
             assertEquals("New guide", requireNotNull(shorter).guide.title())
+        }
+    }
+
+    @Test fun recordsGzippedGuideRefreshStageDurations() = runBlocking {
+        withValidatedGuide { server, repository, cache, _ ->
+            val channels = 1_000
+            val programmesPerChannel = 120
+            val firstStart = today.minusDays(1).atStartOfDay(ZoneId.systemDefault())
+            val formatter = DateTimeFormatter.ofPattern("yyyyMMddHHmmss Z", Locale.ROOT)
+            val times = List(programmesPerChannel + 1) { firstStart.plusMinutes(it * 30L).format(formatter) }
+            val output = ByteArrayOutputStream()
+            GZIPOutputStream(output).bufferedWriter().use { writer ->
+                writer.write("<tv>")
+                repeat(channels) { channel ->
+                    writer.write("<channel id=\"c$channel\"><display-name>Channel $channel</display-name></channel>")
+                    repeat(programmesPerChannel) { programme ->
+                        writer.write(
+                            "<programme channel=\"c$channel\" start=\"${times[programme]}\" stop=\"${times[programme + 1]}\">" +
+                                "<title>Programme $programme</title><desc>Schedule description for channel $channel.</desc></programme>",
+                        )
+                    }
+                }
+                writer.write("</tv>")
+            }
+            val body = output.toByteArray()
+            server.setReply(body)
+            val expectedCount = channels * programmesPerChannel
+            assertEquals(expectedCount, repository.getEpgList(forceRefresh = true).sumOf { it.programmeList.size })
+
+            val marks = mutableMapOf<EpgUpdateProgress.Stage, Long>()
+            val refreshed = repository.refreshGuide(
+                onProgress = { marks.putIfAbsent(it.stage, System.nanoTime()) },
+            )
+            assertEquals(expectedCount, refreshed.guide.sumOf { it.programmeList.size })
+            fun select(guide: EpgList) = EpgList(guide.take(20))
+            val reading = System.nanoTime()
+            val selected = requireNotNull(repository.getCachedGuide(0, select = ::select))
+            val selectedAt = System.nanoTime()
+            assertEquals(20 * programmesPerChannel, selected.guide.sumOf { it.programmeList.size })
+            val fromMemory = requireNotNull(repository.getCachedGuide(0, committedGuide = refreshed, select = ::select))
+            val selectedFromMemoryAt = System.nanoTime()
+            assertEquals(selected.guide, fromMemory.guide)
+            val (preparing, downloading, parsing, saving, complete) = listOf(
+                EpgUpdateProgress.Stage.PREPARING,
+                EpgUpdateProgress.Stage.DOWNLOADING,
+                EpgUpdateProgress.Stage.PARSING,
+                EpgUpdateProgress.Stage.SAVING,
+                EpgUpdateProgress.Stage.COMPLETE,
+            ).map(marks::getValue)
+            fun millis(start: Long, end: Long) = TimeUnit.NANOSECONDS.toMillis(end - start)
+            Log.i(
+                "EpgRefreshTiming",
+                "programmes=$expectedCount gzipBytes=${body.size} connectMs=${millis(preparing, downloading)} " +
+                    "downloadMs=${millis(downloading, parsing)} parseAndMergeMs=${millis(parsing, saving)} " +
+                    "saveMs=${millis(saving, complete)} totalMs=${millis(preparing, complete)} " +
+                    "readAndSelectMs=${millis(reading, selectedAt)} " +
+                    "inMemorySelectMs=${millis(selectedAt, selectedFromMemoryAt)}",
+            )
+            compareAtomicWrites(cache, refreshed.guide)
+        }
+    }
+
+    @OptIn(ExperimentalSerializationApi::class)
+    private fun compareAtomicWrites(cache: File, guide: EpgList) {
+        val file = File(cache.path + ".write-timing")
+        val atomic = AtomicFile(file)
+        fun checksum(input: File): ByteArray {
+            val digest = MessageDigest.getInstance("SHA-256")
+            input.inputStream().use { stream ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val count = stream.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            return digest.digest()
+        }
+        val expected = checksum(cache)
+
+        fun sample(buffered: Boolean, round: Int) {
+            val output = atomic.startWrite()
+            val start = System.nanoTime()
+            val commitStart: Long
+            val committed: Long
+            try {
+                // Compare the previous direct stream and the new buffered stream on the same file.
+                val sink = if (buffered) output.buffered(64 * 1024) else output
+                Globals.json.encodeToStream(guide, sink)
+                if (buffered) sink.flush()
+                commitStart = System.nanoTime()
+                atomic.finishWrite(output)
+                committed = System.nanoTime()
+            } catch (failure: Throwable) {
+                atomic.failWrite(output)
+                throw failure
+            }
+            assertArrayEquals(expected, checksum(file))
+            if (round > 0) {
+                Log.i(
+                    "EpgAtomicWriteTiming",
+                    "round=$round buffered=$buffered bytes=${file.length()} " +
+                        "encodeWriteUs=${TimeUnit.NANOSECONDS.toMicros(commitStart - start)} " +
+                        "syncCommitUs=${TimeUnit.NANOSECONDS.toMicros(committed - commitStart)}",
+                )
+            }
+        }
+        try {
+            cache.copyTo(file)
+            sample(buffered = false, round = 0)
+            sample(buffered = true, round = 0)
+            // Alternate the first writer in each timed pair.
+            for (round in 1..4) {
+                val bufferedFirst = round % 2 == 0
+                sample(bufferedFirst, round)
+                sample(!bufferedFirst, round)
+            }
+        } finally {
+            atomic.delete()
         }
     }
 
@@ -161,17 +344,24 @@ class EpgStartupCacheTest {
     }
 
     @Test fun freshLastModifiedGuideChecksAtStartupAndKeepsCacheOn304() = runBlocking {
-        GuideServer("").use { server ->
-            startup(server, expired = false, prepareCache = { repository ->
-                server.setReply(xml("Old guide").toByteArray(), headers = mapOf("Last-Modified" to lastModified))
-                server.respond()
-                repository.getEpgList()
-                server.setReply(status = 304)
-            }) { model, _, jobs ->
-                withTimeout(10_000) { jobs.joinAll() }
-                assertEquals("Old guide", model.uiState.value.title())
-                assertEquals(2, server.requests.get())
-                assertEquals(lastModified, server.lastRequest["if-modified-since"])
+        withRefreshSnackbar { snackbar ->
+            GuideServer("").use { server ->
+                startup(server, expired = false, prepareCache = { repository ->
+                    server.setReply(xml("Old guide").toByteArray(), headers = mapOf("Last-Modified" to lastModified))
+                    server.respond()
+                    repository.getEpgList()
+                    server.setReply(status = 304)
+                }) { model, _, jobs ->
+                    withTimeout(10_000) { jobs.joinAll() }
+                    assertEquals("Old guide", model.uiState.value.title())
+                    assertEquals(2, server.requests.get())
+                    assertEquals(lastModified, server.lastRequest["if-modified-since"])
+                    withContext(Dispatchers.Main) {
+                        assertFalse(snackbar.visible)
+                        assertTrue(snackbar.stackedMessages.isEmpty())
+                        assertEquals("", snackbar.currentData.text)
+                    }
+                }
             }
         }
     }
@@ -291,6 +481,7 @@ class EpgStartupCacheTest {
             assertNull(server.lastRequest["if-modified-since"])
             assertEquals(updatedAt, cache.lastModified())
             assertEquals(rawUpdatedAt, raw.lastModified())
+            assertFalse(EpgUpdateProgress.Stage.DOWNLOADING in stages)
             assertFalse(EpgUpdateProgress.Stage.PARSING in stages)
             assertFalse(requireNotNull(repository.getCachedGuide(0) { it }).expired)
             assertEquals("Old guide", repository.getEpgList().title())
@@ -426,7 +617,7 @@ class EpgStartupCacheTest {
                 select = { guide -> EpgList(guide.filter { it.channelId == "test" }) },
             )
             assertEquals(listOf("Primary show"), initial.map { it.programmeList.single().title })
-            assertTrue(projectionFile(cache).isFile)
+            withTimeout(5_000) { while (!projectionFile(cache).isFile) delay(10) }
 
             val fromProjection = requireNotNull(
                 repository.getCachedGuide(0, selectionKey = keyOne) {
@@ -439,6 +630,36 @@ class EpgStartupCacheTest {
                 repository.getCachedGuide(0, selectionKey = keyBoth) { guide -> guide }
             )
             assertEquals(2, expanded.guide.size)
+        }
+    }
+
+    @Test fun manualRefreshProjectsTheCommittedGuideInMemoryAndIgnoresItOnceSuperseded() = runBlocking {
+        withValidatedGuide { server, repository, cache, _ ->
+            server.setReply(xml("First guide").toByteArray())
+            val committed = repository.refreshGuide()
+            assertTrue(cache.isFile)
+
+            val selected = requireNotNull(
+                repository.getCachedGuide(0, selectionKey = "first-selection", committedGuide = committed) { guide ->
+                    assertSame(committed.guide, guide)
+                    guide
+                }
+            )
+            assertEquals("First guide", selected.guide.title())
+
+            server.setReply(xml("Later guide").toByteArray())
+            repository.refreshGuide()
+            val latest = requireNotNull(
+                repository.getCachedGuide(0, selectionKey = "latest-selection", committedGuide = committed) { it }
+            )
+            assertEquals("Later guide", latest.guide.title())
+            withTimeout(5_000) { while (!projectionFile(cache).isFile) delay(10) }
+            assertEquals(
+                "Later guide",
+                repository.getCachedGuide(0, selectionKey = "latest-selection") {
+                    error("Expected only the latest projection")
+                }?.guide?.title(),
+            )
         }
     }
 
@@ -541,6 +762,24 @@ class EpgStartupCacheTest {
         }
     }
 
+    private suspend fun withRefreshSnackbar(block: suspend (SnackbarUIState) -> Unit) {
+        val scope = CoroutineScope(Dispatchers.Main.immediate)
+        val state = SnackbarUIState(scope)
+        val previous = withContext(Dispatchers.Main) {
+            (if (SnackbarUIState.isInitialized()) SnackbarUIState.I else null).also {
+                SnackbarUIState.I = state
+            }
+        }
+        try {
+            block(state)
+        } finally {
+            withContext(Dispatchers.Main) {
+                if (previous != null) SnackbarUIState.I = previous
+                scope.cancel()
+            }
+        }
+    }
+
     private suspend fun verifyFailedRefresh(status: Int, body: String) {
         GuideServer(body, status).use { server ->
             startup(server) { model, cache, jobs ->
@@ -612,6 +851,7 @@ class EpgStartupCacheTest {
             verify(viewModel, cache, jobs)
         } finally {
             server.respond()
+            server.sendBody()
             val scope = model?.viewModelScope
             withContext(Dispatchers.Main) { scope?.cancel() }
             scope?.coroutineContext?.get(Job)?.join()
@@ -653,6 +893,7 @@ class EpgStartupCacheTest {
         private val received = CopyOnWriteArrayList<Map<String, String>>()
         private val socket = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
         private val gate = AtomicReference(CountDownLatch(1))
+        @Volatile private var bodyGate = CountDownLatch(0)
         val url = "http://127.0.0.1:${socket.localPort}/guide.xml"
         val source = EpgSource("EPG validation ${UUID.randomUUID()}", url)
         val requests = AtomicInteger()
@@ -682,6 +923,8 @@ class EpgStartupCacheTest {
                                 current.headers.forEach { (name, value) -> append("$name: $value\r\n") }
                                 append("\r\n")
                             }.toByteArray())
+                            flush()
+                            if (!bodyGate.await(10, TimeUnit.SECONDS)) return@use
                             write(current.bytes)
                             flush()
                         }
@@ -700,8 +943,12 @@ class EpgStartupCacheTest {
 
         fun respond() = gate.get().countDown()
 
+        fun holdBody() { bodyGate = CountDownLatch(1) }
+        fun sendBody() = bodyGate.countDown()
+
         override fun close() {
             respond()
+            sendBody()
             socket.close()
             worker.join(2_000)
         }

@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,26 +44,39 @@ fun SnackbarUI(
     val visible by rememberUpdatedState(state.visible)
 
     Box(modifier = Modifier.fillMaxSize()) {
-        AnimatedVisibility(
-            visible,
+        Column(
             modifier = modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 28.dp),
-            enter = fadeIn() + scaleIn(),
-            exit = fadeOut() + scaleOut(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            SnackbarContent(
-                text = currentData.text,
-                showLeadingIcon = currentData.showLeadingIcon,
-                leadingIcon = currentData.leadingIcon,
-                leadingLoading = currentData.leadingLoading,
-                showTrailingIcon = currentData.showTrailingIcon,
-                trailingIcon = currentData.trailingIcon,
-                trailingLoading = currentData.trailingLoading,
-                type = currentData.type,
-            )
+            state.stackedMessages.forEach { data ->
+                key(data.id) { SnackbarContent(data) }
+            }
+            AnimatedVisibility(
+                visible,
+                enter = fadeIn() + scaleIn(),
+                exit = fadeOut() + scaleOut(),
+            ) {
+                SnackbarContent(currentData)
+            }
         }
     }
+}
+
+@Composable
+private fun SnackbarContent(data: SnackbarData) {
+    SnackbarContent(
+        text = data.text,
+        showLeadingIcon = data.showLeadingIcon,
+        leadingIcon = data.leadingIcon,
+        leadingLoading = data.leadingLoading,
+        showTrailingIcon = data.showTrailingIcon,
+        trailingIcon = data.trailingIcon,
+        trailingLoading = data.trailingLoading,
+        type = data.type,
+    )
 }
 
 @Composable

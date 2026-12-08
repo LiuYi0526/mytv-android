@@ -164,15 +164,29 @@ class XmltvParserTest {
             Locale.setDefault(Locale.forLanguageTag("th-TH"))
             TimeZone.setDefault(TimeZone.getTimeZone("Asia/Shanghai"))
             val expected = 1_735_689_600_000L
+            val timestamps = XmltvParser.TimestampParser()
             for (time in listOf("20250101000000 +0000", "20250101080000+0800", "20241231190000 -05:00", "202501010000Z", "20250101", "20250101000000")) {
-                assertEquals(time, expected, XmltvParser.parseTime(time))
+                assertEquals(time, expected, timestamps.parse(time))
             }
             for (invalid in listOf("20250230000000Z", "20250101240000Z", "20250101000000 +0860", "20250101000000 +2500", "20250101000000 garbage", "", "20250101000")) {
-                assertNull(invalid, XmltvParser.parseTime(invalid))
+                assertNull(invalid, timestamps.parse(invalid))
             }
+            assertEquals(expected, timestamps.parse("20250101000000Z"))
+            assertEquals(expected, timestamps.parse("20250101080000+0800"))
         } finally {
             Locale.setDefault(oldLocale)
             TimeZone.setDefault(oldZone)
+        }
+    }
+
+    @Test
+    fun repeatedTimestampsUseTheFullTimestampIncludingTheOffset() {
+        val timestamps = XmltvParser.TimestampParser()
+        repeat(3) {
+            assertEquals(0L, timestamps.parse("19700101000000Z"))
+            assertEquals(-28_800_000L, timestamps.parse(" 19700101000000 +0800 "))
+            assertEquals(18_000_000L, timestamps.parse("19700101000000 -05:00"))
+            assertNull(timestamps.parse("19700101000000 +0860"))
         }
     }
 

@@ -5,9 +5,16 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
+import kotlin.time.measureTime
+import kotlin.time.measureTimedValue
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -21,6 +28,7 @@ import top.yogiczy.mytv.core.data.entities.epg.Epg
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
 import top.yogiczy.mytv.core.data.entities.epgsource.EpgSourceCacheInfo
 import top.yogiczy.mytv.core.data.utils.Globals
+import top.yogiczy.mytv.core.data.utils.Logger
 
 /** Stream the existing v3 cache format without allocating a whole-guide string. */
 @OptIn(ExperimentalSerializationApi::class)
@@ -28,7 +36,7 @@ class EpgCacheStore(private val file: File, private val json: Json = Globals.jso
     private val atomicFile = AtomicFile(file)
     private val validationFile = AtomicFile(File(file.path + ".validation"))
     private val projectionFile = AtomicFile(File(file.path + ".projection"))
-    private val mutex = synchronized(locks) { locks.getOrPut(file.absolutePath) { Mutex() } }
+    private val access = synchronized(caches) { caches.getOrPut(file.absolutePath) { Access() } }
 
     class CachedGuide internal constructor(
         val guide: EpgList,
@@ -36,6 +44,7 @@ class EpgCacheStore(private val file: File, private val json: Json = Globals.jso
         val hasHttpValidator: Boolean,
         internal val path: String,
         internal val stamp: GuideStamp,
+        internal val generation: Long,
     )
 
     @Serializable
@@ -46,6 +55,13 @@ class EpgCacheStore(private val file: File, private val json: Json = Globals.jso
 
     @Serializable
     private data class Projection(val stamp: GuideStamp, val selectionKey: String, val guide: EpgList)
+
+    private class Access {
+        val mutex = Mutex()
+        var generation = 0L
+        var pendingProjection: Projection? = null
+        var projectionJob: Job? = null
+    }
 
     internal suspend fun readInfo(xmlCache: File): EpgSourceCacheInfo? = withContext(Dispatchers.IO) {
         val stamp = fileStamp()
@@ -60,27 +76,22 @@ class EpgCacheStore(private val file: File, private val json: Json = Globals.jso
         refreshHour: Int,
         selectionKey: String? = null,
         retention: EpgHistoryRetention? = null,
+        committedGuide: CachedGuide? = null,
         select: (EpgList) -> EpgList,
-    ): CachedGuide? = mutex.withLock {
+    ): CachedGuide? = access.mutex.withLock {
         withContext(Dispatchers.IO) {
             val stamp = guideStamp() ?: return@withContext null
             val validation = readValidation(stamp)
             val checkedAt = validation?.checkedAt ?: stamp.modified
-            val projected = selectionKey?.let { readProjection(stamp, it) }
-            val selected = projected ?: run {
-                val guide = readGuide() ?: return@withContext null
-                select(guide).also { filtered ->
-                    if (selectionKey != null) {
-                        writeProjection(Projection(stamp, selectionKey, filtered))
-                    }
-                }
-            }
+            val fresh = committedGuide?.takeIf { it.matches(stamp) }?.guide
+            val selected = readSelection(stamp, selectionKey, select, fresh) ?: return@withContext null
             CachedGuide(
                 guide = retention?.trim(selected) ?: selected,
                 expired = EpgCachePolicy.isExpired(checkedAt, refreshHour),
                 hasHttpValidator = validation?.validators?.hasHttpValidator == true,
                 path = file.absolutePath,
                 stamp = stamp,
+                generation = access.generation,
             )
         }
     }
@@ -90,7 +101,7 @@ class EpgCacheStore(private val file: File, private val json: Json = Globals.jso
         forceRefresh: Boolean = false,
         onProgress: (EpgUpdateProgress) -> Unit = {},
         refresh: suspend () -> EpgList,
-    ): EpgList = revalidate(refreshHour, forceRefresh, onProgress) { _, _ -> EpgRefreshResult.Updated(refresh()) }
+    ): EpgList = revalidate(refreshHour, forceRefresh, onProgress) { _, _ -> EpgRefreshResult.Updated(refresh()) }.guide
 
     internal suspend fun revalidate(
         refreshHour: Int,
@@ -102,23 +113,18 @@ class EpgCacheStore(private val file: File, private val json: Json = Globals.jso
         select: (EpgList) -> EpgList = { it },
         retention: EpgHistoryRetention? = null,
         refresh: suspend (EpgValidators?, () -> Unit) -> EpgRefreshResult,
-    ): EpgList = mutex.withLock {
+    ): CachedGuide = access.mutex.withLock {
         withContext(Dispatchers.IO) {
             val stamp = if (forceRefresh) null else guideStamp()
             val validation = stamp?.let(::readValidation)
-            val alreadyLoaded = displayed?.takeIf { it.path == file.absolutePath && it.stamp == stamp }
+            val alreadyLoaded = displayed?.takeIf { stamp != null && it.matches(stamp) }
             var validators = validation?.validators
             val checkNow = checkHttpOnStartup && validators?.hasHttpValidator == true
             if (stamp != null && !checkNow && !EpgCachePolicy.isExpired(validation?.checkedAt ?: stamp.modified, refreshHour)) {
                 onProgress(EpgUpdateProgress(EpgUpdateProgress.Stage.LOADING))
                 val cached = alreadyLoaded?.guide
-                    ?: selectionKey?.let { readProjection(stamp, it) }
-                    ?: readGuide()?.let(select)?.also { filtered ->
-                        if (selectionKey != null) {
-                            writeProjection(Projection(stamp, selectionKey, filtered))
-                        }
-                    }
-                if (cached != null) return@withContext retention?.trim(cached) ?: cached
+                    ?: readSelection(stamp, selectionKey, select)
+                if (cached != null) return@withContext cachedGuide(retention?.trim(cached) ?: cached, stamp, validators)
                 validators = null
             }
             if (validators?.hasHttpValidator == false) {
@@ -134,58 +140,58 @@ class EpgCacheStore(private val file: File, private val json: Json = Globals.jso
 
             var result = refresh(validators, ::collectHistory)
             if (result == EpgRefreshResult.Unchanged && validation != null && validators != null) {
-                val cached = alreadyLoaded?.guide
-                    ?: stamp?.let { s -> selectionKey?.let { readProjection(s, it) } }
-                    ?: readGuide()?.let(select)?.also { filtered ->
-                        if (selectionKey != null && stamp != null) {
-                            writeProjection(Projection(stamp, selectionKey, filtered))
-                        }
-                    }
+                val cached = alreadyLoaded?.guide ?: readSelection(stamp, selectionKey, select)
                 if (cached != null) {
                     currentCoroutineContext().ensureActive()
                     writeValidation(validation.copy(checkedAt = System.currentTimeMillis()))
-                    return@withContext retention?.trim(cached) ?: cached
+                    return@withContext cachedGuide(retention?.trim(cached) ?: cached, stamp, validators)
                 }
                 // A validator without a readable guide cannot fulfill the request.
                 result = refresh(null, ::collectHistory)
             }
             check(result is EpgRefreshResult.Updated) { "节目单未返回可用内容" }
             check(result.guide.hasProgrammes()) { "获取节目单为空" }
-            val fresh = retention?.merge(result.guide, history) ?: result.guide
+            val (fresh, mergeDuration) = measureTimedValue {
+                retention?.merge(result.guide, history) ?: result.guide
+            }
+            log.d("合并历史节目", duration = mergeDuration)
             onProgress(EpgUpdateProgress(EpgUpdateProgress.Stage.SAVING))
             currentCoroutineContext().ensureActive()
             val output = atomicFile.startWrite()
             try {
-                json.encodeToStream(fresh, output)
+                val encoding = measureTime {
+                    val buffered = output.buffered(WRITE_BUFFER_SIZE)
+                    json.encodeToStream(fresh, buffered)
+                    buffered.flush()
+                }
                 currentCoroutineContext().ensureActive()
-                // Invalidate the old validators and projection before replacing their guide.
-                validationFile.delete()
-                projectionFile.delete()
-                atomicFile.finishWrite(output)
+                val commit = measureTime {
+                    // Invalidate the old validators and projection before replacing their guide.
+                    validationFile.delete()
+                    invalidateProjection()
+                    // AtomicFile closes the stream after syncing it.
+                    atomicFile.finishWrite(output)
+                }
+                log.d("主缓存编码写入 ${encoding.inWholeMicroseconds} µs，同步提交 ${commit.inWholeMicroseconds} µs")
             } catch (failure: Throwable) {
                 atomicFile.failWrite(output)
                 throw failure
             }
-            val updatedStamp = guideStamp()
-            if (result.validators?.canValidate == true && updatedStamp != null) {
+            val updatedStamp = checkNotNull(guideStamp()) { "保存节目单缓存失败" }
+            if (result.validators?.canValidate == true) {
                 writeValidation(Validation(updatedStamp, System.currentTimeMillis(), result.validators))
             }
-            // The XML parser already produced the result. Do not decode a
-            // second copy of it after writing the cache.
-            select(fresh).also { selected ->
-                if (selectionKey != null && updatedStamp != null) {
-                    writeProjection(Projection(updatedStamp, selectionKey, selected))
-                }
-            }
+            val selected = checkNotNull(readSelection(updatedStamp, selectionKey, select, fresh))
+            cachedGuide(selected, updatedStamp, result.validators)
         }
     }
 
     suspend fun clear() = clear {}
 
-    internal suspend fun clear(removeXml: () -> Unit) = mutex.withLock {
+    internal suspend fun clear(removeXml: () -> Unit) = access.mutex.withLock {
         withContext(Dispatchers.IO) {
             validationFile.delete()
-            projectionFile.delete()
+            invalidateProjection()
             atomicFile.delete()
             removeXml()
         }
@@ -199,6 +205,38 @@ class EpgCacheStore(private val file: File, private val json: Json = Globals.jso
     }
 
     private fun fileStamp() = GuideStamp(file.lastModified(), file.length())
+
+    private fun CachedGuide.matches(currentStamp: GuideStamp) =
+        path == file.absolutePath && stamp == currentStamp && generation == access.generation
+
+    private fun cachedGuide(guide: EpgList, stamp: GuideStamp, validators: EpgValidators?) = CachedGuide(
+        guide, expired = false, hasHttpValidator = validators?.hasHttpValidator == true,
+        path = file.absolutePath, stamp = stamp, generation = access.generation,
+    )
+
+    private fun readSelection(
+        stamp: GuideStamp,
+        selectionKey: String?,
+        select: (EpgList) -> EpgList,
+        fresh: EpgList? = null,
+    ): EpgList? {
+        if (selectionKey != null && fresh == null) {
+            val pending = access.pendingProjection
+            if (pending?.stamp == stamp && pending.selectionKey == selectionKey) return pending.guide
+            readProjection(stamp, selectionKey)?.let { return it }
+        }
+        val guide = fresh ?: readGuide() ?: return null
+        val selected = select(guide)
+        if (selectionKey != null) queueProjection(Projection(stamp, selectionKey, selected))
+        return selected
+    }
+
+    private fun invalidateProjection() {
+        access.generation++
+        access.projectionJob?.cancel()
+        access.pendingProjection = null
+        projectionFile.delete()
+    }
 
     private fun readValidation(stamp: GuideStamp, openRead: () -> InputStream = validationFile::openRead): Validation? = try {
         openRead().use { json.decodeFromStream<Validation>(it) }
@@ -233,17 +271,48 @@ class EpgCacheStore(private val file: File, private val json: Json = Globals.jso
         null
     }
 
-    private fun writeProjection(projection: Projection) {
-        val output = try {
-            projectionFile.startWrite()
-        } catch (_: IOException) {
-            return
-        }
-        try {
-            json.encodeToStream(projection, output)
-            projectionFile.finishWrite(output)
-        } catch (_: Throwable) {
-            projectionFile.failWrite(output)
+    private fun queueProjection(projection: Projection) {
+        access.projectionJob?.cancel()
+        access.pendingProjection = projection
+        val generation = access.generation
+        access.projectionJob = projectionScope.launch {
+            try {
+                // Encode and sync a separate file without holding up cache readers.
+                val pending = File.createTempFile("epg-projection-", ".tmp", file.parentFile)
+                try {
+                    val writing = measureTime {
+                        pending.outputStream().use { output ->
+                            val buffered = output.buffered(WRITE_BUFFER_SIZE)
+                            json.encodeToStream(projection, buffered)
+                            buffered.flush()
+                            output.fd.sync()
+                        }
+                    }
+                    access.mutex.withLock {
+                        if (access.generation == generation && access.pendingProjection === projection) {
+                            // The temp file shares the target directory, so rename replaces it atomically.
+                            synchronized(projectionCommitLock) {
+                                if (file.isFile && fileStamp() == projection.stamp) {
+                                    if (!pending.renameTo(projectionFile.baseFile)) {
+                                        throw IOException("替换筛选节目单缓存失败")
+                                    }
+                                    log.d("筛选缓存编码写入并同步 ${writing.inWholeMicroseconds} µs")
+                                }
+                            }
+                        }
+                    }
+                } finally {
+                    pending.delete()
+                }
+            } catch (failure: IOException) {
+                log.w("写入筛选节目单缓存失败", failure)
+            } catch (failure: SerializationException) {
+                log.w("编码筛选节目单缓存失败", failure)
+            } finally {
+                access.mutex.withLock {
+                    if (access.pendingProjection === projection) access.pendingProjection = null
+                }
+            }
         }
     }
 
@@ -259,6 +328,15 @@ class EpgCacheStore(private val file: File, private val json: Json = Globals.jso
     private fun EpgList.hasProgrammes() = any { it.programmeList.isNotEmpty() }
 
     companion object {
-        private val locks = mutableMapOf<String, Mutex>()
+        private const val WRITE_BUFFER_SIZE = 64 * 1024
+        private val log = Logger.create("EpgCacheStore")
+        private val caches = mutableMapOf<String, Access>()
+        @OptIn(ExperimentalCoroutinesApi::class)
+        private val projectionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+        private val projectionCommitLock = Any()
+
+        internal suspend fun clearDirectory(directory: File) = withContext(Dispatchers.IO) {
+            synchronized(projectionCommitLock) { directory.deleteRecursively() }
+        }
     }
 }

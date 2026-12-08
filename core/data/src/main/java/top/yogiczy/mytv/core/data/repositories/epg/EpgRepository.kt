@@ -16,6 +16,7 @@ import top.yogiczy.mytv.core.data.utils.Globals
 import top.yogiczy.mytv.core.data.utils.Logger
 import java.io.File
 import java.io.IOException
+import kotlin.time.measureTime
 
 /**
  * 节目单获取
@@ -33,8 +34,10 @@ class EpgRepository(
     suspend fun getCachedGuide(
         refreshHour: Int,
         selectionKey: String? = null,
+        committedGuide: EpgCacheStore.CachedGuide? = null,
         select: (EpgList) -> EpgList,
-    ): EpgCacheStore.CachedGuide? = cache.readCached(refreshHour, selectionKey, EpgHistoryRetention(pastDays), select)
+    ): EpgCacheStore.CachedGuide? =
+        cache.readCached(refreshHour, selectionKey, EpgHistoryRetention(pastDays), committedGuide, select)
 
     suspend fun getCachedInfo(): EpgSourceCacheInfo? = cache.readInfo(xmlCache)
 
@@ -42,6 +45,7 @@ class EpgRepository(
         previous: EpgValidators?,
         onProgress: (EpgUpdateProgress) -> Unit,
         collectHistory: () -> Unit,
+        logParseStages: Boolean,
     ): EpgRefreshResult {
         onProgress(EpgUpdateProgress())
         val pendingXml = lazy { File.createTempFile("epg-", ".xml.tmp", xmlCache.parentFile) }
@@ -56,9 +60,9 @@ class EpgRepository(
             check(result is Download.Updated)
             onProgress(EpgUpdateProgress(EpgUpdateProgress.Stage.PARSING))
             // Release the old full guide before allocating the freshly parsed one.
-            collectHistory()
+            log.d("读取旧节目单并提取历史节目", duration = measureTime(collectHistory))
             currentCoroutineContext().ensureActive()
-            val guide = pendingXml.value.inputStream().buffered().use { EpgParser.fromXml(it) }
+            val guide = pendingXml.value.inputStream().buffered().use { EpgParser.fromXml(it, logParseStages) }
             check(guide.any { it.programmeList.isNotEmpty() }) { "获取节目单为空" }
             if (!pendingXml.value.renameTo(xmlCache)) throw IOException("保存节目单 XML 失败")
             return EpgRefreshResult.Updated(guide, result.validators)
@@ -116,14 +120,35 @@ class EpgRepository(
         checkHttpOnStartup: Boolean = false,
         selectionKey: String? = null,
         select: (EpgList) -> EpgList = { it },
-    ): EpgList = withContext(Dispatchers.Default) {
+    ): EpgList = loadGuide(
+        refreshHour, forceRefresh, onProgress, displayed, checkHttpOnStartup, selectionKey, select = select,
+    ).guide
+
+    /** Refresh the full guide so callers can reuse the committed data with their current channel selection. */
+    suspend fun refreshGuide(
+        logParseStages: Boolean = false,
+        onProgress: (EpgUpdateProgress) -> Unit = {},
+    ): EpgCacheStore.CachedGuide =
+        loadGuide(0, true, onProgress, null, false, null, logParseStages = logParseStages) { it }
+
+    private suspend fun loadGuide(
+        refreshHour: Int,
+        forceRefresh: Boolean,
+        onProgress: (EpgUpdateProgress) -> Unit,
+        displayed: EpgCacheStore.CachedGuide?,
+        checkHttpOnStartup: Boolean,
+        selectionKey: String?,
+        logParseStages: Boolean = false,
+        select: (EpgList) -> EpgList,
+    ): EpgCacheStore.CachedGuide = withContext(Dispatchers.Default) {
         try {
             return@withContext cache.revalidate(
                 refreshHour, forceRefresh, onProgress, displayed, checkHttpOnStartup, selectionKey, select,
                 EpgHistoryRetention(pastDays),
             ) { validators, collectHistory ->
-                refresh(validators, onProgress, collectHistory)
-            }.also { epgList ->
+                refresh(validators, onProgress, collectHistory, logParseStages)
+            }.also { cached ->
+                val epgList = cached.guide
                 log.i("加载节目单（${source.name}）：${epgList.size}个频道，${epgList.sumOf { it.programmeList.size }}个节目")
                 onProgress(EpgUpdateProgress(EpgUpdateProgress.Stage.COMPLETE))
             }
@@ -143,8 +168,6 @@ class EpgRepository(
         // v2 discarded XMLTV descriptions. Reparse once rather than showing a
         // description-less cache until the next scheduled refresh.
         internal const val PARSED_CACHE_EXTENSION = "v3.json"
-        suspend fun clearAllCache() = withContext(Dispatchers.IO) {
-            EpgSource.cacheDir.deleteRecursively()
-        }
+        suspend fun clearAllCache() = EpgCacheStore.clearDirectory(EpgSource.cacheDir)
     }
 }
