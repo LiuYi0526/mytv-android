@@ -51,6 +51,11 @@ import kotlin.math.min
 
 private const val LIVE_EDGE_SNAP_MS = 5_000L
 
+internal enum class PlaybackStatus(val label: String) {
+    REPLAY("回看"),
+    TIMESHIFT("时移"),
+}
+
 @Stable
 class MainContentState(
     private val coroutineScope: CoroutineScope,
@@ -72,6 +77,8 @@ class MainContentState(
 
     private var _currentPlaybackEpgProgramme by mutableStateOf<EpgProgramme?>(null)
     val currentPlaybackEpgProgramme get() = _currentPlaybackEpgProgramme
+    internal var playbackStatus by mutableStateOf<PlaybackStatus?>(null)
+        private set
     private var playbackSessionStartAt: Long? = null
     private var continuationJob: Job? = null
     private var playbackGeneration = 0L
@@ -327,6 +334,7 @@ class MainContentState(
         // explicit reselect/reload behavior when the selected position is unchanged.
         if (!forceReload && channel == _currentChannel && selectedLineIdx == _currentChannelLineIdx &&
             playbackEpgProgramme == _currentPlaybackEpgProgramme &&
+            (playbackEpgProgramme != null || playbackStatus == null) &&
             (lineIdx == _currentChannelLineIdx || positionChanged)) {
             _currentChannel = channel
             restoreDisplayMode()
@@ -350,6 +358,9 @@ class MainContentState(
         _currentChannelLineIdx = selectedLineIdx
 
         _currentPlaybackEpgProgramme = playbackEpgProgramme
+        playbackStatus = playbackEpgProgramme?.let {
+            if (it.endAt <= nowProvider()) PlaybackStatus.REPLAY else PlaybackStatus.TIMESHIFT
+        }
 
         val line = playbackRequest?.line ?: currentChannelLine.resolveHttpOptions().copy(url = url)
 
@@ -421,14 +432,19 @@ class MainContentState(
         val canSeek = videoPlayerState.instance.canSeekTo(position)
         if (!videoPlayerState.positionIsAbsolute ||
             (!settingsViewModel.videoPlayerPlaybackReload && canSeek && !startingTimeshift)) {
-            videoPlayerState.seekTo(position)
+            seekInCurrentStream(position, absoluteTarget && canSeek)
             return
         }
         if (!reloadPlaybackAt(position, videoPlayerState.playRequested,
                 currentPlaybackEpgProgramme ?: liveProgramme)) {
-            if (canSeek) videoPlayerState.seekTo(position)
+            if (canSeek) seekInCurrentStream(position, absoluteTarget)
             else Snackbar.show("当前播放窗口无法定位，且频道未提供可用的回看地址")
         }
+    }
+
+    private fun seekInCurrentStream(position: Long, absoluteTarget: Boolean) {
+        videoPlayerState.seekTo(position)
+        if (absoluteTarget && playbackStatus == null) playbackStatus = PlaybackStatus.TIMESHIFT
     }
 
     internal fun programmeAt(position: Long, fallback: EpgProgramme?): EpgProgramme {
@@ -448,6 +464,7 @@ class MainContentState(
         val displayMode = videoPlayerState.displayMode
         if (playbackSessionStartAt == null) playbackSessionStartAt = programme.startAt
         _currentPlaybackEpgProgramme = programme
+        if (playbackStatus == null) playbackStatus = PlaybackStatus.TIMESHIFT
         playbackRequestId++
         prepareCurrentChannel(request.line, request.range)
         videoPlayerState.displayMode = displayMode

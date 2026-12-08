@@ -166,6 +166,16 @@ fun SettingsUiScreen(
         }
 
         item {
+            val showPlaybackStatus = settingsViewModel.uiShowPlaybackStatus
+            SettingsListItem(
+                headlineContent = "显示回看与时移标识",
+                supportingContent = "全屏播放时在左下角显示回看或时移状态",
+                trailingContent = { Switch(showPlaybackStatus, null) },
+                onSelect = { settingsViewModel.uiShowPlaybackStatus = !showPlaybackStatus },
+            )
+        }
+
+        item {
             val delay = settingsViewModel.uiScreenAutoCloseDelay
 
             SettingsOptionPickerItem(

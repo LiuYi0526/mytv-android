@@ -85,12 +85,12 @@ fun VideoPlayerControllerScreen(
     onVideoPlayerPlay: () -> Unit = {},
     onVideoPlayerPause: () -> Unit = {},
     onVideoPlayerSeekTo: (Long) -> Unit = {},
+    canReturnToLive: Boolean = currentPlaybackEpgProgrammeProvider() != null,
     onReturnToLive: () -> Unit = {},
     onClose: () -> Unit = {},
 ) {
     val duration = videoPlayerDurationProvider()
     val hasProgress = duration.second > duration.first && videoPlayerSeekEnabledProvider()
-    val replay = currentPlaybackEpgProgrammeProvider() != null
     val position = videoPlayerCurrentPositionProvider()
     val programme = currentPlaybackEpgProgrammeProvider() ?: recentEpgProgrammeProvider()?.now
     val previous = previousProgrammeProvider()
@@ -211,7 +211,7 @@ fun VideoPlayerControllerScreen(
                                     }
                                     VideoPlayerControllerBtn(
                                         modifier = Modifier.size(80.dp, 40.dp).semantics { contentDescription = "回到直播" },
-                                        enabled = replay,
+                                        enabled = canReturnToLive,
                                         onSelect = { cancelPreview(); onReturnToLive() },
                                     ) {
                                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {

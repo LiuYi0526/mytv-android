@@ -447,6 +447,14 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
+    private var _uiShowPlaybackStatus by mutableStateOf(true)
+    var uiShowPlaybackStatus: Boolean
+        get() = _uiShowPlaybackStatus
+        set(value) {
+            _uiShowPlaybackStatus = value
+            Configs.uiShowPlaybackStatus = value
+        }
+
     private var _uiFocusOptimize by mutableStateOf(false)
     var uiFocusOptimize: Boolean
         get() = _uiFocusOptimize
@@ -796,6 +804,7 @@ class SettingsViewModel : ViewModel() {
         _uiFontScaleRatio = Configs.uiFontScaleRatio
         _uiTimeShowMode = Configs.uiTimeShowMode
         _uiTimeShowSeconds = Configs.uiTimeShowSeconds
+        _uiShowPlaybackStatus = Configs.uiShowPlaybackStatus
         _uiFocusOptimize = Configs.uiFocusOptimize
         _uiScreenAutoCloseDelay = Configs.uiScreenAutoCloseDelay
         _updateForceRemind = Configs.updateForceRemind

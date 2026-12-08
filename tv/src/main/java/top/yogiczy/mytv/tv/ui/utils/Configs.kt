@@ -168,6 +168,7 @@ object Configs {
 
         /** 时钟显示秒 */
         UI_TIME_SHOW_SECONDS,
+        UI_SHOW_PLAYBACK_STATUS,
 
         /** 焦点优化 */
         UI_FOCUS_OPTIMIZE,
@@ -569,6 +570,10 @@ object Configs {
         get() = SP.getBoolean(KEY.UI_TIME_SHOW_SECONDS.name, true)
         set(value) = SP.putBoolean(KEY.UI_TIME_SHOW_SECONDS.name, value)
 
+    var uiShowPlaybackStatus: Boolean
+        get() = SP.getBoolean(KEY.UI_SHOW_PLAYBACK_STATUS.name, true)
+        set(value) = SP.putBoolean(KEY.UI_SHOW_PLAYBACK_STATUS.name, value)
+
     /** 焦点优化 */
     var uiFocusOptimize: Boolean
         get() = SP.getBoolean(KEY.UI_FOCUS_OPTIMIZE.name, true)
@@ -867,6 +872,7 @@ object Configs {
             uiFontScaleRatio = uiFontScaleRatio,
             uiTimeShowMode = uiTimeShowMode,
             uiTimeShowSeconds = uiTimeShowSeconds,
+            uiShowPlaybackStatus = uiShowPlaybackStatus,
             uiFocusOptimize = uiFocusOptimize,
             uiScreenAutoCloseDelay = uiScreenAutoCloseDelay,
             updateForceRemind = updateForceRemind,
@@ -951,6 +957,7 @@ object Configs {
         configs.uiFontScaleRatio?.let { uiFontScaleRatio = it }
         configs.uiTimeShowMode?.let { uiTimeShowMode = it }
         configs.uiTimeShowSeconds?.let { uiTimeShowSeconds = it }
+        configs.uiShowPlaybackStatus?.let { uiShowPlaybackStatus = it }
         configs.uiFocusOptimize?.let { uiFocusOptimize = it }
         configs.uiScreenAutoCloseDelay?.let { uiScreenAutoCloseDelay = it }
         configs.updateForceRemind?.let { updateForceRemind = it }
@@ -1030,6 +1037,7 @@ object Configs {
         val uiFontScaleRatio: Float? = null,
         val uiTimeShowMode: UiTimeShowMode? = null,
         val uiTimeShowSeconds: Boolean? = null,
+        val uiShowPlaybackStatus: Boolean? = null,
         val uiFocusOptimize: Boolean? = null,
         val uiScreenAutoCloseDelay: Long? = null,
         val updateForceRemind: Boolean? = null,
