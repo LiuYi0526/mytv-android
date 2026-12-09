@@ -1,0 +1,163 @@
+package top.yogiczy.mytv.tv.ui.mobile
+
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.os.Build
+import android.os.PersistableBundle
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import top.yogiczy.mytv.core.data.entities.channel.Channel
+import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerState
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.components.playbackMetadataDetails
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.extra.SuperBottomSheet
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+@Composable
+internal fun MobilePlaybackInfoSheet(
+    show: MutableState<Boolean>,
+    channel: Channel,
+    settings: SettingsViewModel,
+    player: VideoPlayerState,
+) {
+    SuperBottomSheet(show = show, title = "播放信息", onDismissRequest = { show.value = false }) {
+        if (show.value) {
+            val colors = MiuixTheme.colorScheme
+            val metadata = player.metadata
+            val details = playbackMetadataDetails(metadata, player.instance::realtimeStats)
+            val headerValues = listOfNotNull(
+                metadata.video?.let { video ->
+                    if (video.width != null && video.height != null) "${video.width} × ${video.height}" else null
+                },
+                details.video.firstOrNull { it.first == "帧率" }?.second?.takeUnless { it == "未知" },
+                metadata.audio?.channels?.let { "$it 声道" },
+            )
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = LocalConfiguration.current.screenHeightDp.dp * .76f)
+                    .verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (settings.uiShowChannelLogo && channel != Channel.EMPTY) {
+                        MobileChannelLogo(
+                            channel, settings.iptvChannelLogoOverride, settings.iptvChannelLogoProvider,
+                            modifier = Modifier.size(width = 82.dp, height = 52.dp),
+                        )
+                    }
+                    Text(channel.name, fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                        color = colors.onSurface)
+                    if (headerValues.isNotEmpty()) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            headerValues.forEach { value -> MobileMiniBadge(value) }
+                        }
+                    }
+                }
+
+                PlaybackInfoGroup("视频", details.video)
+                PlaybackInfoGroup("音频", details.audio)
+                PlaybackInfoGroup(
+                    "地址",
+                    listOfNotNull(
+                        metadata.originalAddress?.let { "原地址" to it },
+                        metadata.originalAddress?.let { metadata.redirectedAddress?.let { address -> "跳转后地址" to address } },
+                    ),
+                    stackValues = true,
+                )
+                if (details.video.isEmpty() && details.audio.isEmpty() && metadata.originalAddress == null) {
+                    Text("暂无播放信息", modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+                        color = colors.onSurfaceVariantSummary)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaybackInfoGroup(title: String, rows: List<Pair<String, String>>, stackValues: Boolean = false) {
+    if (rows.isEmpty()) return
+    val colors = MiuixTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title, modifier = Modifier.padding(horizontal = 4.dp), fontSize = 13.sp,
+            fontWeight = FontWeight.Medium, color = colors.onSurfaceVariantSummary)
+        Column(Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp)) {
+            rows.forEachIndexed { index, (label, value) ->
+                if (index > 0) {
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(colors.onSurface.copy(alpha = .09f)))
+                }
+                if (stackValues) {
+                    CopyablePlaybackAddress(label, value)
+                } else {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(label, fontSize = 15.sp, color = colors.onSurface)
+                        Text(value, modifier = Modifier.weight(1f), fontSize = 14.sp, textAlign = TextAlign.End,
+                            color = colors.onSurfaceVariantSummary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CopyablePlaybackAddress(label: String, address: String) {
+    val context = LocalContext.current
+    val colors = MiuixTheme.colorScheme
+    fun copyAddress(): Boolean {
+        val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return false
+        val clip = ClipData.newPlainText(label, address)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            clip.description.extras = PersistableBundle().apply {
+                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+            }
+        }
+        clipboard.setPrimaryClip(clip)
+        Toast.makeText(context, "已复制$label", Toast.LENGTH_SHORT).show()
+        return true
+    }
+
+    Column(
+        Modifier.fillMaxWidth()
+            .pointerInput(context, label, address) { detectTapGestures(onLongPress = { copyAddress() }) }
+            .semantics { onLongClick(label = "复制$label", action = ::copyAddress) }
+            .padding(vertical = 11.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(label, fontSize = 15.sp, color = colors.onSurface)
+        Text(address, fontSize = 13.sp, color = colors.onSurfaceVariantSummary)
+    }
+}

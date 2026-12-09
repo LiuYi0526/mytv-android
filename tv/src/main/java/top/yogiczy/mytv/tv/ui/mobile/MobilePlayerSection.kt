@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -53,7 +52,6 @@ import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -63,7 +61,6 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -78,6 +75,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -116,6 +114,7 @@ import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerDisplayMode
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerScreen
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerState
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.translation.SubtitleTranslationMode
 import top.yogiczy.mytv.tv.ui.screensold.webview.WebViewScreen
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
@@ -123,7 +122,6 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Slider
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.extra.SuperArrow
 import top.yukonga.miuix.kmp.extra.SuperBottomSheet
@@ -152,27 +150,18 @@ internal fun MobilePlayerSection(
     isScreenLocked: Boolean = false,
     revealLockTrigger: Int = 0,
     inPictureInPicture: Boolean,
-    compact: Boolean,
     nowMillis: Long,
     onToggleFavorite: () -> Unit,
     onToggleFullscreen: (Boolean) -> Unit,
     onToggleScreenLock: () -> Unit = {},
-    onExitCompact: () -> Unit,
 ) {
     var controlsVisible by remember { mutableStateOf(true) }
     var interactionTick by remember { mutableIntStateOf(0) }
-    var hideCompactVideo by rememberSaveable { mutableStateOf(false) }
+    var trackMenu by remember { mutableStateOf<MobileTrackMenu?>(null) }
+    var translationMode by rememberSaveable { mutableStateOf(SubtitleTranslationMode.OFF) }
     val showLineSheet = remember { mutableStateOf(false) }
     val showMoreSheet = remember { mutableStateOf(false) }
     val showQuickChannelSheet = remember { mutableStateOf(false) }
-    val density = LocalDensity.current
-    // Keep compact SurfaceView height above 1/4 of 1088px (scale > 0.25) so Qualcomm DPU
-    // does not activate 2x vertical scanline decimation (V_DECIMATE), which flickers on 1080i PAFF.
-    val compactVideoHeight = remember(density) {
-        maxOf(92.dp, with(density) { 296.toDp() })
-    }
-    val compactVideoWidth = compactVideoHeight * (16f / 9f)
-
     val channel = mainContentState.currentChannel
     val currentLine = remember(channel, mainContentState.currentChannelLineIdx) {
         channel.lineList.getOrNull(mainContentState.currentChannelLineIdx)
@@ -194,262 +183,165 @@ internal fun MobilePlayerSection(
         now = nowMillis,
     )
 
-    val anySheetOpen = showLineSheet.value || showMoreSheet.value || showQuickChannelSheet.value
+    val anySheetOpen = showLineSheet.value || showMoreSheet.value || showQuickChannelSheet.value || trackMenu != null
+    LaunchedEffect(channel, mainContentState.currentChannelLineIdx, inPictureInPicture) { trackMenu = null }
     LaunchedEffect(
         controlsVisible,
         interactionTick,
         videoPlayerState.isPlaying,
         videoPlayerState.error,
         anySheetOpen,
-        compact,
         inPictureInPicture,
     ) {
         if (controlsVisible && videoPlayerState.isPlaying && videoPlayerState.error == null &&
-            !anySheetOpen && !compact && !inPictureInPicture
+            !anySheetOpen && !inPictureInPicture
         ) {
             delay(4_000L)
             controlsVisible = false
         }
     }
 
-    if (!inPictureInPicture && !isFullscreen && !compact) {
-        Spacer(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color.Black)
-                .statusBarsPadding(),
-        )
-    }
-
-    // Keep Row -> Box -> VideoPlayerScreen at the exact same Compose slot across
-    // normal 16:9 portrait, compact strip, fullscreen landscape, and PiP so neither
-    // Media3 nor IJK ever tears down or loses its bound SurfaceView / TextureView.
-    Row(
-        modifier = when {
-            inPictureInPicture || isFullscreen -> Modifier.fillMaxSize().background(Color.Black)
-            compact -> Modifier
-                .fillMaxWidth()
-                .background(MiuixTheme.colorScheme.surface)
-                .statusBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp)
-            else -> Modifier.fillMaxWidth().background(Color.Black)
-        },
-        verticalAlignment = Alignment.CenterVertically,
+    // Keep the video surface at the same Compose slot across portrait, fullscreen and PiP.
+    Box(
+        modifier = (if (inPictureInPicture || isFullscreen) Modifier.fillMaxSize()
+        else Modifier.fillMaxWidth().aspectRatio(16f / 9f)).clipToBounds().background(Color.Black),
     ) {
-        Box(
-            modifier = when {
-                inPictureInPicture || isFullscreen -> Modifier.fillMaxSize()
-                compact && hideCompactVideo -> Modifier
-                    .size(width = 52.dp, height = 36.dp)
-                    .clickable(onClick = onExitCompact)
-                compact -> Modifier
-                    .size(width = compactVideoWidth, height = compactVideoHeight)
-                    .background(Color.Black)
-                    .clickable(onClick = onExitCompact)
-                else -> Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+        VideoPlayerScreen(
+            state = videoPlayerState,
+            surfaceVisible = true,
+            showMetadataProvider = {
+                isFullscreen && !inPictureInPicture && settingsViewModel.debugShowVideoPlayerMetadata
             },
-        ) {
-            VideoPlayerScreen(
-                state = videoPlayerState,
-                surfaceVisible = true,
-                showMetadataProvider = {
-                    !inPictureInPicture && !compact && settingsViewModel.debugShowVideoPlayerMetadata
+            subtitleTranslationMode = translationMode,
+        )
+
+        Visibility({ currentLine?.url?.startsWith("webview://") == true }) {
+            WebViewScreen(
+                urlProvider = { currentLine?.url.orEmpty() },
+                onVideoResolutionChanged = { width, height ->
+                    videoPlayerState.metadata = videoPlayerState.metadata.copy(
+                        video = (videoPlayerState.metadata.video ?: VideoPlayer.Metadata.Video()).copy(
+                            width = width,
+                            height = height,
+                        ),
+                    )
+                    mainContentState.isTempChannelScreenVisible = false
                 },
             )
-
-            // When compact video is hidden, draw an opaque surface + logo in VRI over the
-            // SurfaceView underlay so SurfaceFlinger occludes the video plane while keeping
-            // the SurfaceHolder bound and alive for instant 0ms resume.
-            if (compact && hideCompactVideo && !inPictureInPicture && !isFullscreen) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MiuixTheme.colorScheme.surface),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    MobileChannelLogo(
-                        channel = channel,
-                        overrideLogo = settingsViewModel.iptvChannelLogoOverride,
-                        logoProvider = settingsViewModel.iptvChannelLogoProvider,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-            }
-
-            Visibility({ currentLine?.url?.startsWith("webview://") == true }) {
-                WebViewScreen(
-                    urlProvider = { currentLine?.url.orEmpty() },
-                    onVideoResolutionChanged = { width, height ->
-                        videoPlayerState.metadata = videoPlayerState.metadata.copy(
-                            video = (videoPlayerState.metadata.video ?: VideoPlayer.Metadata.Video()).copy(
-                                width = width,
-                                height = height,
-                            ),
-                        )
-                        mainContentState.isTempChannelScreenVisible = false
-                    },
-                )
-            }
-
-            if (!inPictureInPicture && !compact) {
-                MobilePlayerTouchOverlay(
-                    visible = !isScreenLocked && (controlsVisible || videoPlayerState.error != null),
-                    channel = channel,
-                    lineIndex = mainContentState.currentChannelLineIdx,
-                    activeProgramme = activeProgramme,
-                    liveProgramme = liveProgramme,
-                    isReplayMode = mainContentState.currentPlaybackEpgProgramme != null,
-                    timeline = timeline,
-                    videoPlayerState = videoPlayerState,
-                    settingsViewModel = settingsViewModel,
-                    isFavorite = isFavorite,
-                    isFullscreen = isFullscreen,
-                    isScreenLocked = isScreenLocked && isFullscreen,
-                    revealLockTrigger = revealLockTrigger,
-                    nowMillis = nowMillis,
-                    onToggleControls = {
-                        controlsVisible = !controlsVisible
-                        interactionTick++
-                    },
-                    onShowControls = {
-                        controlsVisible = true
-                        interactionTick++
-                    },
-                    onHideControls = {
-                        controlsVisible = false
-                    },
-                    onUserInteract = { interactionTick++ },
-                    onExitFullscreen = { onToggleFullscreen(false) },
-                    onToggleScreenLock = onToggleScreenLock,
-                    onToggleFavorite = onToggleFavorite,
-                    onOpenLineSheet = {
-                        interactionTick++
-                        showLineSheet.value = true
-                    },
-                    onOpenMoreSheet = {
-                        interactionTick++
-                        showMoreSheet.value = true
-                    },
-                    onOpenChannelSheet = {
-                        interactionTick++
-                        showQuickChannelSheet.value = true
-                    },
-                    onTogglePlayPause = {
-                        interactionTick++
-                        if (videoPlayerState.playRequested) videoPlayerState.pause() else videoPlayerState.play()
-                    },
-                    onStepBySeconds = { deltaSeconds ->
-                        interactionTick++
-                        val basePos = timeline.position
-                        val target = (basePos + deltaSeconds * 1_000L).let { raw ->
-                            if (timeline.absolute) raw.coerceAtMost(nowMillis)
-                            else raw.coerceIn(0L, timeline.range.second.coerceAtLeast(0L))
-                        }
-                        mainContentState.seekTo(
-                            position = target,
-                            liveProgramme = liveProgramme,
-                            absoluteTarget = timeline.absolute,
-                        )
-                    },
-                    onSeekTo = { target ->
-                        interactionTick++
-                        mainContentState.seekTo(
-                            position = target,
-                            liveProgramme = liveProgramme,
-                            absoluteTarget = timeline.absolute,
-                        )
-                    },
-                    onReturnToLive = {
-                        interactionTick++
-                        mainContentState.changeCurrentChannel(
-                            channel = channel,
-                            lineIdx = mainContentState.currentChannelLineIdx,
-                            playbackEpgProgramme = null,
-                            forceReload = true,
-                        )
-                    },
-                    onRetryCurrent = {
-                        interactionTick++
-                        mainContentState.changeCurrentChannel(
-                            channel = channel,
-                            lineIdx = mainContentState.currentChannelLineIdx,
-                            playbackEpgProgramme = mainContentState.currentPlaybackEpgProgramme,
-                            forceReload = true,
-                        )
-                    },
-                    onPrevChannel = {
-                        interactionTick++
-                        mainContentState.changeCurrentChannelToPrev()
-                    },
-                    onNextChannel = {
-                        interactionTick++
-                        mainContentState.changeCurrentChannelToNext()
-                    },
-                    onToggleFullscreen = {
-                        interactionTick++
-                        onToggleFullscreen(!isFullscreen)
-                    },
-                )
-            }
         }
 
-        if (compact && !inPictureInPicture && !isFullscreen) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable(onClick = onExitCompact)
-                    .padding(horizontal = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    text = channel.name.ifBlank { "未选择频道" },
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MiuixTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = activeProgramme?.title?.takeIf { it.isNotBlank() } ?: "点击返回直播画面",
-                    fontSize = 12.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    IconButton(
-                        onClick = {
-                            if (videoPlayerState.playRequested) videoPlayerState.pause() else videoPlayerState.play()
+        if (!inPictureInPicture) {
+            MobilePlayerTouchOverlay(
+                visible = !isScreenLocked && (controlsVisible || videoPlayerState.error != null),
+                channel = channel,
+                lineIndex = mainContentState.currentChannelLineIdx,
+                activeProgramme = activeProgramme,
+                liveProgramme = liveProgramme,
+                isReplayMode = mainContentState.currentPlaybackEpgProgramme != null,
+                timeline = timeline,
+                videoPlayerState = videoPlayerState,
+                settingsViewModel = settingsViewModel,
+                isFavorite = isFavorite,
+                isFullscreen = isFullscreen,
+                isScreenLocked = isScreenLocked && isFullscreen,
+                revealLockTrigger = revealLockTrigger,
+                nowMillis = nowMillis,
+                onToggleControls = {
+                    controlsVisible = !controlsVisible
+                    interactionTick++
+                },
+                onShowControls = {
+                    controlsVisible = true
+                    interactionTick++
+                },
+                onHideControls = {
+                    controlsVisible = false
+                },
+                onUserInteract = { interactionTick++ },
+                onExitFullscreen = { onToggleFullscreen(false) },
+                onToggleScreenLock = onToggleScreenLock,
+                onToggleFavorite = onToggleFavorite,
+                onOpenLineSheet = {
+                    interactionTick++
+                    showLineSheet.value = true
+                },
+                trackControls = {
+                    MobilePlaybackTrackControls(
+                        videoPlayerState = videoPlayerState,
+                        mainContentState = mainContentState,
+                        expandedMenu = trackMenu,
+                        onMenuChange = {
+                            trackMenu = it
+                            interactionTick++
                         },
-                    ) {
-                        Icon(
-                            imageVector = if (videoPlayerState.playRequested) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (videoPlayerState.playRequested) "暂停" else "播放",
-                            tint = MiuixTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(20.dp),
-                        )
+                        translationMode = translationMode,
+                        onTranslationModeChange = { translationMode = it },
+                        onSettings = {
+                            showMoreSheet.value = true
+                            interactionTick++
+                        },
+                    )
+                },
+                onOpenChannelSheet = {
+                    interactionTick++
+                    showQuickChannelSheet.value = true
+                },
+                onTogglePlayPause = {
+                    interactionTick++
+                    if (videoPlayerState.playRequested) videoPlayerState.pause() else videoPlayerState.play()
+                },
+                onStepBySeconds = { deltaSeconds ->
+                    interactionTick++
+                    val basePos = timeline.position
+                    val target = (basePos + deltaSeconds * 1_000L).let { raw ->
+                        if (timeline.absolute) raw.coerceAtMost(nowMillis)
+                        else raw.coerceIn(0L, timeline.range.second.coerceAtLeast(0L))
                     }
-                    IconButton(onClick = mainContentState::changeCurrentChannelToNext) {
-                        Icon(
-                            imageVector = Icons.Rounded.SkipNext,
-                            contentDescription = "下一频道",
-                            tint = MiuixTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    IconButton(onClick = { hideCompactVideo = !hideCompactVideo }) {
-                        Icon(
-                            imageVector = if (hideCompactVideo) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                            contentDescription = if (hideCompactVideo) "显示小窗画面" else "仅保留声音与台标",
-                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            modifier = Modifier.size(19.dp),
-                        )
-                    }
-                }
-            }
+                    mainContentState.seekTo(
+                        position = target,
+                        liveProgramme = liveProgramme,
+                        absoluteTarget = timeline.absolute,
+                    )
+                },
+                onSeekTo = { target ->
+                    interactionTick++
+                    mainContentState.seekTo(
+                        position = target,
+                        liveProgramme = liveProgramme,
+                        absoluteTarget = timeline.absolute,
+                    )
+                },
+                onReturnToLive = {
+                    interactionTick++
+                    mainContentState.changeCurrentChannel(
+                        channel = channel,
+                        lineIdx = mainContentState.currentChannelLineIdx,
+                        playbackEpgProgramme = null,
+                        forceReload = true,
+                    )
+                },
+                onRetryCurrent = {
+                    interactionTick++
+                    mainContentState.changeCurrentChannel(
+                        channel = channel,
+                        lineIdx = mainContentState.currentChannelLineIdx,
+                        playbackEpgProgramme = mainContentState.currentPlaybackEpgProgramme,
+                        forceReload = true,
+                    )
+                },
+                onPrevChannel = {
+                    interactionTick++
+                    mainContentState.changeCurrentChannelToPrev()
+                },
+                onNextChannel = {
+                    interactionTick++
+                    mainContentState.changeCurrentChannelToNext()
+                },
+                onToggleFullscreen = {
+                    interactionTick++
+                    onToggleFullscreen(!isFullscreen)
+                },
+            )
         }
     }
 
@@ -535,7 +427,7 @@ private fun MobilePlayerTouchOverlay(
     onToggleScreenLock: () -> Unit,
     onToggleFavorite: () -> Unit,
     onOpenLineSheet: () -> Unit,
-    onOpenMoreSheet: () -> Unit,
+    trackControls: @Composable () -> Unit,
     onOpenChannelSheet: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onStepBySeconds: (Int) -> Unit,
@@ -843,7 +735,7 @@ private fun MobilePlayerTouchOverlay(
                         )
                     }
 
-                    if (isFavorite != null) {
+                    if (isFullscreen && isFavorite != null) {
                         IconButton(onClick = onToggleFavorite) {
                             Icon(
                                 imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
@@ -854,14 +746,6 @@ private fun MobilePlayerTouchOverlay(
                         }
                     }
 
-                    IconButton(onClick = onOpenMoreSheet) {
-                        Icon(
-                            imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = "更多选项",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
                 }
 
                 // Center controls or Error actions
@@ -1055,7 +939,7 @@ private fun MobilePlayerTouchOverlay(
                                 modifier = Modifier.size(22.dp),
                             )
                         }
-                        Text(
+                        if (isFullscreen) Text(
                             text = activeProgramme?.title?.takeIf {
                                 it.isNotBlank() && it != EpgDisplaySchedule.UNKNOWN_TITLE
                             } ?: liveProgramme?.title.orEmpty(),
@@ -1064,13 +948,14 @@ private fun MobilePlayerTouchOverlay(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
-                        )
+                        ) else Spacer(Modifier.weight(1f))
                         if (isFullscreen) {
                             PlayerPillTag(
                                 text = "选台",
                                 onClick = onOpenChannelSheet,
                             )
                         }
+                        trackControls()
                         IconButton(onClick = onToggleFullscreen) {
                             Icon(
                                 imageVector = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
@@ -1295,72 +1180,90 @@ private fun MobileLineSelectSheet(
         title = "切换线路 (${channel.lineList.size})",
         onDismissRequest = { show.value = false },
     ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 380.dp)
-                .padding(bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            itemsIndexed(
-                items = channel.lineList,
-                key = { idx, line -> "$idx-${line.url}" },
-            ) { idx, line ->
-                val isSelected = idx == currentLineIdx
-                val probe = if (probeEnabled && show.value) rememberProbeStatus(line) else null
+        if (show.value) {
+            MobilePlaybackLines(
+                channel = channel,
+                currentLineIdx = currentLineIdx,
+                probeEnabled = probeEnabled,
+                onSelectLine = onSelectLine,
+                modifier = Modifier.heightIn(max = 380.dp).padding(bottom = 12.dp),
+            )
+        }
+    }
+}
 
-                Card(
+@Composable
+internal fun MobilePlaybackLines(
+    channel: Channel,
+    currentLineIdx: Int,
+    probeEnabled: Boolean,
+    onSelectLine: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+) {
+    LazyColumn(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = contentPadding,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        itemsIndexed(
+            items = channel.lineList,
+            key = { idx, line -> "$idx-${line.url}" },
+        ) { idx, line ->
+            val isSelected = idx == currentLineIdx
+            val probe = if (probeEnabled) rememberProbeStatus(line) else null
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                insideMargin = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                onClick = { onSelectLine(idx) },
+            ) {
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    insideMargin = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                    onClick = { onSelectLine(idx) },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    text = line.name?.takeIf { it.isNotBlank() } ?: "线路 ${idx + 1}",
-                                    fontSize = 14.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (line.url.startsWith("webview://")) {
-                                    MobileMiniBadge(text = "混合 ${ChannelUtil.getHybridWebViewUrlProvider(line.url)}")
-                                } else {
-                                    if (ChannelPlayback.isSupported(line)) {
-                                        MobileMiniBadge(text = "回放", highlight = true)
-                                    }
-                                    when (probe) {
-                                        is LineProbeStatus.Measured -> MobileMiniBadge(
-                                            text = "${probe.millis} ms",
-                                            highlight = probe.millis < 500,
-                                        )
-                                        LineProbeStatus.Unsupported -> MobileMiniBadge(text = "暂不支持测速")
-                                        is LineProbeStatus.Failed -> MobileMiniBadge(text = probe.label)
-                                        null -> Unit
-                                    }
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(2.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                             Text(
-                                text = line.url,
-                                fontSize = 11.sp,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                text = line.name?.takeIf { it.isNotBlank() } ?: "线路 ${idx + 1}",
+                                fontSize = 14.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            if (line.url.startsWith("webview://")) {
+                                MobileMiniBadge(text = "混合 ${ChannelUtil.getHybridWebViewUrlProvider(line.url)}")
+                            } else {
+                                if (ChannelPlayback.isSupported(line)) {
+                                    MobileMiniBadge(text = "回放", highlight = true)
+                                }
+                                when (probe) {
+                                    is LineProbeStatus.Measured -> MobileMiniBadge(
+                                        text = "${probe.millis} ms",
+                                        highlight = probe.millis < 500,
+                                    )
+                                    LineProbeStatus.Unsupported -> MobileMiniBadge(text = "暂不支持测速")
+                                    is LineProbeStatus.Failed -> MobileMiniBadge(text = probe.label)
+                                    null -> Unit
+                                }
+                            }
                         }
-                        if (isSelected) {
-                            MobileMiniBadge(text = "当前", highlight = true)
-                        }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = line.url,
+                            fontSize = 11.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (isSelected) {
+                        MobileMiniBadge(text = "当前", highlight = true)
                     }
                 }
             }
@@ -1449,57 +1352,6 @@ private fun MobilePlayerMoreSheet(
                 )
             }
 
-            val meta = videoPlayerState.metadata
-            if (meta.audioTracks.isNotEmpty() || meta.videoTracks.isNotEmpty() || meta.subtitleTracks.isNotEmpty()) {
-                SmallTitle(text = "媒体轨道切换")
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    if (meta.audioTracks.isNotEmpty()) {
-                        val labels = meta.audioTracks.mapIndexed { i, t ->
-                            t.shortLabel.ifBlank { "音轨 ${i + 1}" }
-                        }
-                        val selectedIdx = meta.audioTracks.indexOfFirst { it.isSelected == true }.coerceAtLeast(0)
-                        SuperDropdown(
-                            title = "音轨 (${meta.audioTracks.size})",
-                            items = labels,
-                            selectedIndex = selectedIdx,
-                            onSelectedIndexChange = { idx ->
-                                meta.audioTracks.getOrNull(idx)?.let(videoPlayerState::selectAudioTrack)
-                            },
-                        )
-                    }
-
-                    if (meta.videoTracks.isNotEmpty()) {
-                        val labels = meta.videoTracks.mapIndexed { i, t ->
-                            t.shortLabel.ifBlank { "视轨 ${i + 1}" }
-                        }
-                        val selectedIdx = meta.videoTracks.indexOfFirst { it.isSelected == true }.coerceAtLeast(0)
-                        SuperDropdown(
-                            title = "视轨 (${meta.videoTracks.size})",
-                            items = labels,
-                            selectedIndex = selectedIdx,
-                            onSelectedIndexChange = { idx ->
-                                meta.videoTracks.getOrNull(idx)?.let(videoPlayerState::selectVideoTrack)
-                            },
-                        )
-                    }
-
-                    if (meta.subtitleTracks.isNotEmpty()) {
-                        val labels = listOf("关闭字幕") + meta.subtitleTracks.mapIndexed { i, t ->
-                            t.shortLabel.ifBlank { "字幕 ${i + 1}" }
-                        }
-                        val activeSubIdx = meta.subtitleTracks.indexOfFirst { it.isSelected == true }
-                        SuperDropdown(
-                            title = "字幕 (${meta.subtitleTracks.size})",
-                            items = labels,
-                            selectedIndex = if (activeSubIdx >= 0) activeSubIdx + 1 else 0,
-                            onSelectedIndexChange = { idx ->
-                                if (idx == 0) videoPlayerState.selectSubtitleTrack(null)
-                                else meta.subtitleTracks.getOrNull(idx - 1)?.let(videoPlayerState::selectSubtitleTrack)
-                            },
-                        )
-                    }
-                }
-            }
         }
     }
 }

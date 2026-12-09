@@ -65,6 +65,7 @@ class MainContentState(
     private val settingsViewModel: SettingsViewModel,
     private val epgListProvider: () -> EpgList = { EpgList() },
     private val nowProvider: () -> Long = { System.currentTimeMillis() },
+    playOnInit: Boolean = true,
 ) : Loggable("MainContentState") {
     // Channel equality describes stream content, while selection also has a group/index.
     private var _currentChannel by mutableStateOf(Channel(), referentialEqualityPolicy())
@@ -159,14 +160,15 @@ class MainContentState(
         }
 
     init {
-        val channelGroupList = channelGroupListProvider()
-
-        val lastPlayed = settingsViewModel.iptvChannelLastPlay
-        // Resume with current playlist metadata, including a changed subscription UA.
-        val currentVersion = channelGroupList.channelList.resolveChannel(lastPlayed)
-        changeCurrentChannel(currentVersion ?: lastPlayed.isEmptyOrElse {
-            channelGroupList.channelFirstOrNull() ?: Channel.EMPTY
-        })
+        if (playOnInit) {
+            val channelGroupList = channelGroupListProvider()
+            val lastPlayed = settingsViewModel.iptvChannelLastPlay
+            // Resume with current playlist metadata, including a changed subscription UA.
+            val currentVersion = channelGroupList.channelList.resolveChannel(lastPlayed)
+            changeCurrentChannel(currentVersion ?: lastPlayed.isEmptyOrElse {
+                channelGroupList.channelFirstOrNull() ?: Channel.EMPTY
+            })
+        }
 
         videoPlayerState.onReady {
             settingsViewModel.recordChannelWatch(currentChannel)
@@ -569,6 +571,7 @@ fun rememberMainContentState(
     favoriteChannelListProvider: () -> ChannelList = { ChannelList() },
     settingsViewModel: SettingsViewModel = settingsVM,
     epgListProvider: () -> EpgList = { EpgList() },
+    playOnInit: Boolean = true,
 ): MainContentState {
     val favoriteChannelListProviderUpdated by rememberUpdatedState(favoriteChannelListProvider)
     val epgListProviderUpdated by rememberUpdatedState(epgListProvider)
@@ -581,6 +584,7 @@ fun rememberMainContentState(
             favoriteChannelListProvider = favoriteChannelListProviderUpdated,
             settingsViewModel = settingsViewModel,
             epgListProvider = { epgListProviderUpdated() },
+            playOnInit = playOnInit,
         )
     }
 }

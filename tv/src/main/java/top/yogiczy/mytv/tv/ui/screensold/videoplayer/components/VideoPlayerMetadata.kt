@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -34,12 +35,7 @@ internal fun VideoPlayerMetadata(
 ) {
     val metadata = metadataProvider()
     val scrollState = rememberScrollState()
-    val stats by produceState(VideoPlayer.RealtimeStats(), statsProvider) {
-        while (true) {
-            value = statsProvider()
-            delay(1_000)
-        }
-    }
+    val details = playbackMetadataDetails(metadata, statsProvider)
 
     CompositionLocalProvider(
         LocalTextStyle provides MaterialTheme.typography.bodySmall,
@@ -55,41 +51,8 @@ internal fun VideoPlayerMetadata(
                 .verticalScroll(scrollState, enabled = scrollState.maxValue > 0),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            metadata.video?.let { nnVideo ->
-                Column {
-                    Text("视频", style = MaterialTheme.typography.titleMedium)
-                    Column(modifier = Modifier.padding(start = 10.dp)) {
-                        nnVideo.width?.let { nnWidth -> Text("分辨率: ${nnWidth}x${nnVideo.height}") }
-                        Text("扫描方式: ${stats.videoScanType?.label ?: "未知"}")
-                        val transfer = stats.videoPreferredColorTransfer?.toVideoTransferLabel()
-                        val color = if (transfer != null) {
-                            (nnVideo.color ?: VideoPlayer.Metadata.Video.Color()).copy(transfer = transfer)
-                        } else nnVideo.color
-                        Text("颜色空间: ${color?.description ?: "未知"}")
-                        nnVideo.color?.bitDepthDescription?.let { Text("位深: $it") }
-                        val fieldRate = stats.videoFieldRate
-                        val frameRate = stats.displayVideoFrameRate(nnVideo.frameRate)
-                        val fields = fieldRate?.let { "（${it.formatRate()} 场/秒）" }.orEmpty()
-                        Text("帧率: ${frameRate.displayFrameRate()}$fields")
-                        Text("码率: ${stats.videoBitrate.displayBitrate()}")
-                        nnVideo.mimeType?.let { nnMimeType -> Text("编码: $nnMimeType") }
-                        nnVideo.decoder?.let { nnDecoder -> Text("解码器: $nnDecoder") }
-                    }
-                }
-            }
-
-            metadata.audio?.let { nnAudio ->
-                Column {
-                    Text("音频", style = MaterialTheme.typography.titleMedium)
-                    Column(modifier = Modifier.padding(start = 10.dp)) {
-                        nnAudio.channels?.let { nnChannels -> Text("声道数: $nnChannels") }
-                        nnAudio.sampleRate?.let { nnSampleRate -> Text("采样率: $nnSampleRate Hz") }
-                        Text("比特率: ${stats.audioBitrate.displayBitrate()}")
-                        nnAudio.mimeType?.let { nnMimeType -> Text("编码: $nnMimeType") }
-                        nnAudio.decoder?.let { nnDecoder -> Text("解码器: $nnDecoder") }
-                    }
-                }
-            }
+            PlaybackMetadataTextSection("视频", details.video)
+            PlaybackMetadataTextSection("音频", details.audio)
 
             metadata.originalAddress?.let { original ->
                 Column(
@@ -102,6 +65,64 @@ internal fun VideoPlayerMetadata(
                     }
                 }
             }
+        }
+    }
+}
+
+internal data class PlaybackMetadataDetails(
+    val video: List<Pair<String, String>>,
+    val audio: List<Pair<String, String>>,
+)
+
+@Composable
+internal fun playbackMetadataDetails(
+    metadata: VideoPlayer.Metadata,
+    statsProvider: () -> VideoPlayer.RealtimeStats,
+): PlaybackMetadataDetails {
+    val currentStatsProvider by rememberUpdatedState(statsProvider)
+    val stats by produceState(VideoPlayer.RealtimeStats()) {
+        while (true) {
+            value = currentStatsProvider()
+            delay(1_000)
+        }
+    }
+
+    val video = metadata.video?.let { video ->
+        buildList {
+            video.width?.let { add("分辨率" to "${it}x${video.height}") }
+            add("扫描方式" to (stats.videoScanType?.label ?: "未知"))
+            val transfer = stats.videoPreferredColorTransfer?.toVideoTransferLabel()
+            val color = if (transfer != null) {
+                (video.color ?: VideoPlayer.Metadata.Video.Color()).copy(transfer = transfer)
+            } else video.color
+            add("颜色空间" to (color?.description ?: "未知"))
+            video.color?.bitDepthDescription?.let { add("位深" to it) }
+            val fieldRate = stats.videoFieldRate?.let { "（${it.formatRate()} 场/秒）" }.orEmpty()
+            add("帧率" to "${stats.displayVideoFrameRate(video.frameRate).displayFrameRate()}$fieldRate")
+            add("码率" to stats.videoBitrate.displayBitrate())
+            video.mimeType?.let { add("编码" to it) }
+            video.decoder?.let { add("解码器" to it) }
+        }
+    }.orEmpty()
+    val audio = metadata.audio?.let { audio ->
+        buildList {
+            audio.channels?.let { add("声道数" to it.toString()) }
+            audio.sampleRate?.let { add("采样率" to "$it Hz") }
+            add("比特率" to stats.audioBitrate.displayBitrate())
+            audio.mimeType?.let { add("编码" to it) }
+            audio.decoder?.let { add("解码器" to it) }
+        }
+    }.orEmpty()
+    return PlaybackMetadataDetails(video, audio)
+}
+
+@Composable
+private fun PlaybackMetadataTextSection(title: String, entries: List<Pair<String, String>>) {
+    if (entries.isEmpty()) return
+    Column {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Column(modifier = Modifier.padding(start = 10.dp)) {
+            entries.forEach { (label, value) -> Text("$label: $value") }
         }
     }
 }

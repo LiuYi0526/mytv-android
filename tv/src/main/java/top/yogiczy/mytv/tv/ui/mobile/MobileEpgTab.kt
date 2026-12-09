@@ -76,14 +76,17 @@ internal fun MobileEpgTab(
     settingsViewModel: SettingsViewModel,
     nowMillis: Long,
     bottomContentPadding: Dp = 0.dp,
+    playerLineIndex: Int? = null,
     onPlayLiveChannel: (Channel) -> Unit,
     onPlayCatchup: (Channel, EpgProgramme) -> Unit,
     onToggleReserve: (Channel, EpgProgramme) -> Unit,
 ) {
     var manualChannel by remember { mutableStateOf<Channel?>(null) }
-    val selectedChannel = remember(manualChannel, currentChannel, allChannels) {
+    val selectedChannel = remember(manualChannel, currentChannel, allChannels, playerLineIndex) {
         val candidate = manualChannel
-        if (candidate != null && allChannels.any { it == candidate }) {
+        if (playerLineIndex != null) {
+            currentChannel
+        } else if (candidate != null && allChannels.any { it == candidate }) {
             candidate
         } else if (currentChannel != Channel.EMPTY) {
             currentChannel
@@ -119,8 +122,11 @@ internal fun MobileEpgTab(
         }.toSortedMap()
     }
     val availableDates = remember(programmesByDate) { programmesByDate.keys.toList() }
-    var selectedDateEpochDay by rememberSaveable(selectedChannel.name) {
-        mutableStateOf(today.toEpochDay())
+    val playbackDate = if (playerLineIndex != null && currentPlaybackProgramme != null) {
+        Instant.ofEpochMilli(currentPlaybackProgramme.startAt).atZone(zoneId).toLocalDate()
+    } else today
+    var selectedDateEpochDay by rememberSaveable(selectedChannel.name, playbackDate) {
+        mutableStateOf(playbackDate.toEpochDay())
     }
     val selectedDate = remember(availableDates, selectedDateEpochDay, today) {
         val target = LocalDate.ofEpochDay(selectedDateEpochDay)
@@ -134,13 +140,14 @@ internal fun MobileEpgTab(
     val dayProgrammes = programmesByDate[selectedDate].orEmpty()
     val listState = rememberLazyListState()
 
-    LaunchedEffect(selectedChannel.name, selectedDate) {
+    LaunchedEffect(selectedChannel.name, selectedDate, dayProgrammes.isNotEmpty()) {
         val activeIndex = dayProgrammes.indexOfFirst { prog ->
             val isReplaying = selectedChannel == currentChannel &&
                 currentPlaybackProgramme != null &&
                 currentPlaybackProgramme.startAt == prog.startAt &&
                 currentPlaybackProgramme.endAt == prog.endAt
-            isReplaying || (nowMillis >= prog.startAt && nowMillis < prog.endAt)
+            if (playerLineIndex != null && currentPlaybackProgramme != null) isReplaying
+            else isReplaying || (nowMillis >= prog.startAt && nowMillis < prog.endAt)
         }
         if (activeIndex >= 0) {
             listState.scrollToItem((activeIndex - 2).coerceAtLeast(0))
@@ -149,12 +156,12 @@ internal fun MobileEpgTab(
         }
     }
 
-    val activeLine = remember(selectedChannel) {
-        selectedChannel.lineList.firstOrNull()
+    val activeLine = remember(selectedChannel, playerLineIndex) {
+        selectedChannel.lineList.getOrNull(playerLineIndex ?: 0)
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
+        if (playerLineIndex == null) Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -216,7 +223,17 @@ internal fun MobileEpgTab(
         }
 
         if (availableDates.isNotEmpty()) {
+            val datesState = rememberLazyListState()
+            if (playerLineIndex != null) {
+                LaunchedEffect(availableDates, selectedDate) {
+                    val index = availableDates.indexOf(selectedDate)
+                    if (index >= 0 && datesState.layoutInfo.visibleItemsInfo.none { it.index == index }) {
+                        datesState.scrollToItem((index - 1).coerceAtLeast(0))
+                    }
+                }
+            }
             LazyRow(
+                state = datesState,
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
