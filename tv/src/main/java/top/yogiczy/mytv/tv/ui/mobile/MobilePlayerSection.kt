@@ -110,6 +110,7 @@ import top.yogiczy.mytv.tv.ui.screen.timingclose.LocalTimingCloseViewModel
 import top.yogiczy.mytv.tv.ui.screensold.channelline.components.LineProbeStatus
 import top.yogiczy.mytv.tv.ui.screensold.channelline.components.rememberProbeStatus
 import top.yogiczy.mytv.tv.ui.screensold.main.components.MainContentState
+import top.yogiczy.mytv.tv.ui.screensold.main.components.PlaybackStatus
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerDisplayMode
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerScreen
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerState
@@ -237,7 +238,7 @@ internal fun MobilePlayerSection(
                 lineIndex = mainContentState.currentChannelLineIdx,
                 activeProgramme = activeProgramme,
                 liveProgramme = liveProgramme,
-                isReplayMode = mainContentState.currentPlaybackEpgProgramme != null,
+                playbackStatus = mainContentState.playbackStatus,
                 timeline = timeline,
                 videoPlayerState = videoPlayerState,
                 settingsViewModel = settingsViewModel,
@@ -410,7 +411,7 @@ private fun MobilePlayerTouchOverlay(
     lineIndex: Int,
     activeProgramme: EpgProgramme?,
     liveProgramme: EpgProgramme?,
-    isReplayMode: Boolean,
+    playbackStatus: PlaybackStatus?,
     timeline: PlaybackControllerTimeline,
     videoPlayerState: VideoPlayerState,
     settingsViewModel: SettingsViewModel,
@@ -712,14 +713,9 @@ private fun MobilePlayerTouchOverlay(
                         modifier = Modifier.weight(1f),
                     )
 
-                    val isBehindLive = timeline.absolute && timeline.position < nowMillis - 12_000L
                     PlayerPillTag(
-                        text = when {
-                            isReplayMode -> "回看"
-                            isBehindLive -> "时移"
-                            else -> "直播"
-                        },
-                        accent = isReplayMode || isBehindLive,
+                        text = playbackStatus?.label ?: "直播",
+                        accent = playbackStatus != null,
                     )
 
                     val videoMeta = videoPlayerState.metadata.video
@@ -900,9 +896,7 @@ private fun MobilePlayerTouchOverlay(
                                 height = 10.dp,
                                 modifier = Modifier.weight(1f),
                             )
-                            val showReturnLive = isReplayMode ||
-                                (timeline.absolute && timeline.position < nowMillis - 8_000L)
-                            if (showReturnLive) {
+                            if (playbackStatus != null) {
                                 PlayerPillTag(
                                     text = "回直播",
                                     accent = true,

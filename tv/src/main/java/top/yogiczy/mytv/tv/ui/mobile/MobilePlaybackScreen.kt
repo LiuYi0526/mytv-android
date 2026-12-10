@@ -30,10 +30,12 @@ import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -43,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import kotlinx.coroutines.flow.first
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList.Companion.channelGroupIdx
@@ -50,6 +53,7 @@ import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList.Companion.ch
 import top.yogiczy.mytv.core.data.entities.epg.EpgDisplaySchedule
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.displayGuide
+import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screensold.main.components.MainContentState
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerState
@@ -57,15 +61,10 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 private enum class PlaybackPanel(val label: String) {
     Groups("分类"), Channels("频道"), Programmes("节目单"), Lines("线路"),
 }
-
-private val programmeEndFormat = DateTimeFormatter.ofPattern("HH:mm")
 
 @Composable
 internal fun MobilePlaybackScreen(
@@ -95,7 +94,9 @@ internal fun MobilePlaybackScreen(
         mutableStateOf(if (mainContentState.currentPlaybackEpgProgramme == null) PlaybackPanel.Channels else PlaybackPanel.Programmes)
     }
     var groupName by rememberSaveable { mutableStateOf(playingGroup?.name) }
-    LaunchedEffect(playingGroup?.name) { groupName = playingGroup?.name }
+    LaunchedEffect(playingGroup?.name) {
+        if (groupName != null) groupName = playingGroup?.name
+    }
     val showInfo = remember { mutableStateOf(false) }
     val inline = !isFullscreen && !inPictureInPicture
     val colors = MiuixTheme.colorScheme
@@ -209,23 +210,28 @@ internal fun MobilePlaybackScreen(
                         val current = remember(channels, channel, channel.groupName, channel.index) {
                             channels.resolveChannel(channel)
                         }
-                        val state = rememberLazyListState()
-                        LaunchedEffect(channels, current?.index) {
-                            val index = channels.indexOfFirst { it === current }
-                            state.scrollToItem((index - 1).coerceAtLeast(0))
+                        val currentIndex = remember(channels, current) { channels.indexOfFirst { it === current } }
+                        val state = key(groupName) {
+                            rememberLazyListState(initialFirstVisibleItemIndex = currentIndex.coerceAtLeast(0))
+                        }
+                        LaunchedEffect(state, channels, currentIndex) {
+                            if (currentIndex < 0) return@LaunchedEffect
+                            val visibleItems = snapshotFlow { state.layoutInfo.visibleItemsInfo }
+                                .first { it.isNotEmpty() }
+                            if (visibleItems.none { it.index == currentIndex }) {
+                                state.scrollToItem(currentIndex)
+                            }
                         }
                         LazyColumn(state = state, contentPadding = listPadding) {
                             itemsIndexed(channels) { _, entry ->
                                 val live = remember(epgList, entry, nowMillis / 15_000L) {
                                     EpgDisplaySchedule.recent(epgList.displayGuide(entry, nowMillis).programmeList, nowMillis).now
                                 }?.takeUnless { it.title == EpgDisplaySchedule.UNKNOWN_TITLE }
-                                val endTime = live?.let {
-                                    programmeEndFormat.format(Instant.ofEpochMilli(it.endAt).atZone(ZoneId.systemDefault()))
-                                }
                                 PlaybackListRow(
                                     title = entry.name,
-                                    detail = live?.title.orEmpty(),
-                                    trailing = endTime?.let { "$it 结束" },
+                                    programme = live,
+                                    showProgress = settingsViewModel.uiShowEpgProgrammeProgress,
+                                    nowMillis = nowMillis,
                                     selected = entry === current,
                                     leading = {
                                         if (settingsViewModel.uiShowChannelLogo) {
@@ -237,8 +243,10 @@ internal fun MobilePlaybackScreen(
                                         }
                                     },
                                     onClick = {
-                                        if (entry !== current || mainContentState.currentPlaybackEpgProgramme != null) {
+                                        if (entry !== current) {
                                             mainContentState.changeCurrentChannel(entry)
+                                        } else if (mainContentState.playbackStatus != null) {
+                                            mainContentState.changeCurrentChannel(entry, lineIndex, forceReload = true)
                                         }
                                     },
                                 )
@@ -257,7 +265,7 @@ internal fun MobilePlaybackScreen(
                         bottomContentPadding = gestureInset,
                         playerLineIndex = lineIndex,
                         onPlayLiveChannel = {
-                            if (mainContentState.currentPlaybackEpgProgramme != null) {
+                            if (mainContentState.playbackStatus != null) {
                                 mainContentState.changeCurrentChannel(it, lineIndex, forceReload = true)
                             }
                         },
@@ -284,9 +292,10 @@ internal fun MobilePlaybackScreen(
 @Composable
 private fun PlaybackListRow(
     title: String,
-    detail: String,
+    programme: EpgProgramme?,
+    showProgress: Boolean,
+    nowMillis: Long,
     selected: Boolean,
-    trailing: String? = null,
     leading: @Composable () -> Unit = {},
     onClick: () -> Unit,
 ) {
@@ -305,12 +314,15 @@ private fun PlaybackListRow(
                 Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                     color = if (selected) colors.primary else colors.onSurface,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (detail.isNotBlank()) {
-                    Text(detail, color = colors.onSurfaceVariantSummary, fontSize = 12.sp,
+                val programmeTitle = programme?.title.orEmpty()
+                if (programmeTitle.isNotBlank()) {
+                    Text(programmeTitle, color = colors.onSurfaceVariantSummary, fontSize = 12.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                if (showProgress) {
+                    MobileProgrammeProgress(programme, nowMillis)
+                }
             }
-            if (trailing != null) Text(trailing, fontSize = 11.sp, color = colors.onSurfaceVariantSummary)
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.onSurface.copy(alpha = .08f)))
     }

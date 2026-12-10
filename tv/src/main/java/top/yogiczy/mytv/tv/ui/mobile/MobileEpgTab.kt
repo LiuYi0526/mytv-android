@@ -290,6 +290,7 @@ internal fun MobileEpgTab(
                         canCatchup = canCatchup,
                         isFuture = isFuture,
                         isReserved = isReserved,
+                        showDetailsIcon = playerLineIndex == null,
                         onClick = {
                             when {
                                 isLiveNow -> onPlayLiveChannel(selectedChannel)
@@ -404,6 +405,7 @@ private fun MobileProgrammeRow(
     canCatchup: Boolean,
     isFuture: Boolean,
     isReserved: Boolean,
+    showDetailsIcon: Boolean,
     onClick: () -> Unit,
     onShowDetail: () -> Unit,
 ) {
@@ -450,7 +452,7 @@ private fun MobileProgrammeRow(
                 }
             }
 
-            if (hasDescription) {
+            if (hasDescription && showDetailsIcon) {
                 IconButton(onClick = onShowDetail) {
                     Icon(
                         imageVector = Icons.Rounded.Info,

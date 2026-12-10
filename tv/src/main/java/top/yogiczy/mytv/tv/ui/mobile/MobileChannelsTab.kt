@@ -55,6 +55,7 @@ import top.yogiczy.mytv.core.data.entities.channel.ChannelList
 import top.yogiczy.mytv.core.data.entities.epg.EpgDisplaySchedule
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.displayGuide
+import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme.Companion.progress
 import top.yogiczy.mytv.core.data.utils.ChannelPlayback
 import top.yogiczy.mytv.tv.ui.screen.channels.components.channelLogoRequest
@@ -544,16 +545,8 @@ internal fun MobileChannelCard(
                     overflow = TextOverflow.Ellipsis,
                 )
 
-                if (showProgress && liveProgramme != null &&
-                    liveProgramme.title != EpgDisplaySchedule.UNKNOWN_TITLE &&
-                    liveProgramme.endAt > liveProgramme.startAt
-                ) {
-                    Spacer(modifier = Modifier.height(5.dp))
-                    LinearProgressIndicator(
-                        progress = liveProgramme.progress(nowMillis).coerceIn(0f, 1f),
-                        modifier = Modifier.fillMaxWidth(),
-                        height = 3.dp,
-                    )
+                if (showProgress) {
+                    MobileProgrammeProgress(liveProgramme, nowMillis)
                 }
             }
 
@@ -569,6 +562,20 @@ internal fun MobileChannelCard(
             }
         }
     }
+}
+
+@Composable
+internal fun MobileProgrammeProgress(programme: EpgProgramme?, nowMillis: Long) {
+    if (programme == null || programme.title == EpgDisplaySchedule.UNKNOWN_TITLE ||
+        programme.endAt <= programme.startAt
+    ) return
+
+    Spacer(modifier = Modifier.height(5.dp))
+    LinearProgressIndicator(
+        progress = programme.progress(nowMillis).coerceIn(0f, 1f),
+        modifier = Modifier.fillMaxWidth(),
+        height = 3.dp,
+    )
 }
 
 @Composable
