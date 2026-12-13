@@ -72,6 +72,7 @@ class HlsManifestTypeTest {
         val prefs = SP.getInstance(instrumentation.context)
         val segment = instrumentation.context.assets.open("aac-av3a.ts").use { it.readBytes() }
         var player: IjkVideoPlayer? = null
+        val metadata = AtomicReference<VideoPlayer.Metadata>()
         fun main(block: () -> Unit) = instrumentation.runOnMainSync(block)
         FixtureServer(segment, false, "/entry.ts", C.CONTENT_TYPE_OTHER,
             null, false, false, false, false, false).use { server ->
@@ -81,6 +82,7 @@ class HlsManifestTypeTest {
                     SP.init(instrumentation.context)
                     Configs.videoPlayerHeaders = "referer: https://global.test/\nORIGIN: https://global.test\nX-Manifest-Test: preserved"
                     player = IjkVideoPlayer(instrumentation.targetContext, scope).also { it.initialize() }
+                    player!!.onMetadata { metadata.set(it) }
                 }
                 listOf(true, false).forEach { hasOptions ->
                     val marker = if (hasOptions) "/protected.ts" else "/plain.ts"
@@ -99,6 +101,10 @@ class HlsManifestTypeTest {
                     }
                     assertNotNull("IJK did not request $marker", captured)
                     val site = if (hasOptions) "channel" else "global"
+                    val shown = metadata.get().additionalHeaders
+                    assertEquals("https://$site.test/", shown.entries.single { it.key.equals("Referer", true) }.value)
+                    assertEquals("ManifestTest/1", shown["User-Agent"])
+                    assertEquals(if (inline && hasOptions) "••••" else null, shown["X-Pipe-Token"])
                     assertEquals("https://$site.test/", captured!!.headers["referer"])
                     assertEquals("https://$site.test", captured!!.headers["origin"])
                     assertEquals("preserved", captured!!.headers["x-manifest-test"])
@@ -245,6 +251,18 @@ class HlsManifestTypeTest {
                 val finalHost = if (crossOrigin) host.replace("127.0.0.1", "localhost") else host
                 assertEquals("$host$entryPath?$ENTRY_QUERY", metadata.get().originalAddress)
                 assertEquals(if (redirect) "$finalHost/nested/playlist?session=first" else null, metadata.get().redirectedAddress)
+                val shown = metadata.get().additionalHeaders
+                assertEquals("preserved", shown["X-Manifest-Test"])
+                assertEquals(if (headerMode == HeaderMode.REDIRECT) "RedirectFinal/1" else "ManifestTest/1", shown["User-Agent"])
+                assertFalse(shown.keys.any { it.equals("Authorization", true) })
+                if (headerMode == HeaderMode.REDIRECT) {
+                    assertEquals("https://redirect.test/final", shown["Referer"])
+                    assertEquals("ok", shown["X-From-Redirect"])
+                }
+                if (headerMode == HeaderMode.INLINE || headerMode == HeaderMode.REDIRECT) {
+                    assertEquals("••••", shown["Cookie"])
+                    assertEquals("••••", shown["X-Pipe-Token"])
+                }
                 val requests = synchronized(server.requests) { server.requests.toList() }
                 val entryRequests = requests.count { it.path == entryPath }
                 // Progressive TS may reopen for duration/position probing without changing
@@ -303,6 +321,12 @@ class HlsManifestTypeTest {
                     }) Thread.sleep(20)
                     val nextRequests = synchronized(server.requests) { server.requests.toList() }
                     assertTrue("Next channel did not load media", nextRequests.any { it.path.endsWith("segment.ts") })
+                    val nextHeaders = metadata.get().additionalHeaders
+                    assertEquals("https://global.test/", nextHeaders["referer"])
+                    assertFalse(nextHeaders.containsKey("Cookie"))
+                    assertFalse(nextHeaders.containsKey("X-Pipe-Token"))
+                    assertFalse(nextHeaders.containsKey("X-From-Redirect"))
+                    assertFalse(nextHeaders.containsKey("User-Agent"))
                     if (headerMode == HeaderMode.REDIRECT) {
                         assertEquals("$host/plain", metadata.get().originalAddress)
                         assertNull("The new channel inherited the last redirect", metadata.get().redirectedAddress)

@@ -34,6 +34,7 @@ import top.yogiczy.mytv.tv.ui.material.PopupHandleableApplication
 import top.yogiczy.mytv.tv.ui.screen.live.channels.components.LiveChannelsChannelInfo
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screen.settings.categories.SettingsUiScreen
+import top.yogiczy.mytv.tv.ui.screensold.channelline.components.ChannelLineItem
 import top.yogiczy.mytv.tv.ui.screensold.quickop.components.QuickOpBtnList
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.components.VideoPlayerMetadata
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
@@ -57,6 +58,41 @@ class QuickOpToolbarTest {
     private val allTracks = VideoPlayer.Metadata(video = video, audio = audio,
         videoTracks = listOf(video), audioTracks = listOf(audio),
         subtitleTracks = listOf(VideoPlayer.Metadata.Subtitle(language = "en")))
+
+    @Test fun lineShowsItsNameOnceAndOnlyTheAddressWithQuery() {
+        val address = "https://example.test/a?x=1&y=2"
+        val line = ChannelLine("$address\$备用|User-Agent=Example")
+        compose.runOnIdle { SettingsViewModel.instance!!.videoPlayerLineProbeEnabled = false }
+        compose.setContent { MyTvTheme { ChannelLineItem(lineProvider = { line }) } }
+        compose.onNodeWithText("备用", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText(address, useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("User-Agent", substring = true, useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test fun additionalHeadersAppearOnlyWhenConfiguredAndScrollWithTheAddresses() {
+        val header = "https://site.test/" + "path/".repeat(30)
+        compose.setContent {
+            MyTvTheme {
+                VideoPlayerMetadata(
+                    modifier = Modifier.width(320.dp).heightIn(max = 160.dp),
+                    metadataProvider = { metadata.value },
+                )
+            }
+        }
+        compose.onNodeWithText("附加请求头").assertDoesNotExist()
+        compose.runOnIdle {
+            metadata.value = VideoPlayer.Metadata(
+                originalAddress = "https://example.test/live",
+                additionalHeaders = mapOf("Referer" to header, "User-Agent" to "Example"),
+            )
+        }
+        compose.onNodeWithText("附加请求头").assertIsDisplayed()
+        compose.onNodeWithText("Referer: $header").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("User-Agent: Example").performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { metadata.value = VideoPlayer.Metadata(originalAddress = "https://example.test/next") }
+        compose.onNodeWithText("附加请求头").assertDoesNotExist()
+        compose.onNodeWithText("User-Agent: Example").assertDoesNotExist()
+    }
 
     @Test fun longPlaybackAddressesWrapWithoutLosingTheirSuffixes() {
         val original = "https://example.test/live/index.m3u8?token=${"aB%2B".repeat(48)}&expires=12345"

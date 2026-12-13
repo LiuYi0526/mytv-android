@@ -52,7 +52,20 @@ class HttpUrlHeadersTest {
         listOf("https://example.test/a%7Cb?token=a%7Cb", "udp://239.0.0.1:1234|User-Agent=Test",
             "file:///tmp/a|b", "webview://https://example.test/a|b").forEach {
             assertEquals(HttpUrlHeaders(it, emptyMap()), HttpUrlHeaders.parse(it))
+            assertEquals(it, ChannelLine(it).displayUrl)
         }
+    }
+
+    @Test fun displayAddressPreservesQueryWithoutApplyingPlayerWorkarounds() {
+        val address = "https://example.test/live?token=a%2Bb%7C%24&quality=hd"
+        listOf("\$线路一|User-Agent=Test", "|User-Agent=Test\$线路一", "\$线路一", "|Origin=test", "").forEach {
+            val line = ChannelLine(address + it)
+            assertEquals(address, line.displayUrl)
+            assertEquals(address + it, line.url)
+        }
+        val emptyQuery = ChannelLine("https://example.test/live?\$线路一")
+        assertEquals("https://example.test/live?", emptyQuery.displayUrl)
+        assertEquals("https://example.test/live?t", emptyQuery.playableUrl)
     }
 
     @Test fun suffixOverridesEntryAndGlobalHeadersWithoutMutatingOrLeakingDefaults() {

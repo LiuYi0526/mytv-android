@@ -457,14 +457,23 @@ class Media3VideoPlayer(
         val resolvedContentType = Media3ContentType.resolve(uri, currentChannelLine.manifestType, contentType)
         val addressRequestId = ++playbackAddressRequestId
         val entryHttpUrl = uri.toString().substringBefore('#').toHttpUrlOrNull()
+        val entryHeaders = currentChannelLine.diagnosticHeaders(
+            currentChannelLine.httpRequestHeaders(Configs.videoPlayerHeaders.toHeaders()),
+            currentChannelLine.httpUserAgent ?: Configs.videoPlayerUserAgent,
+        )
+        val sessionHeaders = redirectHeaders
         val mediaSource = getMediaSource(resolvedContentType, uri) { responseUri ->
             val responseHttpUrl = responseUri.toString().substringBefore('#').toHttpUrlOrNull()
             val redirectedAddress = responseUri.takeIf {
                 entryHttpUrl != null && responseHttpUrl != null && responseHttpUrl != entryHttpUrl
             }?.toDiagnosticAddress()
+            val additionalHeaders = entryHeaders.withDiagnosticHeaders(
+                responseHttpUrl?.let(sessionHeaders::headersFor).orEmpty(),
+            )
             coroutineScope.launch(Dispatchers.Main.immediate) {
-                if (addressRequestId == playbackAddressRequestId && metadata.redirectedAddress != redirectedAddress) {
-                    metadata = metadata.copy(redirectedAddress = redirectedAddress)
+                if (addressRequestId != playbackAddressRequestId) return@launch
+                if (metadata.redirectedAddress != redirectedAddress || metadata.additionalHeaders != additionalHeaders) {
+                    metadata = metadata.copy(redirectedAddress = redirectedAddress, additionalHeaders = additionalHeaders)
                     triggerMetadata(metadata)
                 }
             }
@@ -477,7 +486,11 @@ class Media3VideoPlayer(
             contentTypeAttempts[resolvedContentType] = true
             triggerPrepared()
         }
-        metadata = metadata.copy(originalAddress = uri.toDiagnosticAddress().ifEmpty { null }, redirectedAddress = null)
+        metadata = metadata.copy(
+            originalAddress = uri.toDiagnosticAddress().ifEmpty { null },
+            redirectedAddress = null,
+            additionalHeaders = entryHeaders,
+        )
         triggerMetadata(metadata)
 
         if (mediaSource != null) {

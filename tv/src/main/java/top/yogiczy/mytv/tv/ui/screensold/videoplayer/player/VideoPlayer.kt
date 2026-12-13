@@ -273,6 +273,7 @@ abstract class VideoPlayer(
         val supportsAdaptiveVideo: Boolean = false,
         val originalAddress: String? = null,
         val redirectedAddress: String? = null,
+        val additionalHeaders: Map<String, String> = emptyMap(),
     ) {
         enum class VideoTrackMode { HIGHEST, ADAPTIVE, FIXED, DISABLED }
 

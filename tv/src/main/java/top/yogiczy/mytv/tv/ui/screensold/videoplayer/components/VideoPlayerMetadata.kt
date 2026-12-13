@@ -102,6 +102,15 @@ internal fun VideoPlayerMetadata(
                     }
                 }
             }
+
+            if (metadata.additionalHeaders.isNotEmpty()) {
+                Column(modifier = Modifier.widthIn(max = 640.dp)) {
+                    Text("附加请求头", style = MaterialTheme.typography.titleMedium)
+                    Column(modifier = Modifier.padding(start = 10.dp)) {
+                        metadata.additionalHeaders.forEach { (name, value) -> Text("$name: $value") }
+                    }
+                }
+            }
         }
     }
 }

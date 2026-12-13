@@ -66,7 +66,7 @@ fun ChannelLineItem(
             .handleKeyEvents(onSelect = onSelected),
         selected = false,
         onClick = {},
-        headlineContent = { Text(line.name ?: "线路${lineIdx + 1}", maxLines = 1) },
+        headlineContent = { Text(line.name?.takeIf { it.isNotBlank() } ?: "线路${lineIdx + 1}", maxLines = 1) },
         overlineContent = {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -97,7 +97,7 @@ fun ChannelLineItem(
                 }
             }
         },
-        supportingContent = { Text(line.url, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = { Text(line.displayUrl, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         trailingContent = {
             RadioButton(selected = isSelected, onClick = {})
         },

@@ -54,8 +54,12 @@ data class ChannelLine(
             httpHeaders = headers)
     }
 
+    /** Playlist address without the line label, HTTP options or playback-only workarounds. */
+    val displayUrl: String
+        get() = urlHeaders.url
+
     val playableUrl: String
-        get() = urlHeaders.url.let {
+        get() = displayUrl.let {
             // 修复部分链接无法播放，实际请求时?将去掉，导致链接无法访问，因此加上一个t
             if (it.endsWith("?")) "${it}t" else it
         }

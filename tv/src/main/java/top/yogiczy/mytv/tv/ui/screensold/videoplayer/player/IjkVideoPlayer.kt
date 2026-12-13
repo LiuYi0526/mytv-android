@@ -88,11 +88,12 @@ class IjkVideoPlayer(
         cacheSurfaceView?.let { player.setDisplay(it.holder) }
         cacheSurfaceTexture?.let { player.setSurface(it) }
         val userAgent = line.httpUserAgent ?: Configs.videoPlayerUserAgent
+        val headers = line.httpRequestHeaders(Configs.videoPlayerHeaders.toHeaders())
         // FFmpeg's HTTP layer uses this option for its own User-Agent header.
         player.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "user_agent", userAgent)
         player.setDataSource(
             HttpBasicAuth.parse(line.playableUrl)?.urlWithEncodedCredentials ?: line.playableUrl,
-            line.httpRequestHeaders(Configs.videoPlayerHeaders.toHeaders()) + mapOf(
+            headers + mapOf(
                 "User-Agent" to userAgent,
             )
         )
@@ -100,6 +101,8 @@ class IjkVideoPlayer(
         player.prepareAsync()
 
         triggerPrepared()
+        metadata = metadata.copy(additionalHeaders = line.diagnosticHeaders(headers, userAgent))
+        triggerMetadata(metadata)
     }
 
     override fun setSoftwareDecodePreferred(preferred: Boolean) {
@@ -220,6 +223,7 @@ class IjkVideoPlayer(
 
         val info = player.mediaInfo
         metadata = Metadata(
+            additionalHeaders = metadata.additionalHeaders,
             video = Metadata.Video(
                 width = info.mMeta.mVideoStream?.mWidth,
                 height = info.mMeta.mVideoStream?.mHeight,

@@ -34,6 +34,9 @@ class HttpRedirectHeaders {
     }
 
     @Synchronized
+    fun headersFor(url: HttpUrl): Map<String, String> = overrides[url.origin()].orEmpty().toMap()
+
+    @Synchronized
     fun clear() = overrides.clear()
 
     private fun isCredential(name: String) = listOf("Authorization", "Proxy-Authorization", "Cookie", "Host")
