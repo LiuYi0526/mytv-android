@@ -482,6 +482,14 @@ class SettingsViewModel : ViewModel() {
             Configs.uiLayoutMode = value
         }
 
+    private var _uiMobilePredictiveBack by mutableStateOf(true)
+    var uiMobilePredictiveBack: Boolean
+        get() = _uiMobilePredictiveBack
+        set(value) {
+            _uiMobilePredictiveBack = value
+            Configs.uiMobilePredictiveBack = value
+        }
+
     private var _updateForceRemind by mutableStateOf(false)
     var updateForceRemind: Boolean
         get() = _updateForceRemind
@@ -826,6 +834,7 @@ class SettingsViewModel : ViewModel() {
         _uiFocusOptimize = Configs.uiFocusOptimize
         _uiScreenAutoCloseDelay = Configs.uiScreenAutoCloseDelay
         _uiLayoutMode = Configs.uiLayoutMode
+        _uiMobilePredictiveBack = Configs.uiMobilePredictiveBack
         _updateForceRemind = Configs.updateForceRemind
         _updateChannel = Configs.updateChannel
         updateGitHubSource = Configs.updateGitHubSource

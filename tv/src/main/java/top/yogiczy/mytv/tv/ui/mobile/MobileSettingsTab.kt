@@ -1,5 +1,6 @@
 package top.yogiczy.mytv.tv.ui.mobile
 
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +19,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -41,6 +46,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
@@ -79,12 +85,9 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.extra.SuperArrow
-import top.yukonga.miuix.kmp.extra.SuperBottomSheet
-import top.yukonga.miuix.kmp.extra.SuperDialog
-import top.yukonga.miuix.kmp.extra.SuperDropdown
-import top.yukonga.miuix.kmp.extra.SuperSwitch
+import top.yukonga.miuix.kmp.glass.GlassTextField
+import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -127,7 +130,7 @@ internal fun MobileSettingsTab(
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 val layoutModes = UiLayoutMode.entries
-                SuperDropdown(
+                MobileGlassDropdown(
                     title = "界面模式",
                     summary = "切换为「电视横屏」将立即回到经典遥控横屏界面",
                     items = layoutModes.map { it.label },
@@ -136,12 +139,20 @@ internal fun MobileSettingsTab(
                         settingsViewModel.uiLayoutMode = layoutModes[idx]
                     },
                 )
-                SuperSwitch(
+                val supportsPredictiveBack = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+                SwitchPreference(
+                    title = "预测性返回",
+                    summary = if (supportsPredictiveBack) "从屏幕边缘滑动返回时预览上一页" else "预览需要 Android 14 或更高版本",
+                    enabled = supportsPredictiveBack,
+                    checked = supportsPredictiveBack && settingsViewModel.uiMobilePredictiveBack,
+                    onCheckedChange = { settingsViewModel.uiMobilePredictiveBack = it },
+                )
+                SwitchPreference(
                     title = "显示频道台标",
                     checked = settingsViewModel.uiShowChannelLogo,
                     onCheckedChange = { settingsViewModel.uiShowChannelLogo = it },
                 )
-                SuperSwitch(
+                SwitchPreference(
                     title = "显示节目单实时进度条",
                     checked = settingsViewModel.uiShowEpgProgrammeProgress,
                     onCheckedChange = { settingsViewModel.uiShowEpgProgrammeProgress = it },
@@ -152,12 +163,12 @@ internal fun MobileSettingsTab(
         item { SmallTitle(text = "订阅源与节目单") }
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
-                SuperArrow(
+                ArrowPreference(
                     title = "订阅源管理",
                     summary = settingsViewModel.iptvSourceCurrent.name.ifBlank { "未配置，点击添加订阅链接" },
                     onClick = { showSourceSheet.value = true },
                 )
-                SuperArrow(
+                ArrowPreference(
                     title = "频道分组显示",
                     summary = if (settingsViewModel.iptvChannelGroupHiddenList.isEmpty()) {
                         "全部显示 (${channelGroupList.size} 个分组)"
@@ -166,7 +177,7 @@ internal fun MobileSettingsTab(
                     },
                     onClick = { showGroupSheet.value = true },
                 )
-                SuperSwitch(
+                SwitchPreference(
                     title = "合并相似频道",
                     summary = "将同组内名称标准一致的频道聚合为多线路",
                     checked = settingsViewModel.iptvSimilarChannelMerge,
@@ -175,7 +186,7 @@ internal fun MobileSettingsTab(
                         onReload()
                     },
                 )
-                SuperSwitch(
+                SwitchPreference(
                     title = "启用节目单 (EPG)",
                     checked = settingsViewModel.epgEnable,
                     onCheckedChange = {
@@ -183,17 +194,17 @@ internal fun MobileSettingsTab(
                         onReload()
                     },
                 )
-                SuperArrow(
+                ArrowPreference(
                     title = "节目单来源管理",
                     summary = settingsViewModel.epgSourceCurrent.name.ifBlank { "管理 XMLTV 节目单地址与缓存" },
                     onClick = { showEpgSourceSheet.value = true },
                 )
-                SuperArrow(
+                ArrowPreference(
                     title = "立即重新加载订阅与节目单",
                     summary = "重新同步当前订阅源与关联节目单",
                     onClick = onReload,
                 )
-                SuperArrow(
+                ArrowPreference(
                     title = "局域网网页配置",
                     summary = lanUrl ?: LAN_SERVER_UNAVAILABLE,
                     onClick = { showLanDialog.value = true },
@@ -205,7 +216,7 @@ internal fun MobileSettingsTab(
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 val cores = Configs.VideoPlayerCore.entries
-                SuperDropdown(
+                MobileGlassDropdown(
                     title = "播放内核",
                     summary = "Media3 支持扩展协议、DRM 与字幕；IjkPlayer 作为兼容备选",
                     items = cores.map { it.label },
@@ -216,7 +227,7 @@ internal fun MobileSettingsTab(
                 )
 
                 val renderModes = Configs.VideoPlayerRenderMode.entries
-                SuperDropdown(
+                MobileGlassDropdown(
                     title = "视频渲染视图",
                     items = renderModes.map { it.label },
                     selectedIndex = renderModes.indexOf(settingsViewModel.videoPlayerRenderMode).coerceAtLeast(0),
@@ -226,7 +237,7 @@ internal fun MobileSettingsTab(
                 )
 
                 val displayModes = VideoPlayerDisplayMode.entries
-                SuperDropdown(
+                MobileGlassDropdown(
                     title = "默认画面比例",
                     items = displayModes.map { it.label },
                     selectedIndex = displayModes.indexOf(settingsViewModel.videoPlayerDisplayMode).coerceAtLeast(0),
@@ -240,7 +251,7 @@ internal fun MobileSettingsTab(
                     if (sec >= 60 && sec % 60 == 0) "${sec / 60} 分钟" else "$sec 秒"
                 }
                 val currentSteps = settingsViewModel.videoPlayerSeekSteps
-                SuperDropdown(
+                MobileGlassDropdown(
                     title = "快捷按钮快退／快进步长",
                     items = stepLabels,
                     selectedIndex = stepOptions.indexOf(currentSteps.buttonForwardSeconds).coerceAtLeast(0),
@@ -253,46 +264,46 @@ internal fun MobileSettingsTab(
                     },
                 )
 
-                SuperSwitch(
+                SwitchPreference(
                     title = "左右滑动调节进度",
                     summary = "默认关闭以防误触；开启后在回看／时移频道可横滑预览跳转",
                     checked = settingsViewModel.videoPlayerHorizontalSwipeSeek,
                     onCheckedChange = { settingsViewModel.videoPlayerHorizontalSwipeSeek = it },
                 )
 
-                SuperSwitch(
+                SwitchPreference(
                     title = "多线路自动测速",
                     summary = "打开线路面板时测量各线路首字节响应耗时",
                     checked = settingsViewModel.videoPlayerLineProbeEnabled,
                     onCheckedChange = { settingsViewModel.videoPlayerLineProbeEnabled = it },
                 )
-                SuperSwitch(
+                SwitchPreference(
                     title = "回看定位优先重载地址",
                     summary = "在支持时移／回看的源中优先请求服务端回放区间",
                     checked = settingsViewModel.videoPlayerPlaybackReload,
                     onCheckedChange = { settingsViewModel.videoPlayerPlaybackReload = it },
                 )
-                SuperSwitch(
+                SwitchPreference(
                     title = "RTSP 强制使用 TCP",
                     checked = settingsViewModel.videoPlayerRtspTcp,
                     onCheckedChange = { settingsViewModel.videoPlayerRtspTcp = it },
                 )
-                SuperSwitch(
+                SwitchPreference(
                     title = "强制音频软解",
                     checked = settingsViewModel.videoPlayerForceAudioSoftDecode,
                     onCheckedChange = { settingsViewModel.videoPlayerForceAudioSoftDecode = it },
                 )
-                SuperSwitch(
+                SwitchPreference(
                     title = "返回桌面自动进入画中画",
                     checked = settingsViewModel.appPipEnable,
                     onCheckedChange = { settingsViewModel.appPipEnable = it },
                 )
-                SuperArrow(
+                ArrowPreference(
                     title = "User-Agent",
                     summary = settingsViewModel.videoPlayerUserAgent.ifBlank { "默认" },
                     onClick = { showUaDialog.value = true },
                 )
-                SuperArrow(
+                ArrowPreference(
                     title = "自定义请求头",
                     summary = settingsViewModel.videoPlayerHeaders.ifBlank { "未设置" },
                     onClick = { showHeadersDialog.value = true },
@@ -303,7 +314,7 @@ internal fun MobileSettingsTab(
         item { SmallTitle(text = "云同步与关于") }
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
-                SuperArrow(
+                ArrowPreference(
                     title = "从云端拉取配置 (${settingsViewModel.cloudSyncProvider.label})",
                     summary = "拉取云端订阅源、节目单和播放偏好（保留本机界面模式）",
                     onClick = {
@@ -327,7 +338,7 @@ internal fun MobileSettingsTab(
                     },
                 )
                 if (settingsViewModel.cloudSyncProvider.supportPush) {
-                    SuperArrow(
+                    ArrowPreference(
                         title = "推送当前配置到云端",
                         summary = "上传脱敏后的配置至 ${settingsViewModel.cloudSyncProvider.label}",
                         onClick = {
@@ -346,7 +357,7 @@ internal fun MobileSettingsTab(
                     )
                 }
                 val latestVer = updateViewModel.latestRelease.version
-                SuperArrow(
+                ArrowPreference(
                     title = "版本与检查更新",
                     summary = if (updateViewModel.isUpdateAvailable && latestVer.isNotBlank()) {
                         "当前 v${BuildConfig.VERSION_NAME} · 发现新版本 v$latestVer"
@@ -425,21 +436,21 @@ private fun MobileIptvSourcesSheet(
     var deletingSource by remember { mutableStateOf<IptvSource?>(null) }
     val showDeleteConfirm = remember { mutableStateOf(false) }
 
-    var editName by remember { mutableStateOf("") }
-    var editUrl by remember { mutableStateOf("") }
-    var editEpg by remember { mutableStateOf("") }
+    val editName = remember { TextFieldState() }
+    val editUrl = remember { TextFieldState() }
+    val editEpg = remember { TextFieldState() }
     var detectingEpg by remember { mutableStateOf(false) }
 
     fun openEditor(source: IptvSource?) {
         editingSource = source
-        editName = source?.name.orEmpty()
-        editUrl = source?.url.orEmpty()
-        editEpg = source?.epgUrls?.joinToString("\n").orEmpty()
+        editName.setTextAndPlaceCursorAtEnd(source?.name.orEmpty())
+        editUrl.setTextAndPlaceCursorAtEnd(source?.url.orEmpty())
+        editEpg.setTextAndPlaceCursorAtEnd(source?.epgUrls?.joinToString("\n").orEmpty())
         isEditorOpen = true
     }
 
-    SuperBottomSheet(
-        show = show,
+    MobileGlassBottomSheet(
+        show = show.value,
         title = if (isEditorOpen) {
             if (editingSource == null) "添加订阅源" else "编辑订阅源"
         } else {
@@ -457,30 +468,26 @@ private fun MobileIptvSourcesSheet(
                     .padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                TextField(
-                    value = editName,
-                    onValueChange = { editName = it },
+                GlassTextField(
+                    state = editName,
                     modifier = Modifier.fillMaxWidth(),
                     label = "订阅源名称（不可重复）",
                     useLabelAsPlaceholder = true,
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                 )
-                TextField(
-                    value = editUrl,
-                    onValueChange = { editUrl = it },
+                GlassTextField(
+                    state = editUrl,
                     modifier = Modifier.fillMaxWidth(),
                     label = "订阅源链接 (HTTP/HTTPS 或本地路径)",
                     useLabelAsPlaceholder = true,
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                 )
-                TextField(
-                    value = editEpg,
-                    onValueChange = { editEpg = it },
+                GlassTextField(
+                    state = editEpg,
                     modifier = Modifier.fillMaxWidth(),
                     label = "关联节目单链接（可选，多行分隔）",
                     useLabelAsPlaceholder = true,
-                    singleLine = false,
-                    maxLines = 4,
+                    lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -489,14 +496,14 @@ private fun MobileIptvSourcesSheet(
                 ) {
                     TextButton(
                         text = if (detectingEpg) "识别中…" else "从 M3U 识别节目单",
-                        enabled = !detectingEpg && editUrl.isNotBlank(),
+                        enabled = !detectingEpg && editUrl.text.isNotBlank(),
                         onClick = {
                             scope.launch {
                                 val probe = runCatching {
                                     IptvSourceEdit.prepare(
                                         IptvSource(),
-                                        editName.ifBlank { "订阅源" },
-                                        editUrl,
+                                        editName.text.toString().ifBlank { "订阅源" },
+                                        editUrl.text.toString(),
                                         "",
                                         emptyList(),
                                     )
@@ -510,7 +517,7 @@ private fun MobileIptvSourcesSheet(
                                         .withDetectedEpgUrls(Configs.iptvSourceCacheTime)
                                         .epgUrls
                                     if (detected.isNotEmpty()) {
-                                        editEpg = detected.joinToString("\n")
+                                        editEpg.setTextAndPlaceCursorAtEnd(detected.joinToString("\n"))
                                         Snackbar.show("已识别 ${detected.size} 个节目单链接")
                                     } else {
                                         Snackbar.show("未在订阅头中识别到节目单地址")
@@ -541,9 +548,9 @@ private fun MobileIptvSourcesSheet(
                             val updated = try {
                                 IptvSourceEdit.prepare(
                                     original = old ?: IptvSource(),
-                                    name = editName,
-                                    url = editUrl,
-                                    epgText = editEpg,
+                                    name = editName.text.toString(),
+                                    url = editUrl.text.toString(),
+                                    epgText = editEpg.text.toString(),
                                     others = settingsViewModel.iptvSourceList.filter { it != old },
                                 )
                             } catch (ex: Exception) {
@@ -578,7 +585,7 @@ private fun MobileIptvSourcesSheet(
                         },
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text("保存", color = Color.White)
+                        Text("保存")
                     }
                 }
             }
@@ -594,9 +601,9 @@ private fun MobileIptvSourcesSheet(
                     onClick = { openEditor(null) },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.size(6.dp))
-                    Text("新增订阅源", color = Color.White)
+                    Text("新增订阅源")
                 }
 
                 if (settingsViewModel.iptvSourceList.isEmpty()) {
@@ -709,8 +716,8 @@ private fun MobileIptvSourcesSheet(
         }
     }
 
-    SuperDialog(
-        show = showDeleteConfirm,
+    MobileGlassDialog(
+        show = showDeleteConfirm.value,
         title = "删除订阅源",
         summary = "确定要删除“${deletingSource?.name.orEmpty()}”吗？",
         onDismissRequest = { showDeleteConfirm.value = false },
@@ -743,7 +750,7 @@ private fun MobileIptvSourcesSheet(
                 },
                 modifier = Modifier.weight(1f),
             ) {
-                Text("删除", color = Color.White)
+                Text("删除")
             }
         }
     }
@@ -758,8 +765,8 @@ private fun MobileChannelGroupVisibilitySheet(
 ) {
     var dirty by remember { mutableStateOf(false) }
 
-    SuperBottomSheet(
-        show = show,
+    MobileGlassBottomSheet(
+        show = show.value,
         title = "频道分组显示",
         onDismissRequest = {
             show.value = false
@@ -786,20 +793,18 @@ private fun MobileChannelGroupVisibilitySheet(
             ) {
                 items(channelGroupList, key = { it.name }) { group ->
                     val visible = group.name !in settingsViewModel.iptvChannelGroupHiddenList
+                    val toggleVisibility = {
+                        val hidden = settingsViewModel.iptvChannelGroupHiddenList
+                        settingsViewModel.iptvChannelGroupHiddenList =
+                            if (group.name in hidden) hidden - group.name else hidden + group.name
+                        dirty = true
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
                             .background(MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                            .clickable {
-                                val nextHidden = if (visible) {
-                                    settingsViewModel.iptvChannelGroupHiddenList + group.name
-                                } else {
-                                    settingsViewModel.iptvChannelGroupHiddenList - group.name
-                                }
-                                settingsViewModel.iptvChannelGroupHiddenList = nextHidden
-                                dirty = true
-                            }
+                            .clickable(onClick = toggleVisibility)
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
@@ -811,16 +816,8 @@ private fun MobileChannelGroupVisibilitySheet(
                             modifier = Modifier.weight(1f),
                         )
                         Checkbox(
-                            checked = visible,
-                            onCheckedChange = { checked ->
-                                val nextHidden = if (checked) {
-                                    settingsViewModel.iptvChannelGroupHiddenList - group.name
-                                } else {
-                                    settingsViewModel.iptvChannelGroupHiddenList + group.name
-                                }
-                                settingsViewModel.iptvChannelGroupHiddenList = nextHidden
-                                dirty = true
-                            },
+                            state = ToggleableState(visible),
+                            onClick = toggleVisibility,
                         )
                     }
                 }
@@ -837,11 +834,11 @@ private fun MobileEpgSourcesSheet(
 ) {
     val scope = rememberCoroutineScope()
     var adding by remember { mutableStateOf(false) }
-    var newName by remember { mutableStateOf("") }
-    var newUrl by remember { mutableStateOf("") }
+    val newName = remember { TextFieldState() }
+    val newUrl = remember { TextFieldState() }
 
-    SuperBottomSheet(
-        show = show,
+    MobileGlassBottomSheet(
+        show = show.value,
         title = if (adding) "新增节目单来源" else "节目单来源 (${settingsViewModel.epgSourceList.size})",
         onDismissRequest = {
             if (adding) adding = false else show.value = false
@@ -852,21 +849,19 @@ private fun MobileEpgSourcesSheet(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                TextField(
-                    value = newName,
-                    onValueChange = { newName = it },
+                GlassTextField(
+                    state = newName,
                     modifier = Modifier.fillMaxWidth(),
                     label = "节目单名称",
                     useLabelAsPlaceholder = true,
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                 )
-                TextField(
-                    value = newUrl,
-                    onValueChange = { newUrl = it },
+                GlassTextField(
+                    state = newUrl,
                     modifier = Modifier.fillMaxWidth(),
                     label = "XML / XML.GZ 节目单链接",
                     useLabelAsPlaceholder = true,
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -880,11 +875,11 @@ private fun MobileEpgSourcesSheet(
                     Button(
                         onClick = {
                             try {
-                                Configs.saveEpgSource(null, EpgSource(name = newName, url = newUrl))
+                                Configs.saveEpgSource(null, EpgSource(name = newName.text.toString(), url = newUrl.text.toString()))
                                 settingsViewModel.refresh()
                                 adding = false
-                                newName = ""
-                                newUrl = ""
+                                newName.clearText()
+                                newUrl.clearText()
                                 onReload()
                                 Snackbar.show("节目单已添加")
                             } catch (ex: Exception) {
@@ -893,7 +888,7 @@ private fun MobileEpgSourcesSheet(
                         },
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text("添加", color = Color.White)
+                        Text("添加")
                     }
                 }
             }
@@ -909,9 +904,9 @@ private fun MobileEpgSourcesSheet(
                     onClick = { adding = true },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.size(6.dp))
-                    Text("新增节目单", color = Color.White)
+                    Text("新增节目单")
                 }
 
                 LazyColumn(
@@ -1016,8 +1011,8 @@ private fun MobileLanConfigDialog(
 ) {
     val clipboard = LocalClipboardManager.current
 
-    SuperDialog(
-        show = show,
+    MobileGlassDialog(
+        show = show.value,
         title = "局域网网页配置",
         summary = lanUrl ?: LAN_SERVER_UNAVAILABLE,
         onDismissRequest = { show.value = false },
@@ -1056,9 +1051,9 @@ private fun MobileLanConfigDialog(
                         },
                         modifier = Modifier.weight(1f),
                     ) {
-                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.size(4.dp))
-                        Text("复制链接", color = Color.White)
+                        Text("复制链接")
                     }
                 }
             }
@@ -1076,11 +1071,11 @@ private fun MobileTextEditDialog(
     validate: (String) -> String?,
     onSave: (String) -> Unit,
 ) {
-    var draft by remember(initialValue, show.value) { mutableStateOf(initialValue) }
-    var errorText by remember(show.value) { mutableStateOf<String?>(null) }
+    val draft = remember(initialValue, show.value) { TextFieldState(initialValue) }
+    var errorText by remember(draft, draft.text) { mutableStateOf<String?>(null) }
 
-    SuperDialog(
-        show = show,
+    MobileGlassDialog(
+        show = show.value,
         title = title,
         summary = errorText ?: description,
         onDismissRequest = { show.value = false },
@@ -1089,17 +1084,13 @@ private fun MobileTextEditDialog(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            TextField(
-                value = draft,
-                onValueChange = {
-                    draft = it
-                    errorText = null
-                },
+            GlassTextField(
+                state = draft,
                 modifier = Modifier.fillMaxWidth(),
                 label = if (multiline) "每行输入一个 键: 值" else "请输入内容",
                 useLabelAsPlaceholder = true,
-                singleLine = !multiline,
-                maxLines = if (multiline) 5 else 1,
+                lineLimits = if (multiline) TextFieldLineLimits.MultiLine(maxHeightInLines = 5)
+                else TextFieldLineLimits.SingleLine,
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1112,17 +1103,18 @@ private fun MobileTextEditDialog(
                 )
                 Button(
                     onClick = {
-                        val err = validate(draft)
+                        val value = draft.text.toString()
+                        val err = validate(value)
                         if (err != null) {
                             errorText = err
                         } else {
-                            onSave(draft)
+                            onSave(value)
                             show.value = false
                         }
                     },
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text("保存", color = Color.White)
+                    Text("保存")
                 }
             }
         }

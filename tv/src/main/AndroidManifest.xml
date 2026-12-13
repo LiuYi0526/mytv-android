@@ -2,7 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <uses-sdk tools:overrideLibrary="top.yukonga.miuix.kmp,com.mocharealm.gaze.capsule" />
+    <!-- The Miuix blur components are used only on API 33 and later. -->
+    <uses-sdk tools:overrideLibrary="top.yukonga.miuix.kmp,com.mocharealm.gaze.capsule,top.yukonga.miuix.kmp.blur" />
 
     <uses-feature
         android:name="android.hardware.touchscreen"
@@ -42,6 +43,7 @@
         <activity
             android:name=".MainActivity"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|screenLayout|keyboardHidden"
+            android:enableOnBackInvokedCallback="true"
             android:exported="true"
             android:resizeableActivity="true"
             android:screenOrientation="unspecified"

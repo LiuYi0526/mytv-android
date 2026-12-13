@@ -1,9 +1,8 @@
-import com.android.build.gradle.internal.dsl.BaseAppModuleExtension
 import java.util.Properties
+import javax.inject.Inject
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.sentry.android.gradle)
@@ -15,15 +14,16 @@ val releaseVersion = Properties().apply {
 val splitApks = providers.gradleProperty("splitApks").map(String::toBoolean).getOrElse(false)
 
 android {
-    @Suppress("UNCHECKED_CAST")
-    apply(extra["appConfig"] as BaseAppModuleExtension.() -> Unit)
-
     namespace = "top.yogiczy.mytv.tv"
-    compileSdk = libs.versions.compileSdk.get().toInt()
+    compileSdk {
+        version = release(libs.versions.compileSdk.get().toInt()) {
+            minorApiLevel = libs.versions.compileSdkMinor.get().toInt()
+        }
+    }
 
     defaultConfig {
         applicationId = "io.github.liuyi0526.mytv"
-        minSdk = libs.versions.minSdk.get().toInt()
+        minSdk = 24
         targetSdk = libs.versions.targetSdk.get().toInt()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = releaseVersion.getProperty("versionCode").toInt()
@@ -56,8 +56,7 @@ android {
 
     sourceSets {
         getByName("main") {
-            jniLibs.srcDirs("jniLibs")
-            assets.srcDir(layout.buildDirectory.dir("generated/update-history"))
+            jniLibs.directories.add("jniLibs")
         }
     }
 
@@ -65,10 +64,6 @@ android {
         isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
-    }
-
-    kotlinOptions {
-        jvmTarget = "11"
     }
 
     buildFeatures {
@@ -100,13 +95,35 @@ android {
     }
 }
 
-val bundleUpdateHistory by tasks.registering(Sync::class) {
-    from(rootProject.layout.projectDirectory.dir("docs/release-notes")) {
-        include("*.md")
+abstract class BundleUpdateHistory @Inject constructor(
+    private val fileSystemOperations: FileSystemOperations,
+) : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val releaseNotes: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun bundle() {
+        fileSystemOperations.sync {
+            from(releaseNotes) { include("*.md") }
+            into(outputDirectory.dir("release-notes"))
+        }
     }
-    into(layout.buildDirectory.dir("generated/update-history/release-notes"))
 }
-tasks.named("preBuild") { dependsOn(bundleUpdateHistory) }
+
+androidComponents {
+    onVariants { variant ->
+        val bundleUpdateHistory = tasks.register<BundleUpdateHistory>(
+            "bundle${variant.name.replaceFirstChar(Char::uppercaseChar)}UpdateHistory",
+        ) {
+            releaseNotes.set(rootProject.layout.projectDirectory.dir("docs/release-notes"))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(bundleUpdateHistory, BundleUpdateHistory::outputDirectory)
+    }
+}
 
 dependencies {
     implementation(libs.androidx.core.ktx)
@@ -115,7 +132,9 @@ dependencies {
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.compose.foundation.base)
     implementation(libs.androidx.tv.material)
-    implementation(libs.miuix.android)
+    implementation(libs.miuix.ui)
+    implementation(libs.miuix.preference)
+    implementation(libs.miuix.glass)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.activity.compose)

@@ -1,8 +1,15 @@
 package top.yogiczy.mytv.tv.ui.mobile
 
+import android.os.Build
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,18 +23,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -38,9 +46,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,9 +66,15 @@ import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screensold.main.components.MainContentState
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerState
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.translation.SubtitleTranslationMode
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassFloatingToolbar
+import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
+import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRowDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private enum class PlaybackPanel(val label: String) {
@@ -97,196 +112,293 @@ internal fun MobilePlaybackScreen(
     LaunchedEffect(playingGroup?.name) {
         if (groupName != null) groupName = playingGroup?.name
     }
-    val showInfo = remember { mutableStateOf(false) }
+    var showInfo by remember { mutableStateOf(false) }
+    var trackMenu by remember { mutableStateOf<MobileTrackMenu?>(null) }
+    val trackMenuAnchors = rememberMobileTrackMenuAnchors()
+    var translationMode by rememberSaveable { mutableStateOf(SubtitleTranslationMode.OFF) }
     val inline = !isFullscreen && !inPictureInPicture
     val colors = MiuixTheme.colorScheme
-
-    Column(Modifier.fillMaxSize().background(if (inline) colors.surface else Color.Black)) {
-        if (inline) {
-            Row(
-                modifier = Modifier.fillMaxWidth().zIndex(1f).background(colors.surface)
-                    .statusBarsPadding().padding(horizontal = 8.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                IconButton(onClick = onBack, modifier = Modifier.size(46.dp)) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回频道浏览", tint = colors.onSurface)
-                }
-                if (settingsViewModel.uiShowChannelLogo && channel != Channel.EMPTY) {
-                    MobileChannelLogo(
-                        channel, settingsViewModel.iptvChannelLogoOverride, settingsViewModel.iptvChannelLogoProvider,
-                        modifier = Modifier.size(width = 42.dp, height = 32.dp),
-                    )
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        channel.name.ifBlank { "播放" }, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
-                        color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    val subtitle = channel.groupName.ifBlank { settingsViewModel.iptvSourceCurrent.name }
-                    if (subtitle.isNotBlank()) {
-                        Text(subtitle, fontSize = 12.sp, color = colors.onSurfaceVariantSummary,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                if (isFavorite != null) {
-                    IconButton(onClick = onToggleFavorite, modifier = Modifier.size(44.dp)) {
-                        Icon(
-                            if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                            if (isFavorite) "取消收藏" else "收藏频道",
-                            tint = if (isFavorite) Color(0xFFFFB300) else colors.onSurface,
-                        )
-                    }
-                }
-                IconButton(onClick = { showInfo.value = true }, modifier = Modifier.size(44.dp)) {
-                    Icon(Icons.Rounded.Info, "播放信息", tint = colors.onSurface)
-                }
-            }
-        }
-
-        MobilePlayerSection(
-            videoPlayerState = videoPlayerState,
-            mainContentState = mainContentState,
-            allChannels = allChannels,
-            epgList = epgList,
-            settingsViewModel = settingsViewModel,
-            isFavorite = isFavorite,
-            isFullscreen = isFullscreen,
-            isScreenLocked = isScreenLocked,
-            revealLockTrigger = revealLockTrigger,
-            inPictureInPicture = inPictureInPicture,
-            nowMillis = nowMillis,
-            onToggleFavorite = onToggleFavorite,
-            onToggleFullscreen = onToggleFullscreen,
-            onToggleScreenLock = onToggleScreenLock,
-        )
-
-        if (inline) {
-            Row(Modifier.fillMaxWidth().zIndex(1f).background(colors.surface)
-                .selectableGroup().padding(horizontal = 12.dp, vertical = 5.dp)) {
-                PlaybackPanel.entries.forEach { choice ->
-                    val active = choice == panel
-                    val label = if (choice == PlaybackPanel.Lines && channel.lineList.isNotEmpty()) {
-                        "线路 ${lineIndex + 1}/${channel.lineList.size}"
-                    } else choice.label
-                    Box(
-                        modifier = Modifier.weight(1f).height(46.dp)
-                            .selectable(active, role = Role.Tab, onClick = { panel = choice }),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(label, fontSize = 14.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (active) colors.primary else colors.onSurfaceVariantSummary)
-                        if (active) {
-                            Box(Modifier.align(Alignment.BottomCenter).size(width = 28.dp, height = 3.dp)
-                                .background(colors.primary, RoundedCornerShape(2.dp)))
-                        }
-                    }
-                }
-            }
-
-            // Draw behind the visible system gesture handle. Only the end of the list needs clearance.
-            val gestureInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            val listPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = gestureInset)
-            Box(Modifier.weight(1f).fillMaxWidth().zIndex(1f).background(colors.surface)) {
-                when (panel) {
-                    PlaybackPanel.Groups -> LazyColumn(contentPadding = listPadding) {
-                        item {
-                            PlaybackListRow("全部频道", "${allChannels.size} 个频道", selected = groupName == null) {
-                                groupName = null
-                                panel = PlaybackPanel.Channels
-                            }
-                        }
-                        items(channelGroups) { group ->
-                            PlaybackListRow(group.name.ifBlank { "未分组" }, "${group.channelList.size} 个频道",
-                                selected = group.name == groupName) {
-                                groupName = group.name
-                                panel = PlaybackPanel.Channels
-                            }
-                        }
-                    }
-
-                    PlaybackPanel.Channels -> {
-                        val channels = channelGroups.firstOrNull { it.name == groupName }?.channelList ?: allChannels
-                        val current = remember(channels, channel, channel.groupName, channel.index) {
-                            channels.resolveChannel(channel)
-                        }
-                        val currentIndex = remember(channels, current) { channels.indexOfFirst { it === current } }
-                        val state = key(groupName) {
-                            rememberLazyListState(initialFirstVisibleItemIndex = currentIndex.coerceAtLeast(0))
-                        }
-                        LaunchedEffect(state, channels, currentIndex) {
-                            if (currentIndex < 0) return@LaunchedEffect
-                            val visibleItems = snapshotFlow { state.layoutInfo.visibleItemsInfo }
-                                .first { it.isNotEmpty() }
-                            if (visibleItems.none { it.index == currentIndex }) {
-                                state.scrollToItem(currentIndex)
-                            }
-                        }
-                        LazyColumn(state = state, contentPadding = listPadding) {
-                            itemsIndexed(channels) { _, entry ->
-                                val live = remember(epgList, entry, nowMillis / 15_000L) {
-                                    EpgDisplaySchedule.recent(epgList.displayGuide(entry, nowMillis).programmeList, nowMillis).now
-                                }?.takeUnless { it.title == EpgDisplaySchedule.UNKNOWN_TITLE }
-                                PlaybackListRow(
-                                    title = entry.name,
-                                    programme = live,
-                                    showProgress = settingsViewModel.uiShowEpgProgrammeProgress,
-                                    nowMillis = nowMillis,
-                                    selected = entry === current,
-                                    leading = {
-                                        if (settingsViewModel.uiShowChannelLogo) {
-                                            MobileChannelLogo(
-                                                entry, settingsViewModel.iptvChannelLogoOverride,
-                                                settingsViewModel.iptvChannelLogoProvider,
-                                                modifier = Modifier.size(width = 52.dp, height = 32.dp),
-                                            )
-                                        }
-                                    },
-                                    onClick = {
-                                        if (entry !== current) {
-                                            mainContentState.changeCurrentChannel(entry)
-                                        } else if (mainContentState.playbackStatus != null) {
-                                            mainContentState.changeCurrentChannel(entry, lineIndex, forceReload = true)
-                                        }
-                                    },
-                                )
-                            }
-                        }
-                    }
-
-                    PlaybackPanel.Programmes -> MobileEpgTab(
-                        allChannels = allChannels,
-                        currentChannel = channel,
-                        currentPlaybackProgramme = mainContentState.currentPlaybackEpgProgramme,
-                        epgList = epgList,
-                        reserveList = settingsViewModel.epgChannelReserveList,
-                        settingsViewModel = settingsViewModel,
-                        nowMillis = nowMillis,
-                        bottomContentPadding = gestureInset,
-                        playerLineIndex = lineIndex,
-                        onPlayLiveChannel = {
-                            if (mainContentState.playbackStatus != null) {
-                                mainContentState.changeCurrentChannel(it, lineIndex, forceReload = true)
-                            }
-                        },
-                        onPlayCatchup = { entry, programme -> mainContentState.changeCurrentChannel(entry, lineIndex, programme) },
-                        onToggleReserve = mainContentState::reverseEpgProgrammeOrNot,
-                    )
-
-                    PlaybackPanel.Lines -> MobilePlaybackLines(
-                        channel = channel,
-                        currentLineIdx = lineIndex,
-                        probeEnabled = settingsViewModel.videoPlayerLineProbeEnabled,
-                        onSelectLine = { if (it != lineIndex) mainContentState.changeCurrentChannel(channel, it) },
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = listPadding,
-                    )
-                }
-            }
-        }
+    val pageColor = if (inline) colors.surface else Color.Black
+    val playbackBackdrop = if (!inPictureInPicture && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        rememberLayerBackdrop(onDraw = {
+            drawContent()
+            // SurfaceView cuts a hole for its separate video layer. Fill that hole only in the glass capture.
+            drawRect(pageColor, blendMode = BlendMode.DstOver)
+        })
+    } else {
+        null
     }
+    val glassScene = remember(playbackBackdrop) { playbackBackdrop?.let(::MobileGlassScene) }
+    val captureBackdrop = playbackBackdrop?.takeIf { trackMenu != null || (glassScene?.openOverlays ?: 0) > 0 }
 
-    MobilePlaybackInfoSheet(showInfo, channel, settingsViewModel, videoPlayerState)
+    CompositionLocalProvider(LocalMobileGlassScene provides glassScene) {
+        Box(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.fillMaxSize()
+                    .then(if (captureBackdrop != null) Modifier.layerBackdrop(captureBackdrop) else Modifier)
+                    .background(pageColor),
+            ) {
+                if (inline) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().zIndex(1f).background(colors.surface)
+                            .statusBarsPadding().padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        IconButton(onClick = onBack, modifier = Modifier.size(46.dp)) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回频道浏览", tint = colors.onSurface)
+                        }
+                        if (settingsViewModel.uiShowChannelLogo && channel != Channel.EMPTY) {
+                            MobileChannelLogo(
+                                channel, settingsViewModel.iptvChannelLogoOverride, settingsViewModel.iptvChannelLogoProvider,
+                                modifier = Modifier.size(width = 42.dp, height = 32.dp),
+                            )
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                channel.name.ifBlank { "播放" }, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                                color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                            val subtitle = channel.groupName.ifBlank { settingsViewModel.iptvSourceCurrent.name }
+                            if (subtitle.isNotBlank()) {
+                                Text(subtitle, fontSize = 12.sp, color = colors.onSurfaceVariantSummary,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        GlassFloatingToolbar(outSidePadding = PaddingValues(0.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (isFavorite != null) {
+                                    IconButton(onClick = onToggleFavorite, modifier = Modifier.size(44.dp)) {
+                                        Icon(
+                                            if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                            if (isFavorite) "取消收藏" else "收藏频道",
+                                            tint = if (isFavorite) Color(0xFFFFB300) else colors.onSurface,
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { showInfo = true },
+                                    modifier = Modifier.size(44.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Info, "播放信息", tint = colors.onSurface)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                MobilePlayerSection(
+                    videoPlayerState = videoPlayerState,
+                    mainContentState = mainContentState,
+                    allChannels = allChannels,
+                    epgList = epgList,
+                    settingsViewModel = settingsViewModel,
+                    isFavorite = isFavorite,
+                    isFullscreen = isFullscreen,
+                    isScreenLocked = isScreenLocked,
+                    revealLockTrigger = revealLockTrigger,
+                    inPictureInPicture = inPictureInPicture,
+                    nowMillis = nowMillis,
+                    trackMenu = trackMenu,
+                    trackMenuAnchors = trackMenuAnchors,
+                    onTrackMenuChange = { trackMenu = it },
+                    trackBackdrop = playbackBackdrop,
+                    translationMode = translationMode,
+                    onToggleFavorite = onToggleFavorite,
+                    onToggleFullscreen = onToggleFullscreen,
+                    onToggleScreenLock = onToggleScreenLock,
+                )
+
+                if (inline) {
+                    PlaybackTabs(panel, lineIndex, channel.lineList.size) { panel = it }
+
+                    // Draw behind the visible system gesture handle. Only the end of the list needs clearance.
+                    val gestureInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                    val listPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = gestureInset)
+                    AnimatedContent(
+                        targetState = panel,
+                        modifier = Modifier.weight(1f).fillMaxWidth().zIndex(1f).background(colors.surface),
+                        transitionSpec = { (fadeIn(tween(180)) togetherWith fadeOut(tween(120))) using null },
+                        label = "playbackTabContent",
+                    ) { activePanel ->
+                        when (activePanel) {
+                            PlaybackPanel.Groups -> LazyVerticalGrid(
+                                columns = GridCells.Fixed(2),
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = listPadding,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                item(key = "all-channels") {
+                                    MobileGroupGridCard(
+                                        title = "全部频道",
+                                        count = allChannels.size,
+                                        selected = groupName == null,
+                                        onClick = {
+                                            groupName = null
+                                            panel = PlaybackPanel.Channels
+                                        },
+                                    )
+                                }
+                                items(channelGroups, key = { "group-${it.name}" }) { group ->
+                                    MobileGroupGridCard(
+                                        title = group.name.ifBlank { "未分组" },
+                                        count = group.channelList.size,
+                                        selected = group.name == groupName,
+                                        onClick = {
+                                            groupName = group.name
+                                            panel = PlaybackPanel.Channels
+                                        },
+                                    )
+                                }
+                            }
+
+                            PlaybackPanel.Channels -> {
+                                val channels = channelGroups.firstOrNull { it.name == groupName }?.channelList ?: allChannels
+                                val current = remember(channels, channel, channel.groupName, channel.index) {
+                                    channels.resolveChannel(channel)
+                                }
+                                val currentIndex = remember(channels, current) { channels.indexOfFirst { it === current } }
+                                val state = key(groupName) {
+                                    rememberLazyListState(initialFirstVisibleItemIndex = currentIndex.coerceAtLeast(0))
+                                }
+                                LaunchedEffect(state, channels, currentIndex) {
+                                    if (currentIndex < 0) return@LaunchedEffect
+                                    val visibleItems = snapshotFlow { state.layoutInfo.visibleItemsInfo }
+                                        .first { it.isNotEmpty() }
+                                    if (visibleItems.none { it.index == currentIndex }) {
+                                        state.scrollToItem(currentIndex)
+                                    }
+                                }
+                                LazyColumn(state = state, contentPadding = listPadding) {
+                                    itemsIndexed(channels) { _, entry ->
+                                        val live = remember(epgList, entry, nowMillis / 15_000L) {
+                                            EpgDisplaySchedule.recent(epgList.displayGuide(entry, nowMillis).programmeList, nowMillis).now
+                                        }?.takeUnless { it.title == EpgDisplaySchedule.UNKNOWN_TITLE }
+                                        PlaybackListRow(
+                                            title = entry.name,
+                                            programme = live,
+                                            showProgress = settingsViewModel.uiShowEpgProgrammeProgress,
+                                            nowMillis = nowMillis,
+                                            selected = entry === current,
+                                            leading = {
+                                                if (settingsViewModel.uiShowChannelLogo) {
+                                                    MobileChannelLogo(
+                                                        entry, settingsViewModel.iptvChannelLogoOverride,
+                                                        settingsViewModel.iptvChannelLogoProvider,
+                                                        modifier = Modifier.size(width = 52.dp, height = 32.dp),
+                                                    )
+                                                }
+                                            },
+                                            onClick = {
+                                                if (entry !== current) {
+                                                    mainContentState.changeCurrentChannel(entry)
+                                                } else if (mainContentState.playbackStatus != null) {
+                                                    mainContentState.changeCurrentChannel(entry, lineIndex, forceReload = true)
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+
+                            PlaybackPanel.Programmes -> MobileEpgTab(
+                                allChannels = allChannels,
+                                currentChannel = channel,
+                                currentPlaybackProgramme = mainContentState.currentPlaybackEpgProgramme,
+                                epgList = epgList,
+                                reserveList = settingsViewModel.epgChannelReserveList,
+                                settingsViewModel = settingsViewModel,
+                                nowMillis = nowMillis,
+                                bottomContentPadding = gestureInset,
+                                playerLineIndex = lineIndex,
+                                onPlayLiveChannel = {
+                                    if (mainContentState.playbackStatus != null) {
+                                        mainContentState.changeCurrentChannel(it, lineIndex, forceReload = true)
+                                    }
+                                },
+                                onPlayCatchup = { entry, programme -> mainContentState.changeCurrentChannel(entry, lineIndex, programme) },
+                                onToggleReserve = mainContentState::reverseEpgProgrammeOrNot,
+                            )
+
+                            PlaybackPanel.Lines -> MobilePlaybackLines(
+                                channel = channel,
+                                currentLineIdx = lineIndex,
+                                probeEnabled = settingsViewModel.videoPlayerLineProbeEnabled,
+                                onSelectLine = { if (it != lineIndex) mainContentState.changeCurrentChannel(channel, it) },
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = listPadding,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // These menus sample the page layer and need room outside the clipped video area.
+            if (!inPictureInPicture && !isScreenLocked) {
+                MobilePlaybackTrackMenus(
+                    videoPlayerState = videoPlayerState,
+                    mainContentState = mainContentState,
+                    expandedMenu = trackMenu,
+                    anchors = trackMenuAnchors,
+                    backdrop = playbackBackdrop,
+                    translationMode = translationMode,
+                    onTranslationModeChange = { translationMode = it },
+                    onDismiss = { trackMenu = null },
+                )
+            }
+        }
+
+        MobilePlaybackInfoSheet(
+            show = showInfo,
+            channel = channel,
+            settings = settingsViewModel,
+            player = videoPlayerState,
+            onDismissRequest = { showInfo = false },
+        )
+    }
+}
+
+@Composable
+private fun PlaybackTabs(
+    panel: PlaybackPanel,
+    lineIndex: Int,
+    lineCount: Int,
+    onSelect: (PlaybackPanel) -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    val backdrop = rememberLayerBackdrop()
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(Modifier.fillMaxWidth().zIndex(1f).padding(horizontal = 8.dp, vertical = 5.dp)) {
+        // Sample only the strip underneath the tabs, never the video or the indicator itself.
+        Box(Modifier.matchParentSize().layerBackdrop(backdrop).background(colors.surface))
+        val count = PlaybackPanel.entries.size
+        val tabWidth = with(GlassSegmentedTabRowDefaults) {
+            (maxWidth - TrackPadding * 2 - TabGap * (count - 1)) / count - TabPaddingHorizontal * 2
+        }
+        val fraction = "${lineIndex + 1}/$lineCount"
+        val fullLabel = "线路 $fraction"
+        val labelWidth = measurer.measure(fullLabel, MiuixTheme.textStyles.subtitle).size.width
+        val availableWidth = with(androidx.compose.ui.platform.LocalDensity.current) { tabWidth.roundToPx() }
+        val tabs = PlaybackPanel.entries.map {
+            when {
+                it != PlaybackPanel.Lines || lineCount == 0 -> it.label
+                labelWidth <= availableWidth -> fullLabel
+                else -> fraction
+            }
+        }
+        GlassSegmentedTabRow(
+            tabs = tabs,
+            selectedIndex = panel.ordinal,
+            onSelect = { onSelect(PlaybackPanel.entries[it]) },
+            backdrop = backdrop,
+            modifier = Modifier.fillMaxWidth(),
+            height = 46.dp,
+            shadow = null,
+            selectedContentColor = colors.primary,
+            contentColor = colors.onSurfaceVariantSummary,
+        )
+    }
 }
 
 @Composable

@@ -179,6 +179,7 @@ object Configs {
 
         /** 界面布局模式（自动 / 电视横屏 / 手机竖屏） */
         UI_LAYOUT_MODE,
+        UI_MOBILE_PREDICTIVE_BACK,
 
         /** ==================== 更新 ==================== */
         /** 更新强提醒 */
@@ -522,6 +523,10 @@ object Configs {
     var uiLayoutMode: UiLayoutMode
         get() = UiLayoutMode.fromValue(SP.getInt(KEY.UI_LAYOUT_MODE.name, UiLayoutMode.AUTO.value))
         set(value) = SP.putInt(KEY.UI_LAYOUT_MODE.name, value.value)
+
+    var uiMobilePredictiveBack: Boolean
+        get() = SP.getBoolean(KEY.UI_MOBILE_PREDICTIVE_BACK.name, true)
+        set(value) = SP.putBoolean(KEY.UI_MOBILE_PREDICTIVE_BACK.name, value)
 
     /** 显示节目进度 */
     var uiShowEpgProgrammeProgress: Boolean
@@ -890,6 +895,7 @@ object Configs {
             uiFocusOptimize = uiFocusOptimize,
             uiScreenAutoCloseDelay = uiScreenAutoCloseDelay,
             uiLayoutMode = uiLayoutMode,
+            uiMobilePredictiveBack = uiMobilePredictiveBack,
             updateForceRemind = updateForceRemind,
             updateChannel = updateChannel,
             videoPlayerCore = videoPlayerCore,
@@ -977,6 +983,7 @@ object Configs {
         configs.uiFocusOptimize?.let { uiFocusOptimize = it }
         configs.uiScreenAutoCloseDelay?.let { uiScreenAutoCloseDelay = it }
         configs.uiLayoutMode?.let { uiLayoutMode = it }
+        configs.uiMobilePredictiveBack?.let { uiMobilePredictiveBack = it }
         configs.updateForceRemind?.let { updateForceRemind = it }
         configs.updateChannel?.let { updateChannel = it }
         configs.videoPlayerCore?.let { videoPlayerCore = it }
@@ -1059,6 +1066,7 @@ object Configs {
         val uiFocusOptimize: Boolean? = null,
         val uiScreenAutoCloseDelay: Long? = null,
         val uiLayoutMode: UiLayoutMode? = null,
+        val uiMobilePredictiveBack: Boolean? = null,
         val updateForceRemind: Boolean? = null,
         val updateChannel: String? = null,
         val videoPlayerCore: VideoPlayerCore? = null,
@@ -1104,6 +1112,7 @@ object Configs {
             iptvChannelHistory = null,
             videoPlayerChannelDisplayModes = null,
             uiLayoutMode = null,
+            uiMobilePredictiveBack = null,
             iptvChannelLinePlayableHostList = null,
             iptvChannelLinePlayableUrlList = null,
         )

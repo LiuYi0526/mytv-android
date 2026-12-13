@@ -70,7 +70,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -117,6 +116,7 @@ import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerState
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.translation.SubtitleTranslationMode
 import top.yogiczy.mytv.tv.ui.screensold.webview.WebViewScreen
+import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -124,10 +124,12 @@ import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.extra.SuperArrow
-import top.yukonga.miuix.kmp.extra.SuperBottomSheet
-import top.yukonga.miuix.kmp.extra.SuperDropdown
-import top.yukonga.miuix.kmp.extra.SuperSwitch
+import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
+import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.time.Instant
 import java.time.ZoneId
@@ -152,14 +154,17 @@ internal fun MobilePlayerSection(
     revealLockTrigger: Int = 0,
     inPictureInPicture: Boolean,
     nowMillis: Long,
+    trackMenu: MobileTrackMenu?,
+    trackMenuAnchors: Map<MobileTrackMenu, GlassPopupAnchor>,
+    onTrackMenuChange: (MobileTrackMenu?) -> Unit,
+    trackBackdrop: Backdrop?,
+    translationMode: SubtitleTranslationMode,
     onToggleFavorite: () -> Unit,
     onToggleFullscreen: (Boolean) -> Unit,
     onToggleScreenLock: () -> Unit = {},
 ) {
     var controlsVisible by remember { mutableStateOf(true) }
     var interactionTick by remember { mutableIntStateOf(0) }
-    var trackMenu by remember { mutableStateOf<MobileTrackMenu?>(null) }
-    var translationMode by rememberSaveable { mutableStateOf(SubtitleTranslationMode.OFF) }
     val showLineSheet = remember { mutableStateOf(false) }
     val showMoreSheet = remember { mutableStateOf(false) }
     val showQuickChannelSheet = remember { mutableStateOf(false) }
@@ -185,7 +190,9 @@ internal fun MobilePlayerSection(
     )
 
     val anySheetOpen = showLineSheet.value || showMoreSheet.value || showQuickChannelSheet.value || trackMenu != null
-    LaunchedEffect(channel, mainContentState.currentChannelLineIdx, inPictureInPicture) { trackMenu = null }
+    LaunchedEffect(channel, mainContentState.currentChannelLineIdx, inPictureInPicture, isFullscreen, isScreenLocked) {
+        onTrackMenuChange(null)
+    }
     LaunchedEffect(
         controlsVisible,
         interactionTick,
@@ -202,12 +209,22 @@ internal fun MobilePlayerSection(
         }
     }
 
+    // SurfaceView is a separate layer, so only TextureView can provide the video backdrop.
+    val toolbarBackdrop = if (trackBackdrop != null && controlsVisible && !isScreenLocked &&
+        settingsViewModel.videoPlayerRenderMode == Configs.VideoPlayerRenderMode.TEXTURE_VIEW
+    ) {
+        rememberLayerBackdrop(backgroundColor = Color.Black)
+    } else {
+        null
+    }
+
     // Keep the video surface at the same Compose slot across portrait, fullscreen and PiP.
     Box(
         modifier = (if (inPictureInPicture || isFullscreen) Modifier.fillMaxSize()
         else Modifier.fillMaxWidth().aspectRatio(16f / 9f)).clipToBounds().background(Color.Black),
     ) {
         VideoPlayerScreen(
+            modifier = if (toolbarBackdrop != null) Modifier.layerBackdrop(toolbarBackdrop) else Modifier,
             state = videoPlayerState,
             surfaceVisible = true,
             showMetadataProvider = {
@@ -269,14 +286,13 @@ internal fun MobilePlayerSection(
                 trackControls = {
                     MobilePlaybackTrackControls(
                         videoPlayerState = videoPlayerState,
-                        mainContentState = mainContentState,
-                        expandedMenu = trackMenu,
-                        onMenuChange = {
-                            trackMenu = it
+                        anchors = trackMenuAnchors,
+                        toolbarBackdrop = toolbarBackdrop,
+                        onOpenMenu = {
+                            onTrackMenuChange(it)
                             interactionTick++
                         },
                         translationMode = translationMode,
-                        onTranslationModeChange = { translationMode = it },
                         onSettings = {
                             showMoreSheet.value = true
                             interactionTick++
@@ -1169,8 +1185,8 @@ private fun MobileLineSelectSheet(
     probeEnabled: Boolean,
     onSelectLine: (Int) -> Unit,
 ) {
-    SuperBottomSheet(
-        show = show,
+    MobileGlassBottomSheet(
+        show = show.value,
         title = "切换线路 (${channel.lineList.size})",
         onDismissRequest = { show.value = false },
     ) {
@@ -1275,8 +1291,8 @@ private fun MobilePlayerMoreSheet(
     val timingCloseViewModel = LocalTimingCloseViewModel.current
     val timingStatus by timingCloseViewModel.status.collectAsState()
 
-    SuperBottomSheet(
-        show = show,
+    MobileGlassBottomSheet(
+        show = show.value,
         title = "播放设置",
         onDismissRequest = { show.value = false },
     ) {
@@ -1290,7 +1306,7 @@ private fun MobilePlayerMoreSheet(
         ) {
             Card(modifier = Modifier.fillMaxWidth()) {
                 val decodeItems = listOf("硬解优先", "软解优先")
-                SuperDropdown(
+                MobileGlassDropdown(
                     title = "解码优先策略",
                     summary = "当前会话内保持，切换播放内核后继续沿用",
                     items = decodeItems,
@@ -1303,7 +1319,7 @@ private fun MobilePlayerMoreSheet(
                 val displayModes = VideoPlayerDisplayMode.entries
                 val displayItems = displayModes.map { it.label } + "跟随全局默认"
                 val currentModeIdx = displayModes.indexOf(videoPlayerState.displayMode).coerceAtLeast(0)
-                SuperDropdown(
+                MobileGlassDropdown(
                     title = "本频道画面比例",
                     items = displayItems,
                     selectedIndex = currentModeIdx,
@@ -1321,7 +1337,7 @@ private fun MobilePlayerMoreSheet(
                     if (mins == 0) "不开启" else "$mins 分钟"
                 }
                 val selectedTimerIdx = timerMinutesOptions.indexOf(timingStatus.selectedMinutes).coerceAtLeast(0)
-                SuperDropdown(
+                MobileGlassDropdown(
                     title = "定时关闭",
                     summary = if (timingStatus.isActive) "剩余约 ${timingStatus.remainingMinutes} 分钟后退出" else "到点后自动停止播放并关闭应用",
                     items = timerLabels,
@@ -1331,14 +1347,14 @@ private fun MobilePlayerMoreSheet(
                     },
                 )
 
-                SuperSwitch(
+                SwitchPreference(
                     title = "左右滑动调节进度",
                     summary = "默认关闭以防误触；开启后在回看／时移频道可横滑预览跳转",
                     checked = settingsViewModel.videoPlayerHorizontalSwipeSeek,
                     onCheckedChange = { settingsViewModel.videoPlayerHorizontalSwipeSeek = it },
                 )
 
-                SuperSwitch(
+                SwitchPreference(
                     title = "显示实时播放参数",
                     summary = "在画面左上角叠加分辨率、码率、帧率与解码器信息",
                     checked = settingsViewModel.debugShowVideoPlayerMetadata,

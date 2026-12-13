@@ -58,6 +58,7 @@ import top.yogiczy.mytv.core.data.utils.resolveAutoFullscreenTarget
 import top.yogiczy.mytv.core.data.utils.shouldUseMobilePortrait
 import top.yogiczy.mytv.tv.ui.App
 import top.yogiczy.mytv.tv.ui.mobile.MobileApp
+import top.yogiczy.mytv.tv.ui.mobile.MobileBackNavigation
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.screen.timingclose.LocalTimingCloseViewModel
 import top.yogiczy.mytv.tv.ui.screen.timingclose.TimingCloseViewModel
@@ -319,14 +320,16 @@ class MainActivity : ComponentActivity() {
                 LocalPictureInPictureHost provides this,
             ) {
                 if (useMobilePortrait && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    MobileApp(
-                        settingsViewModel = settingsViewModel,
-                        isFullscreen = mobileFullscreen,
-                        onFullscreenChange = { mobileFullscreen = it },
-                        onAutoRotateAllowedChange = { mobileAutoRotateAllowed = it },
-                        onStatusBarDarkBackgroundChange = { statusBarDarkBackground = it },
-                        onBackPressed = ::closeApp,
-                    )
+                    MobileBackNavigation(settingsViewModel.uiMobilePredictiveBack) {
+                        MobileApp(
+                            settingsViewModel = settingsViewModel,
+                            isFullscreen = mobileFullscreen,
+                            onFullscreenChange = { mobileFullscreen = it },
+                            onAutoRotateAllowedChange = { mobileAutoRotateAllowed = it },
+                            onStatusBarDarkBackgroundChange = { statusBarDarkBackground = it },
+                            onBackPressed = ::closeApp,
+                        )
+                    }
                 } else {
                     MyTvTheme {
                         App(

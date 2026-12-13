@@ -1,5 +1,7 @@
 package top.yogiczy.mytv.tv.ui.mobile
 
+import androidx.compose.animation.animateColorAsState
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,11 +16,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Info
@@ -34,6 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -54,8 +60,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.extra.SuperBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.time.Instant
 import java.time.LocalDate
@@ -65,6 +69,7 @@ import java.util.Locale
 
 private val TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.CHINA)
 private val DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd", Locale.CHINA)
+private val WEEKDAY_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE", Locale.CHINA)
 
 @Composable
 internal fun MobileEpgTab(
@@ -239,12 +244,16 @@ internal fun MobileEpgTab(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(availableDates, key = { it.toEpochDay() }) { date ->
-                    val label = formatRelativeDate(date, today)
-                    MobileFilterChip(
-                        label = label,
-                        selected = date == selectedDate,
-                        onClick = { selectedDateEpochDay = date.toEpochDay() },
-                    )
+                    val selectDate = { selectedDateEpochDay = date.toEpochDay() }
+                    if (playerLineIndex != null) {
+                        PlaybackDateTile(date, today, selected = date == selectedDate, onClick = selectDate)
+                    } else {
+                        MobileFilterChip(
+                            label = formatRelativeDate(date, today),
+                            selected = date == selectedDate,
+                            onClick = selectDate,
+                        )
+                    }
                 }
             }
         }
@@ -284,7 +293,8 @@ internal fun MobileEpgTab(
 
                     MobileProgrammeRow(
                         programme = prog,
-                        zoneId = zoneId,
+                        timeLabel = if (playerLineIndex != null) formatProgrammeTime(prog.startAt, zoneId)
+                        else formatTimeRange(prog, zoneId),
                         isLiveNow = isLiveNow,
                         isReplayingThis = isReplayingThis,
                         canCatchup = canCatchup,
@@ -322,8 +332,8 @@ internal fun MobileEpgTab(
         },
     )
 
-    SuperBottomSheet(
-        show = showDetailSheet,
+    MobileGlassBottomSheet(
+        show = showDetailSheet.value,
         title = "节目详情",
         onDismissRequest = { showDetailSheet.value = false },
     ) {
@@ -372,7 +382,7 @@ internal fun MobileEpgTab(
                                 onPlayLiveChannel(selectedChannel)
                             },
                             modifier = Modifier.weight(1f),
-                        ) { Text("观看直播", color = Color.White) }
+                        ) { Text("观看直播") }
 
                         canCatchup -> Button(
                             onClick = {
@@ -380,7 +390,7 @@ internal fun MobileEpgTab(
                                 onPlayCatchup(selectedChannel, prog)
                             },
                             modifier = Modifier.weight(1f),
-                        ) { Text("回看此节目", color = Color.White) }
+                        ) { Text("回看此节目") }
 
                         isFuture -> Button(
                             onClick = {
@@ -388,7 +398,7 @@ internal fun MobileEpgTab(
                                 showDetailSheet.value = false
                             },
                             modifier = Modifier.weight(1f),
-                        ) { Text(if (isReserved) "取消预约" else "预约节目", color = Color.White) }
+                        ) { Text(if (isReserved) "取消预约" else "预约节目") }
                     }
                 }
             }
@@ -397,9 +407,56 @@ internal fun MobileEpgTab(
 }
 
 @Composable
+private fun PlaybackDateTile(date: LocalDate, today: LocalDate, selected: Boolean, onClick: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    val background by animateColorAsState(
+        if (selected) colors.primary else colors.surfaceVariant,
+        label = "programmeDateBackground",
+    )
+    val dayColor by animateColorAsState(
+        if (selected) colors.onPrimary else colors.onSurface,
+        label = "programmeDateNumber",
+    )
+    val labelColor by animateColorAsState(
+        if (selected) colors.onPrimary else colors.onSurfaceVariantSummary,
+        label = "programmeDateLabel",
+    )
+    val dayLabel = when (date) {
+        today.minusDays(1) -> "昨日"
+        today -> "今日"
+        today.plusDays(1) -> "明日"
+        else -> date.format(WEEKDAY_FORMATTER)
+    }
+    val description = "${date.monthValue}月${date.dayOfMonth}日，$dayLabel"
+    Column(
+        modifier = Modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 54.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(background)
+            .selectable(selected, onClick = onClick)
+            .semantics { contentDescription = description }
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+    ) {
+        Text(
+            text = date.dayOfMonth.toString(),
+            fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = dayColor,
+        )
+        Text(
+            text = dayLabel,
+            fontSize = 12.sp,
+            color = labelColor,
+        )
+    }
+}
+
+@Composable
 private fun MobileProgrammeRow(
     programme: EpgProgramme,
-    zoneId: ZoneId,
+    timeLabel: String,
     isLiveNow: Boolean,
     isReplayingThis: Boolean,
     canCatchup: Boolean,
@@ -425,7 +482,7 @@ private fun MobileProgrammeRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                text = formatTimeRange(programme, zoneId),
+                text = timeLabel,
                 fontSize = 12.sp,
                 fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Medium,
                 color = if (highlighted) primaryColor else MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -489,8 +546,8 @@ internal fun MobileChannelPickerSheet(
     onSelect: (Channel) -> Unit,
 ) {
     var filter by remember { mutableStateOf("") }
-    SuperBottomSheet(
-        show = show,
+    MobileGlassBottomSheet(
+        show = show.value,
         title = "选择频道",
         onDismissRequest = { show.value = false },
     ) {
@@ -500,13 +557,10 @@ internal fun MobileChannelPickerSheet(
                 .heightIn(max = 420.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            TextField(
-                value = filter,
-                onValueChange = { filter = it },
-                modifier = Modifier.fillMaxWidth(),
+            MobileSearchField(
+                query = filter,
+                onQueryChange = { filter = it },
                 label = "搜索频道名称",
-                useLabelAsPlaceholder = true,
-                singleLine = true,
             )
             val filtered = remember(allChannels, filter) {
                 val q = filter.trim()
@@ -565,7 +619,10 @@ private fun formatRelativeDate(date: LocalDate, today: LocalDate): String {
 }
 
 private fun formatTimeRange(programme: EpgProgramme, zoneId: ZoneId): String {
-    val start = Instant.ofEpochMilli(programme.startAt).atZone(zoneId).format(TIME_FORMATTER)
-    val end = Instant.ofEpochMilli(programme.endAt).atZone(zoneId).format(TIME_FORMATTER)
+    val start = formatProgrammeTime(programme.startAt, zoneId)
+    val end = formatProgrammeTime(programme.endAt, zoneId)
     return "$start-$end"
 }
+
+private fun formatProgrammeTime(millis: Long, zoneId: ZoneId): String =
+    Instant.ofEpochMilli(millis).atZone(zoneId).format(TIME_FORMATTER)

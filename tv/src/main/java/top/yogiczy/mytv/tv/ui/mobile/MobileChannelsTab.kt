@@ -1,8 +1,12 @@
 package top.yogiczy.mytv.tv.ui.mobile
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,10 +26,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.runtime.Composable
@@ -70,8 +72,6 @@ import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.extra.SuperDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val GROUP_RECENT = "__recent__"
@@ -148,34 +148,11 @@ internal fun MobileChannelsTab(
             }
         }
 
-        Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            TextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                modifier = Modifier.fillMaxWidth(),
+        Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+            MobileSearchField(
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
                 label = "搜索频道或当前节目",
-                useLabelAsPlaceholder = true,
-                singleLine = true,
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(start = 12.dp, end = 4.dp).size(20.dp),
-                    )
-                },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Clear,
-                                contentDescription = "清除搜索",
-                                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
-                },
             )
         }
 
@@ -284,6 +261,63 @@ internal fun MobileChannelsTab(
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun MobileGroupGridCard(
+    title: String,
+    count: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+) {
+    val darkTheme = isSystemInDarkTheme()
+    val primary = MiuixTheme.colorScheme.primary
+    val shape = RoundedCornerShape(12.dp)
+    val bgColor = if (selected) {
+        primary.copy(alpha = 0.16f)
+    } else if (darkTheme) {
+        Color.White.copy(alpha = 0.06f)
+    } else {
+        Color.Black.copy(alpha = 0.04f)
+    }
+    val borderColor = if (selected) {
+        primary.copy(alpha = 0.75f)
+    } else if (darkTheme) {
+        Color.White.copy(alpha = 0.09f)
+    } else {
+        Color.Black.copy(alpha = 0.07f)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(bgColor)
+            .border(if (selected) 1.2.dp else 0.7.dp, borderColor, shape)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = title,
+            fontSize = 14.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) primary else MiuixTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = "$count 个频道",
+            fontSize = 11.5.sp,
+            color = if (selected) primary.copy(alpha = 0.85f) else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+        )
     }
 }
 
@@ -426,8 +460,8 @@ internal fun MobileFavoritesTab(
         }
     }
 
-    SuperDialog(
-        show = confirmClear,
+    MobileGlassDialog(
+        show = confirmClear.value,
         title = "清空所有收藏",
         summary = "确定要移除全部已收藏的频道吗？此操作无法撤销。",
         onDismissRequest = { confirmClear.value = false },
@@ -448,7 +482,7 @@ internal fun MobileFavoritesTab(
                 },
                 modifier = Modifier.weight(1f),
             ) {
-                Text("确认清空", color = Color.White)
+                Text("确认清空")
             }
         }
     }

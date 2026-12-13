@@ -293,11 +293,13 @@ private fun AppThemeWrapperImage(
             contentDescription = null,
         )
     } else {
-        runCatching {
-            val imageBytes = Base64.decode(model, Base64.DEFAULT)
-            val bitmap = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
-            val imageBitmap = bitmap.asImageBitmap()
-
+        val imageBitmap = remember(model) {
+            runCatching {
+                val imageBytes = Base64.decode(model, Base64.DEFAULT)
+                BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)?.asImageBitmap()
+            }.getOrNull()
+        }
+        if (imageBitmap != null) {
             Image(
                 bitmap = imageBitmap,
                 contentScale = contentScale,

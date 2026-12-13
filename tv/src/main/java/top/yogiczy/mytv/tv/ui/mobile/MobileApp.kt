@@ -1,8 +1,14 @@
 package top.yogiczy.mytv.tv.ui.mobile
 
 import android.os.Build
-import androidx.activity.compose.BackHandler
 import androidx.annotation.RequiresApi
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +34,7 @@ import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -43,6 +50,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -55,7 +63,11 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelFavorite
@@ -101,6 +113,10 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassNavigationBar
+import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme
@@ -236,16 +252,22 @@ fun MobileApp(
         }
     }
 
-    BackHandler(enabled = !playerOpen && !inPictureInPicture) {
-        when {
-            selectedTab != 0 -> selectedTab = 0
-            doubleBackExitState.allowExit -> onBackPressed()
-            else -> {
+    val tabBackPreview = rememberMobileBackPreview(
+        enabled = !playerOpen && !inPictureInPicture && selectedTab != 0,
+        onBack = { selectedTab = 0 },
+    )
+    NavigationBackHandler(
+        state = rememberNavigationEventState(currentInfo = NavigationEventInfo.None),
+        isBackEnabled = !playerOpen && !inPictureInPicture && selectedTab == 0,
+        onBackCompleted = {
+            if (doubleBackExitState.allowExit) {
+                onBackPressed()
+            } else {
                 doubleBackExitState.backPress()
                 Snackbar.show("再按一次退出")
             }
-        }
-    }
+        },
+    )
 
     val navItems = remember {
         listOf(
@@ -256,7 +278,11 @@ fun MobileApp(
         )
     }
 
-    val backdropLayer = rememberGraphicsLayer()
+    val legacyBackdropLayer = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        rememberGraphicsLayer()
+    } else {
+        null
+    }
     var backdropOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     val navBarSystemBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomFloatingBarPadding = navBarSystemBottom + 68.dp
@@ -269,7 +295,19 @@ fun MobileApp(
         }
     }
 
-    MiuixTheme(colors = if (darkTheme) darkColorScheme() else lightColorScheme()) {
+
+    MiuixTheme(
+        colors = if (darkTheme) darkColorScheme() else lightColorScheme(),
+    ) {
+        val navigationBackdrop = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.background)
+        } else {
+            null
+        }
+        val glassScene = remember(navigationBackdrop) { navigationBackdrop?.let(::MobileGlassScene) }
+        CompositionLocalProvider(
+            LocalMobileGlassScene provides glassScene,
+        ) {
         Scaffold(
             modifier = modifier.fillMaxSize(),
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -328,16 +366,20 @@ fun MobileApp(
                                 onFullscreenChange(false)
                             }
 
-                            BackHandler(enabled = playerOpen && !inPictureInPicture) {
-                                when {
-                                    isFullscreen && isPlayerScreenLocked -> {
-                                        revealLockTrigger++
-                                        Snackbar.show("已锁定全屏，点击左侧锁图标解锁")
+                            val playerBackPreview = rememberMobileBackPreview(
+                                enabled = playerOpen && !inPictureInPicture,
+                                previewEnabled = !isPlayerScreenLocked,
+                                onBack = {
+                                    when {
+                                        isFullscreen && isPlayerScreenLocked -> {
+                                            revealLockTrigger++
+                                            Snackbar.show("已锁定全屏，点击左侧锁图标解锁")
+                                        }
+                                        isFullscreen -> onFullscreenChange(false)
+                                        else -> closePlayer()
                                     }
-                                    isFullscreen -> onFullscreenChange(false)
-                                    else -> closePlayer()
-                                }
-                            }
+                                },
+                            )
 
                             val isCurrentFavorite by remember(mainContentState, settingsViewModel) {
                                 derivedStateOf {
@@ -406,7 +448,7 @@ fun MobileApp(
                                 }
                             }
 
-                            Column(
+                            Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .background(
@@ -414,137 +456,181 @@ fun MobileApp(
                                         else MiuixTheme.colorScheme.background,
                                     ),
                             ) {
-                                if (playerOpen || inPictureInPicture) {
-                                    MobilePlaybackScreen(
-                                        videoPlayerState = videoPlayerState,
-                                        mainContentState = mainContentState,
-                                        channelGroups = filteredChannelGroupList,
-                                        epgList = epgList,
-                                        settingsViewModel = settingsViewModel,
-                                        isFavorite = isCurrentFavorite,
-                                        isFullscreen = isFullscreen,
-                                        isScreenLocked = isPlayerScreenLocked,
-                                        revealLockTrigger = revealLockTrigger,
-                                        inPictureInPicture = inPictureInPicture,
-                                        nowMillis = nowMillis,
-                                        onToggleFavorite = { toggleFavorite(mainContentState.currentChannel) },
-                                        onToggleFullscreen = onFullscreenChange,
-                                        onToggleScreenLock = { isPlayerScreenLocked = !isPlayerScreenLocked },
-                                        onBack = ::closePlayer,
-                                    )
-                                } else {
-                                    val recentChannels = remember(
-                                        settingsViewModel.iptvChannelHistory,
-                                        settingsViewModel.iptvSourceCurrent,
-                                        filteredChannelGroupList,
-                                    ) {
-                                        ChannelList(
-                                            settingsViewModel.iptvChannelHistory.channels(
-                                                settingsViewModel.iptvSourceCurrent,
-                                                filteredChannelGroupList.channelList,
+                                val previewingBrowse = !isFullscreen && playerBackPreview.progress.value > 0f
+                                if (!inPictureInPicture && (!playerOpen || previewingBrowse)) {
+                                    Box(Modifier.fillMaxSize()) {
+                                        val recentChannels = remember(
+                                            settingsViewModel.iptvChannelHistory,
+                                            settingsViewModel.iptvSourceCurrent,
+                                            filteredChannelGroupList,
+                                        ) {
+                                            ChannelList(
+                                                settingsViewModel.iptvChannelHistory.channels(
+                                                    settingsViewModel.iptvSourceCurrent,
+                                                    filteredChannelGroupList.channelList,
+                                                )
                                             )
-                                        )
-                                    }
+                                        }
 
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxWidth()
-                                            .statusBarsPadding()
-                                            .onGloballyPositioned { coords ->
-                                                backdropOriginInRoot = coords.positionInRoot()
-                                            }
-                                            .drawWithContent {
-                                                backdropLayer.record {
-                                                    this@drawWithContent.drawContent()
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .statusBarsPadding()
+                                                .then(
+                                                    if (navigationBackdrop != null) {
+                                                        Modifier.layerBackdrop(navigationBackdrop)
+                                                    } else if (legacyBackdropLayer != null) {
+                                                        Modifier.onGloballyPositioned { coords ->
+                                                            backdropOriginInRoot = coords.positionInRoot()
+                                                        }.drawWithContent {
+                                                            legacyBackdropLayer.record {
+                                                                this@drawWithContent.drawContent()
+                                                            }
+                                                            drawLayer(legacyBackdropLayer)
+                                                        }
+                                                    } else {
+                                                        Modifier
+                                                    }
+                                                ),
+                                        ) {
+                                            val tabState = remember { SeekableTransitionState(selectedTab) }
+                                            val tabTransition = rememberTransition(tabState, label = "mobileHomeTabs")
+                                            LaunchedEffect(selectedTab) {
+                                                snapshotFlow { tabBackPreview.progress.value }.collectLatest { progress ->
+                                                    if (selectedTab != 0 && progress > 0f) {
+                                                        tabState.seekTo(progress, targetState = 0)
+                                                    } else {
+                                                        tabState.animateTo(selectedTab)
+                                                    }
                                                 }
-                                                drawLayer(backdropLayer)
-                                            },
-                                    ) {
-                                        browseState.SaveableStateProvider(selectedTab) {
-                                            when (selectedTab) {
-                                                0 -> MobileChannelsTab(
-                                                    uiState = uiState,
-                                                    filteredChannelGroupList = filteredChannelGroupList,
-                                                    recentChannels = recentChannels,
-                                                    epgList = epgList,
-                                                    currentChannel = Channel.EMPTY,
-                                                    favoriteChannels = orderedFavorites,
-                                                    settingsViewModel = settingsViewModel,
-                                                    nowMillis = nowMillis,
-                                                    bottomContentPadding = bottomFloatingBarPadding,
-                                                    onSelectChannel = { ch -> openPlayer(ch) },
-                                                    onToggleFavorite = ::toggleFavorite,
-                                                    onOpenSourceSettings = {
-                                                        selectedTab = 3
-                                                        openSourceSheetTrigger++
-                                                    },
-                                                    onReload = ::reloadAll,
-                                                )
+                                            }
+                                            tabTransition.AnimatedContent(
+                                                modifier = Modifier.fillMaxSize(),
+                                                transitionSpec = { (fadeIn(tween(180)) togetherWith fadeOut(tween(120))) using null },
+                                            ) { activeTab ->
+                                                browseState.SaveableStateProvider(activeTab) {
+                                                    when (activeTab) {
+                                                        0 -> MobileChannelsTab(
+                                                            uiState = uiState,
+                                                            filteredChannelGroupList = filteredChannelGroupList,
+                                                            recentChannels = recentChannels,
+                                                            epgList = epgList,
+                                                            currentChannel = Channel.EMPTY,
+                                                            favoriteChannels = orderedFavorites,
+                                                            settingsViewModel = settingsViewModel,
+                                                            nowMillis = nowMillis,
+                                                            bottomContentPadding = bottomFloatingBarPadding,
+                                                            onSelectChannel = { ch -> openPlayer(ch) },
+                                                            onToggleFavorite = ::toggleFavorite,
+                                                            onOpenSourceSettings = {
+                                                                selectedTab = 3
+                                                                openSourceSheetTrigger++
+                                                            },
+                                                            onReload = ::reloadAll,
+                                                        )
 
-                                                1 -> MobileFavoritesTab(
-                                                    orderedFavorites = orderedFavorites,
-                                                    allChannels = filteredChannelGroupList.channelList,
-                                                    epgList = epgList,
-                                                    currentChannel = Channel.EMPTY,
-                                                    settingsViewModel = settingsViewModel,
-                                                    nowMillis = nowMillis,
-                                                    bottomContentPadding = bottomFloatingBarPadding,
-                                                    onSelectChannel = { ch -> openPlayer(ch) },
-                                                    onToggleFavorite = ::toggleFavorite,
-                                                    onClearFavorites = {
-                                                        settingsViewModel.iptvChannelFavoriteList = ChannelFavoriteList()
-                                                        Snackbar.show("已清空所有收藏")
-                                                    },
-                                                )
+                                                        1 -> MobileFavoritesTab(
+                                                            orderedFavorites = orderedFavorites,
+                                                            allChannels = filteredChannelGroupList.channelList,
+                                                            epgList = epgList,
+                                                            currentChannel = Channel.EMPTY,
+                                                            settingsViewModel = settingsViewModel,
+                                                            nowMillis = nowMillis,
+                                                            bottomContentPadding = bottomFloatingBarPadding,
+                                                            onSelectChannel = { ch -> openPlayer(ch) },
+                                                            onToggleFavorite = ::toggleFavorite,
+                                                            onClearFavorites = {
+                                                                settingsViewModel.iptvChannelFavoriteList = ChannelFavoriteList()
+                                                                Snackbar.show("已清空所有收藏")
+                                                            },
+                                                        )
 
-                                                2 -> MobileEpgTab(
-                                                    allChannels = filteredChannelGroupList.channelList,
-                                                    currentChannel = mainContentState.currentChannel,
-                                                    currentPlaybackProgramme = null,
-                                                    epgList = epgList,
-                                                    reserveList = settingsViewModel.epgChannelReserveList,
-                                                    settingsViewModel = settingsViewModel,
-                                                    nowMillis = nowMillis,
-                                                    bottomContentPadding = bottomFloatingBarPadding,
-                                                    onPlayLiveChannel = { ch ->
-                                                        openPlayer(ch)
-                                                    },
-                                                    onPlayCatchup = { ch, prog ->
-                                                        openPlayer(ch, prog)
-                                                    },
-                                                    onToggleReserve = { ch, prog ->
-                                                        mainContentState.reverseEpgProgrammeOrNot(ch, prog)
-                                                    },
-                                                )
+                                                        2 -> MobileEpgTab(
+                                                            allChannels = filteredChannelGroupList.channelList,
+                                                            currentChannel = mainContentState.currentChannel,
+                                                            currentPlaybackProgramme = null,
+                                                            epgList = epgList,
+                                                            reserveList = settingsViewModel.epgChannelReserveList,
+                                                            settingsViewModel = settingsViewModel,
+                                                            nowMillis = nowMillis,
+                                                            bottomContentPadding = bottomFloatingBarPadding,
+                                                            onPlayLiveChannel = { ch ->
+                                                                openPlayer(ch)
+                                                            },
+                                                            onPlayCatchup = { ch, prog ->
+                                                                openPlayer(ch, prog)
+                                                            },
+                                                            onToggleReserve = { ch, prog ->
+                                                                mainContentState.reverseEpgProgrammeOrNot(ch, prog)
+                                                            },
+                                                        )
 
-                                                else -> MobileSettingsTab(
-                                                    channelGroupList = channelGroupList,
-                                                    settingsViewModel = settingsViewModel,
-                                                    updateViewModel = updateViewModel,
-                                                    externalOpenSourceTrigger = openSourceSheetTrigger,
-                                                    bottomContentPadding = bottomFloatingBarPadding,
-                                                    onReload = ::reloadAll,
-                                                    onCheckUpdate = { checkUpdate(quiet = false) },
-                                                )
+                                                        else -> MobileSettingsTab(
+                                                            channelGroupList = channelGroupList,
+                                                            settingsViewModel = settingsViewModel,
+                                                            updateViewModel = updateViewModel,
+                                                            externalOpenSourceTrigger = openSourceSheetTrigger,
+                                                            bottomContentPadding = bottomFloatingBarPadding,
+                                                            onReload = ::reloadAll,
+                                                            onCheckUpdate = { checkUpdate(quiet = false) },
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
+
+                                        if (navigationBackdrop != null) {
+                                            val glassItems = remember(navItems) {
+                                                navItems.map { GlassNavigationItem(icon = it.icon, label = it.label) }
+                                            }
+                                            GlassNavigationBar(
+                                                items = glassItems,
+                                                selectedIndex = selectedTab,
+                                                onSelect = { selectedTab = it },
+                                                backdrop = navigationBackdrop,
+                                                modifier = Modifier.align(Alignment.BottomCenter)
+                                                    .navigationBarsPadding()
+                                                    .padding(horizontal = 26.dp)
+                                                    .padding(bottom = 4.dp),
+                                                defaultWindowInsetsPadding = false,
+                                                height = 60.dp,
+                                            )
+                                        } else if (legacyBackdropLayer != null) {
+                                            MobileGlassNavigationBar(
+                                                items = navItems,
+                                                selected = selectedTab,
+                                                backdropLayer = legacyBackdropLayer,
+                                                backdropOriginInRoot = backdropOriginInRoot,
+                                                onClick = { selectedTab = it },
+                                                modifier = Modifier.align(Alignment.BottomCenter),
+                                            )
+                                        }
+                                    }
+                                }
+                                if (playerOpen || inPictureInPicture) {
+                                    Box(Modifier.fillMaxSize().mobileBackPreview(playerBackPreview)) {
+                                        MobilePlaybackScreen(
+                                            videoPlayerState = videoPlayerState,
+                                            mainContentState = mainContentState,
+                                            channelGroups = filteredChannelGroupList,
+                                            epgList = epgList,
+                                            settingsViewModel = settingsViewModel,
+                                            isFavorite = isCurrentFavorite,
+                                            isFullscreen = isFullscreen,
+                                            isScreenLocked = isPlayerScreenLocked,
+                                            revealLockTrigger = revealLockTrigger,
+                                            inPictureInPicture = inPictureInPicture,
+                                            nowMillis = nowMillis,
+                                            onToggleFavorite = { toggleFavorite(mainContentState.currentChannel) },
+                                            onToggleFullscreen = onFullscreenChange,
+                                            onToggleScreenLock = { isPlayerScreenLocked = !isPlayerScreenLocked },
+                                            onBack = ::closePlayer,
+                                        )
                                     }
                                 }
                             }
                         }
                     }
-                }
-
-                if (settingsViewModel.appAgreementAgreed && !playerOpen && !isFullscreen && !inPictureInPicture) {
-                    MobileGlassNavigationBar(
-                        items = navItems,
-                        selected = selectedTab,
-                        backdropLayer = backdropLayer,
-                        backdropOriginInRoot = backdropOriginInRoot,
-                        onClick = { selectedTab = it },
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                    )
                 }
 
                 if (!inPictureInPicture) {
@@ -553,6 +639,7 @@ fun MobileApp(
                     }
                 }
             }
+        }
         }
     }
 }
