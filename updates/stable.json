@@ -1,18 +1,18 @@
 {
-  "tag_name": "v1.3.0",
-  "body": "# 流光 TV 1.3.0\n\n本次更新加入 Android 系统媒体控件和画中画后台听音，改善回看定位、遥控导航和节目单刷新。正式版支持从 1.2.0 覆盖升级，保留设置和观看记录。\n\n## 播放与系统控件\n\n- Android 系统媒体卡片显示频道台标、节目和进度，支持播放／暂停、切台、收藏及停止。手机支持锁屏续播。\n- 单频道播放时可进入画中画。小窗提供后台听音、播放／暂停和下一频道，后台听音时可从系统媒体卡片回到播放画面。\n- 回看快进、快退可跨节目，进度条会立即预览目标节目。进度条与按钮的前进、后退步长可分别设置，默认分别为 1 分钟和 10 秒。\n- 播放快捷工具栏支持焦点首尾循环，音轨和字幕双行标签留足高度。切换节目后，如果原按钮变为不可用，焦点移到播放／暂停。\n\n## 频道与遥控操作\n\n- 首页上下换行时恢复每行上次聚焦的卡片。全部频道、收藏和搜索结果滚动到中段时，焦点停在第二个可见行。\n- 频道卡片改善长名称显示，收藏统一按订阅源的分组和频道顺序排列。台标先裁透明边再缩放，保留小尺寸显示的清晰度。\n- 经典频道列表从日期栏返回节目单时，优先聚焦所选日期中正在播放或回看的节目，否则聚焦当天首条。修复主题设置和部分弹窗的遥控焦点裁切。\n\n## 节目单、测速与更新\n\n- EPG 过期时先显示旧缓存，后台刷新成功后替换。支持 ETag 和 Last-Modified 的来源在冷启动时检查一次，「节目单来源」会标明已保存的 HTTP 校验类型。\n- 线路测速支持 RTSP、RTMP、UDP 和直连 RTP，可在设置中关闭。测速结果区分超时、连接失败、HTTP 错误和空响应。\n- 扫码配置优先使用 Wi-Fi 或有线局域网地址，网络变化后同步刷新链接和二维码。\n- 检查更新时保留版本信息页。点击「立即更新」后，下载包通过包名、版本和签名校验才会打开系统安装器。\n\n## 安装\n\n提供 ARM32、ARM64 和通用安装包，支持 Android 6.0 及以上。请按设备架构选择安装包。\n",
+  "tag_name": "v1.4.0",
+  "body": "# 流光 TV 1.4.0\n\n本次更新加入 Media3 字幕翻译、按频道记忆字幕轨和随网速切换画质，改进节目单刷新、播放信息和电视遥控操作。\n\n## 字幕与翻译\n\n- Media3 可记住每个频道上次选择的字幕轨或关闭状态。字幕菜单标出默认选项，字幕样式跟随 Android 系统设置。\n- 现有文本字幕可选择仅显示译文或双语对照。支持 Google 翻译、Google ML Kit 离线翻译和兼容 Chat Completions 的大模型服务，三种服务共用源语言与目标语言设置。\n- 源语言默认跟随字幕轨，目标语言默认简体中文。字幕轨未标注语言时，在线服务自动识别，ML Kit 默认按英语处理。\n- 提前读取到的字幕会预先翻译，译文未就绪时先显示原文。支持按句翻译滚动字幕，减少逐字刷新时的闪烁。\n\n在线翻译会将字幕文本发送给所选服务。选择 ML Kit 时，首次使用需要联网下载语言模型。\n\n## 播放与画质\n\n- 多档画质默认优先最高画质。在 Media3「视轨」中选择「自动（随网速）」可随网络状况升降档，手动选择具体画质可锁定档位。\n- 支持 HLS 和 DASH 的 ClearKey CBCS 播放，改善多画质 HLS 清单的路径兼容性和音视频选轨。\n- 全屏回看或时移时，左下角显示对应标识，返回直播后自动隐藏。可在设置中关闭。\n- 播放标签显示 1080i、2160p 等分辨率与扫描方式，支持分别开关帧率、HDR、杜比、音视频编码和声道等标签。\n- 快捷工具栏新增「播放信息」。可查看实时音视频码率、帧率、扫描方式、色彩和位深，改善 HLG 识别和隔行视频的帧率、场率显示。\n- 线路地址不再重复显示线路名或附带的请求头配置。播放信息单独显示附加请求头，遮挡常见凭据字段的值。Media3 还可显示跳转后的地址。地址保留完整查询参数，分享截图前请检查是否包含个人信息。\n\n## 节目单与频道\n\n- 可设置「保存往期节目单天数」，默认 7 天。保留历史节目单不会延长线路自身的回看期限。\n- 手动更新节目单后可退出设置，在首页查看进度。启动时下载新版节目单才显示刷新提示，订阅源和节目单同时刷新时按先后顺序排列。\n- 优化冷启动、XMLTV 解析和缓存读写。更新期间继续显示已有节目单，新数据就绪后自动替换。\n- 改善频道分组的遥控焦点停靠、长节目名显示和台标缓存，修复打开频道列表时误定位到收藏分组的问题。\n\n## 设置与更新\n\n- 电视端改用双栏设置界面，统一二级页面与弹窗操作。\n- 检查更新、离线更新日志和 GitHub 镜像源集中到「关于」，支持镜像测速。\n- 电视桌面横幅统一使用「流光 TV」名称。\n\n## 安装\n\n支持 Android 6.0 及以上。提供 ARM32、ARM64 和通用安装包，不确定设备架构时可选择通用包。\n",
   "assets": [
     {
-      "name": "liuguang-tv-1.3.0-armeabi-v7a.apk",
-      "browser_download_url": "https://github.com/LiuYi0526/mytv-android/releases/download/v1.3.0/liuguang-tv-1.3.0-armeabi-v7a.apk"
+      "name": "liuguang-tv-1.4.0-armeabi-v7a.apk",
+      "browser_download_url": "https://github.com/LiuYi0526/mytv-android/releases/download/v1.4.0/liuguang-tv-1.4.0-armeabi-v7a.apk"
     },
     {
-      "name": "liuguang-tv-1.3.0-arm64-v8a.apk",
-      "browser_download_url": "https://github.com/LiuYi0526/mytv-android/releases/download/v1.3.0/liuguang-tv-1.3.0-arm64-v8a.apk"
+      "name": "liuguang-tv-1.4.0-arm64-v8a.apk",
+      "browser_download_url": "https://github.com/LiuYi0526/mytv-android/releases/download/v1.4.0/liuguang-tv-1.4.0-arm64-v8a.apk"
     },
     {
-      "name": "liuguang-tv-1.3.0-universal.apk",
-      "browser_download_url": "https://github.com/LiuYi0526/mytv-android/releases/download/v1.3.0/liuguang-tv-1.3.0-universal.apk"
+      "name": "liuguang-tv-1.4.0-universal.apk",
+      "browser_download_url": "https://github.com/LiuYi0526/mytv-android/releases/download/v1.4.0/liuguang-tv-1.4.0-universal.apk"
     }
   ]
 }
