@@ -37,6 +37,8 @@ Windows 使用 `gradlew.bat`，将 `--build-tools` 换成实际 SDK 目录；中
 
 收集前检查签名是否匹配公钥证书、版本/包名/minSdk、非 debuggable、实际 ABI 与 64 位库的 16 KB 对齐。
 同时保存 `SHA256SUMS.txt`、`build-info.json`、`stable.json`、更新说明及 `debug-symbols/mapping.txt`。
+收集脚本将每个正式 APK 的文件摘要同时写入 `SHA256SUMS.txt` 和 `stable.json` 对应的 `assets[].sha256`（64 位十六进制）。
+应用按设备架构选择安装包，校验文件摘要、包名及版本，再交给 Android 系统安装器验证签名。缺少有效摘要的旧清单只能查询版本。
 
 ## GitHub Actions
 

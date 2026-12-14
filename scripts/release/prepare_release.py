@@ -68,8 +68,13 @@ def main():
         if abi != 'armeabi-v7a' and not check_archive(apk):
             raise ValueError('16 KB alignment failed: ' + filename)
         shutil.copy2(apk, args.output / filename)
-        sums.append(hashlib.sha256(apk.read_bytes()).hexdigest() + '  ' + filename)
-        assets.append({'name': filename, 'browser_download_url': f'https://github.com/{args.repository}/releases/download/v{name}/{filename}'})
+        sha256 = hashlib.sha256(apk.read_bytes()).hexdigest()
+        sums.append(sha256 + '  ' + filename)
+        assets.append({
+            'name': filename,
+            'browser_download_url': f'https://github.com/{args.repository}/releases/download/v{name}/{filename}',
+            'sha256': sha256,
+        })
         print('Verified:', filename)
     (args.output / 'SHA256SUMS.txt').write_text('\n'.join(sums) + '\n', encoding='utf8')
     notes = ROOT / 'docs/release-notes' / (name + '.md')

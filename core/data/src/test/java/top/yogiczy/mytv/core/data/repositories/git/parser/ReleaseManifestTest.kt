@@ -29,4 +29,31 @@ class ReleaseManifestTest {
     @Test(expected = IllegalStateException::class) fun anIncompatibleApkIsNotOffered() {
         ReleaseManifest.parse(manifest(arm64, "SHA256SUMS.txt"), listOf("armeabi-v7a"))
     }
+
+    @Test fun selectedUrlAndHashComeFromTheSameAsset() {
+        val data = """{"tag_name":"v1.0.0","assets":[
+            {"browser_download_url":"https://example.invalid/$arm32","sha256":"${"a".repeat(64)}"},
+            {"browser_download_url":"https://example.invalid/$universal","sha256":"${"b".repeat(64)}"},
+            {"browser_download_url":"https://example.invalid/$arm64?dl=1","sha256":"${"CD".repeat(32)}"}
+        ]}"""
+        val selected = ReleaseManifest.parse(data, listOf("arm64-v8a", "armeabi-v7a"))
+        assertTrue(selected.downloadUrl.endsWith("$arm64?dl=1"))
+        assertEquals("cd".repeat(32), selected.requireApkSha256())
+        assertEquals("a".repeat(64), ReleaseManifest.parse(data, listOf("armeabi-v7a")).requireApkSha256())
+        assertEquals("b".repeat(64), ReleaseManifest.parse(data, listOf("x86")).requireApkSha256())
+    }
+
+    @Test fun legacyManifestStillShowsVersionButCannotAuthorizeDownload() {
+        val old = ReleaseManifest.parse(manifest(arm64), listOf("arm64-v8a"))
+        assertEquals("1.0.0", old.version)
+        assertThrows(IllegalStateException::class.java) { old.requireApkSha256() }
+    }
+
+    @Test fun rejectsMalformedOrNonStringHashes() {
+        for (value in listOf("null", "1".repeat(64), "\"\"", "\"${"a".repeat(63)}\"", "\"${"g".repeat(64)}\"")) {
+            val data = manifest(universal).replace("\"name\":", "\"sha256\":$value,\"name\":")
+            val release = ReleaseManifest.parse(data, listOf("x86"))
+            assertThrows(IllegalStateException::class.java) { release.requireApkSha256() }
+        }
+    }
 }

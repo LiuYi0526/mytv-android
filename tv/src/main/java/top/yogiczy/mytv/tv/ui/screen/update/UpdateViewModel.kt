@@ -75,6 +75,7 @@ class UpdateViewModel : ViewModel() {
         _isUpdating = true
 
         return try {
+            val expectedSha256 = release.requireApkSha256()
             log.i("开始下载更新...")
             Snackbar.show(
                 "开始下载更新",
@@ -87,7 +88,7 @@ class UpdateViewModel : ViewModel() {
                 val download = File.createTempFile("update-", ".apk", context.cacheDir)
                 try {
                     source.request(release.downloadUrl, mirrors) { address ->
-                        Downloader.downloadTo(address, download.path) {
+                        Downloader.downloadTo(address, download.path, expectedSha256) {
                             Snackbar.show(
                                 "正在下载更新: $it%",
                                 leadingLoading = true,

@@ -4,15 +4,18 @@
   "assets": [
     {
       "name": "liuguang-tv-1.4.0-armeabi-v7a.apk",
-      "browser_download_url": "https://github.com/LiuYi0526/mytv-android/releases/download/v1.4.0/liuguang-tv-1.4.0-armeabi-v7a.apk"
+      "browser_download_url": "https://github.com/LiuYi0526/mytv-android/releases/download/v1.4.0/liuguang-tv-1.4.0-armeabi-v7a.apk",
+      "sha256": "fe2121ff182a1079d7c8bd2114e9c3c58bb15f598bd455f353f56f821dfe22f9"
     },
     {
       "name": "liuguang-tv-1.4.0-arm64-v8a.apk",
-      "browser_download_url": "https://github.com/LiuYi0526/mytv-android/releases/download/v1.4.0/liuguang-tv-1.4.0-arm64-v8a.apk"
+      "browser_download_url": "https://github.com/LiuYi0526/mytv-android/releases/download/v1.4.0/liuguang-tv-1.4.0-arm64-v8a.apk",
+      "sha256": "ac285cdb84b74ef465253f923eaa774a803a8c77cf31782d29bd866974ff67d3"
     },
     {
       "name": "liuguang-tv-1.4.0-universal.apk",
-      "browser_download_url": "https://github.com/LiuYi0526/mytv-android/releases/download/v1.4.0/liuguang-tv-1.4.0-universal.apk"
+      "browser_download_url": "https://github.com/LiuYi0526/mytv-android/releases/download/v1.4.0/liuguang-tv-1.4.0-universal.apk",
+      "sha256": "8e5d213963780f82e7e46160debd3704df494cfbd54e7cf90f12040cb4b0236a"
     }
   ]
 }
