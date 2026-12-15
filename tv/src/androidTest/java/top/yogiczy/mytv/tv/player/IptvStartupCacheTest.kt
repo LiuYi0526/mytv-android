@@ -1,5 +1,7 @@
 package top.yogiczy.mytv.tv.player
 
+import androidx.lifecycle.viewModelScope
+import androidx.test.platform.app.InstrumentationRegistry
 import java.io.Closeable
 import java.io.File
 import java.net.InetAddress
@@ -14,6 +16,12 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.toList
@@ -32,6 +40,13 @@ import top.yogiczy.mytv.core.data.entities.channel.ChannelLineList
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
 import top.yogiczy.mytv.core.data.repositories.iptv.IptvRepository
 import top.yogiczy.mytv.core.data.utils.Globals
+import top.yogiczy.mytv.core.data.utils.SP
+import top.yogiczy.mytv.core.data.entities.channel.ChannelFavoriteList
+import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
+import top.yogiczy.mytv.tv.ui.material.SnackbarUIState
+import top.yogiczy.mytv.tv.ui.screen.main.MainUiState
+import top.yogiczy.mytv.tv.ui.screen.main.MainViewModel
+import top.yogiczy.mytv.tv.ui.utils.Configs
 
 /** Real HTTP/cache integration; all sources and files belong only to this test. */
 class IptvStartupCacheTest {
@@ -45,7 +60,8 @@ class IptvStartupCacheTest {
         PlaylistServer().use { server ->
             val source = IptvSource("Startup test ${UUID.randomUUID()}", server.url)
             val repository = IptvRepository(source)
-            val parsed = File(Globals.cacheDir, source.cacheFileName("v5.json"))
+            val parsed = File(Globals.fileDir, source.cacheFileName("v5.json"))
+            parsed.parentFile!!.mkdirs()
             try { block(server, source, repository, parsed) }
             finally { repository.clearCache() }
         }
@@ -207,7 +223,7 @@ class IptvStartupCacheTest {
             val configured = source.copy(url = source.url + "#sp;vp-ua=Player/2")
             val repository = IptvRepository(configured)
             try {
-                val file = File(Globals.cacheDir, configured.cacheFileName("v5.json"))
+                val file = File(Globals.fileDir, configured.cacheFileName("v5.json"))
                 val channels = groups("Cached").let { groups ->
                     // Seed the usual serialized model; source parameters are applied on read.
                     groups.copy(value = groups.map { group -> group.copy(channelList = ChannelList(
@@ -226,7 +242,7 @@ class IptvStartupCacheTest {
 
     @Test fun parserUpgradeShowsLegacyCacheThenReparsesCachedRawHeadersWithoutDownload() = runBlocking {
         scenario { server, source, repository, file ->
-            val legacy = File(Globals.cacheDir, source.cacheFileName("v4.json"))
+            val legacy = File(Globals.fileDir, source.cacheFileName("v4.json"))
             cache(legacy, "Legacy", expired = false)
             server.reply("""
                 #EXTM3U
@@ -249,7 +265,7 @@ class IptvStartupCacheTest {
 
     @Test fun parserUpgradeFailureKeepsLegacyChannelsAndClearCacheRemovesBothVersions() = runBlocking {
         scenario { server, source, repository, file ->
-            val legacy = File(Globals.cacheDir, source.cacheFileName("v4.json"))
+            val legacy = File(Globals.fileDir, source.cacheFileName("v4.json"))
             cache(legacy, "Keep", expired = false)
             val bytes = legacy.readBytes()
             server.reply("Unavailable", status = 503)
@@ -271,12 +287,92 @@ class IptvStartupCacheTest {
 
     @Test fun corruptNewCacheCanShowLegacyWhileStillRefreshing() = runBlocking {
         scenario { server, source, repository, file ->
-            cache(File(Globals.cacheDir, source.cacheFileName("v4.json")), "Legacy", expired = false)
+            cache(File(Globals.fileDir, source.cacheFileName("v4.json")), "Legacy", expired = false)
             file.writeText("{broken json")
             server.reply(playlist("Recovered"))
             assertEquals(listOf("Legacy", "Recovered"), repository.observeChannelGroupList(day).toList()
                 .map { it.channelList.single().name })
             assertEquals(1, server.requests.get())
+        }
+    }
+
+    @Test fun firstDownloadShowsNoticeAndManualFailureKeepsReadyChannels() = runBlocking {
+        scenario { server, source, _, _ ->
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            val gate = CountDownLatch(1)
+            val scope = CoroutineScope(Dispatchers.Main.immediate)
+            val snackbar = SnackbarUIState(scope)
+            val previous = if (SnackbarUIState.isInitialized()) SnackbarUIState.I else null
+            var model: MainViewModel? = null
+            try {
+                server.reply(playlist("First"), gate = gate)
+                val vm = withContext(Dispatchers.Main) {
+                    SnackbarUIState.I = snackbar
+                    SP.init(instrumentation.context)
+                    Configs.cloudSyncAutoPull = false
+                    Configs.iptvChannelFavoriteList = ChannelFavoriteList()
+                    Configs.iptvSourceList = IptvSourceList(listOf(source))
+                    Configs.iptvSourceCurrent = source
+                    Configs.epgEnable = false
+                    MainViewModel().also { model = it }
+                }
+                assertTrue(server.requested.await(5, TimeUnit.SECONDS))
+                withContext(Dispatchers.Main) {
+                    assertTrue(snackbar.stackedMessages.any { it.text.startsWith("正在刷新订阅源") && it.leadingLoading })
+                }
+                gate.countDown()
+                withTimeout(10_000) { vm.uiState.first { it is MainUiState.Ready } }
+                server.reply("Unavailable", status = 503)
+                val jobs = withContext(Dispatchers.Main) {
+                    vm.init(forceSubscriptionRefresh = true)
+                    assertTrue(vm.uiState.value is MainUiState.Ready)
+                    vm.viewModelScope.coroutineContext[Job]!!.children.toList()
+                }
+                withTimeout(10_000) { jobs.joinAll() }
+                val ready = vm.uiState.value as MainUiState.Ready
+                assertEquals("First", ready.channelGroupList.channelList.single().name)
+                assertEquals(2, server.requests.get())
+            } finally {
+                gate.countDown()
+                model?.viewModelScope?.coroutineContext?.get(Job)?.cancelAndJoin()
+                withContext(Dispatchers.Main) {
+                    SP.init(instrumentation.targetContext)
+                    if (previous != null) SnackbarUIState.I = previous
+                    scope.cancel()
+                }
+            }
+        }
+    }
+
+    @Test fun migratesExistingCacheWithoutResettingAgeOrDownloading() = runBlocking {
+        scenario { server, source, _, file ->
+            val old = File(Globals.cacheDir, source.cacheFileName("v5.json"))
+            cache(old, "Migrated", expired = false)
+            val modified = old.lastModified()
+            val shown = IptvRepository(source).observeChannelGroupList(day).toList()
+            assertEquals(listOf(groups("Migrated")), shown)
+            assertEquals(modified, file.lastModified())
+            assertFalse(old.exists())
+            assertEquals(0, server.requests.get())
+        }
+    }
+
+    @Test fun malformedSuccessResponseCannotReplaceParsedOrRawPlaylist() = runBlocking {
+        scenario { server, source, repository, file ->
+            server.reply(playlist("Good"))
+            repository.getChannelGroupList(0)
+            val bytes = file.readBytes()
+            server.reply("<html>invalid</html>")
+            try {
+                repository.getChannelGroupList(0)
+                fail("Invalid response accepted")
+            } catch (_: IllegalStateException) { }
+            assertArrayEquals(bytes, file.readBytes())
+            val renamed = IptvRepository(source.copy(name = "Other name"))
+            try {
+                assertEquals("Good", renamed.getChannelGroupList(day).channelList.single().name)
+                assertEquals(2, server.requests.get())
+            } finally { renamed.clearCache() }
         }
     }
 

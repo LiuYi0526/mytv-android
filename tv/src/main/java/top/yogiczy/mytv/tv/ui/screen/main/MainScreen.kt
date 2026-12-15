@@ -210,6 +210,13 @@ fun MainScreen(
         pendingDestination = null
         settingsViewModel.refresh()
         mainViewModel.init()
+        if (settingsViewModel.iptvSourceList.isNotEmpty() &&
+            settingsViewModel.appStartupScreen == Screens.Dashboard()) {
+            navController.navigate(Screens.Dashboard()) {
+                popUpTo(navController.graph.id) { inclusive = true }
+            }
+            return
+        }
         navController.navigateUp()
         navController.navigateSingleTop(Screens.Loading())
     }
@@ -285,17 +292,6 @@ fun MainScreen(
             }
 
             composable(Screens.Dashboard()) {
-                // A missing cache still uses the existing download/error page. A readable cache
-                // needs no intermediate page: show Home while it is read and prepared.
-                if (uiState is MainUiState.Error ||
-                    (uiState as? MainUiState.Loading)?.showProgress == true) {
-                    LoadingScreen(
-                        mainUiState = uiState,
-                        toSettingsScreen = { navController.navigateSingleTop(Screens.Settings()) },
-                        onBackPressed = onBackPressed,
-                    )
-                    return@composable
-                }
                 DashboardScreen(
                     recentChannelsProvider = {
                         settingsViewModel.iptvChannelHistory.channels(
@@ -318,7 +314,7 @@ fun MainScreen(
                             Screens.Settings.withArgs(SettingsSubCategories.IPTV_SOURCE)
                         )
                     },
-                    onReload = { reload() },
+                    onReload = { mainViewModel.init(forceSubscriptionRefresh = true) },
                     onBackPressed = onBackPressed,
                 )
             }

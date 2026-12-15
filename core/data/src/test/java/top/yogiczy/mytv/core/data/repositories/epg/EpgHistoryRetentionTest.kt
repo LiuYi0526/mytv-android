@@ -10,6 +10,21 @@ import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeList
 
 class EpgHistoryRetentionTest {
+    @Test fun missingOrEmptyChannelKeepsLiveAndFutureUntilNewScheduleArrives() {
+        val retention = EpgHistoryRetention(0, time("2026-12-03T12:00:00Z"), ZoneId.of("UTC"))
+        val live = programme("Live", "2026-12-03T11:00:00Z", "2026-12-03T13:00:00Z")
+        val next = programme("Next", "2026-12-03T13:00:00Z", "2026-12-03T14:00:00Z")
+        val old = EpgList(listOf(channel("one", live, next), channel("two", live, next)))
+        val fresh = EpgList(listOf(channel("one"), channel("other", live)))
+        val kept = retention.merge(fresh, retention.historyFrom(old))
+        for (id in listOf("one", "two")) {
+            assertEquals(listOf(live, next), kept.single { it.channelId == id }.programmeList.value)
+        }
+        val revision = live.copy(title = "Changed")
+        val updated = retention.merge(EpgList(listOf(channel("one", revision))), retention.historyFrom(kept))
+        assertEquals(listOf(revision), updated.first().programmeList.value)
+    }
+
     private fun time(value: String) = Instant.parse(value).toEpochMilli()
 
     private fun programme(title: String, start: String, end: String) = EpgProgramme(time(start), time(end), title)

@@ -4,6 +4,8 @@ import java.io.File
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -11,37 +13,58 @@ import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceUrl
 import top.yogiczy.mytv.core.data.network.HttpException
 import top.yogiczy.mytv.core.data.network.request
-import top.yogiczy.mytv.core.data.repositories.FileCacheRepository
-import top.yogiczy.mytv.core.data.utils.Globals
 import top.yogiczy.mytv.core.data.utils.Logger
 
 /** Raw downloads belong to the request URL, independently of draft names and parser settings. */
 internal class IptvRawRepository(
     private val source: IptvSource,
     private val download: suspend () -> String = { download(source) },
-) : FileCacheRepository(cacheFileName(source), source.isLocal) {
+) {
     private val file = if (source.isLocal) File(source.url)
-        else File(Globals.cacheDir, cacheFileName(source))
-    private val legacyFile = File(Globals.cacheDir, source.cacheFileName("txt"))
+        else IptvSource.persistentCache(cacheFileName(source))
+    private val legacyFile by lazy { IptvSource.persistentCache(source.cacheFileName("txt")) }
     private val mutex = synchronized(locks) { locks.getOrPut(file.absolutePath) { Mutex() } }
 
     val cachedFile: File get() = if (file.exists()) file else legacyFile
 
-    suspend fun getRaw(cacheTime: Long = 0): String = mutex.withLock {
-        if (!source.isLocal) withContext(Dispatchers.IO) {
+    fun lastModified() = file.lastModified()
+
+    suspend fun getRaw(cacheTime: Long = 0): String = readValidated(cacheTime) { it }
+
+    suspend fun <T> readValidated(cacheTime: Long, validate: suspend (String) -> T): T = mutex.withLock {
+        withContext(Dispatchers.IO) {
+            if (source.isLocal) return@withContext validate(file.readText())
+            file.parentFile!!.mkdirs()
             if (!file.exists() && legacyFile.isFile && legacyFile.length() > 0) {
                 legacyFile.copyTo(file, overwrite = false)
                 file.setLastModified(legacyFile.lastModified())
             }
+            if (file.isFile && System.currentTimeMillis() - file.lastModified() < cacheTime) {
+                val cached = file.readText()
+                if (cached.isNotBlank()) return@withContext validate(cached)
+            }
+            val raw = download()
+            check(raw.isNotBlank()) { "订阅源内容为空" }
+            val result = validate(raw)
+            val pending = File.createTempFile("playlist-", ".tmp", file.parentFile)
+            try {
+                pending.writeText(raw)
+                currentCoroutineContext().ensureActive()
+                check(pending.renameTo(file)) { "保存订阅源失败" }
+            } finally {
+                pending.delete()
+            }
+            result
         }
-        getOrRefresh(if (source.isLocal) Long.MAX_VALUE else cacheTime, download)
     }
 
-    override suspend fun clearCache() {
+    suspend fun clearCache() {
         if (source.isLocal) return
         mutex.withLock {
-            super.clearCache()
-            withContext(Dispatchers.IO) { legacyFile.delete() }
+            withContext(Dispatchers.IO) {
+                file.delete()
+                legacyFile.delete()
+            }
         }
     }
 

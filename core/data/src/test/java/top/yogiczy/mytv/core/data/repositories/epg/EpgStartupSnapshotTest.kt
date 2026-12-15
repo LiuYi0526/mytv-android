@@ -14,12 +14,45 @@ import top.yogiczy.mytv.core.data.entities.epg.EpgDisplaySchedule
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.displayGuideOrLoading
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.recentProgramme
+import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.match
+import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.selectChannels
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme.Companion.progress
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeList
 import top.yogiczy.mytv.core.data.utils.Globals
 
 class EpgStartupSnapshotTest {
+    @Test fun sameNameFallbackSurvivesProjectionAndSwitchesAtMidnightButExactIdWins() {
+        val channel = Channel(name = "北京卫视4K", epgName = "北京卫视", epgId = "missing")
+        fun slot(id: String, start: Long) = Epg(
+            channelId = id, channelList = listOf("北京卫视"),
+            programmeList = EpgProgrammeList(listOf(EpgProgramme(start, start + 100, id))),
+        )
+        val projected = EpgList(listOf(slot("43", 0), slot("other", 100))).selectChannels(listOf(channel))
+        val hot = EpgStartupSnapshotStore.buildHotGuide(projected, listOf(channel), 90).guide
+        assertEquals("43", hot.match(channel, 99)?.channelId)
+        assertEquals("other", hot.match(channel, 100)?.channelId)
+        assertEquals("43", hot.match(channel.copy(epgId = "43"), 100)?.channelId)
+        assertEquals("43", hot.match(channel, 201)?.channelId)
+    }
+
+    @Test fun snapshotDistinguishesKnownEmptyAndMissingFromUnseenChannels() {
+        val empty = Channel(name = "Declared", epgId = "empty")
+        val missing = Channel(name = "Missing", epgId = "missing")
+        assertNull(EpgList(isInitializing = true, awaitingSnapshot = true).recentProgramme(missing))
+        val guide = EpgList(listOf(Epg(channelId = "empty")))
+        val hot = EpgStartupSnapshotStore.buildHotGuide(guide, listOf(empty, missing)).guide
+            .copy(isInitializing = true)
+        for (channel in listOf(empty, missing)) {
+            assertEquals(EpgDisplaySchedule.UNKNOWN_TITLE, hot.recentProgramme(channel)?.now?.title)
+            assertFalse(hot.displayGuideOrLoading(channel).isLoading)
+        }
+        assertTrue(hot.displayGuideOrLoading(missing.copy(epgId = "other")).isLoading)
+        assertTrue(EpgStartupSnapshotStore.buildHotGuide(
+            guide.copy(isInitializing = true), listOf(missing),
+        ).guide.knownMissing.isEmpty())
+    }
+
     @Test fun selectionKeyIsOrderIndependentAndDetectsChannelChanges() {
         val ch1 = Channel(name = "CCTV-1 综合", standardName = "CCTV1", epgName = "CCTV1", epgId = "cctv1")
         val ch2 = Channel(name = "翡翠台", standardName = "翡翠台", epgName = "TVB翡翠台", epgId = "jade")

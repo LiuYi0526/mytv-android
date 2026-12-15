@@ -13,6 +13,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.combine
+import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
 import top.yogiczy.mytv.core.data.repositories.epg.EpgRepository
 import top.yogiczy.mytv.core.data.repositories.iptv.IptvRepository
 import top.yogiczy.mytv.core.data.utils.Globals
@@ -84,7 +86,9 @@ fun SettingsAppScreen(
         item {
             var totalSize by remember { mutableLongStateOf(0L) }
             LaunchedEffect(Unit) {
-                FsUtil.getDirSizeFlow(Globals.cacheDir).collect { totalSize = it }
+                combine(FsUtil.getDirSizeFlow(Globals.cacheDir), FsUtil.getDirSizeFlow(IptvSource.cacheDir)) {
+                    temporary, channels -> temporary + channels
+                }.collect { totalSize = it }
             }
 
             SettingsListItem(

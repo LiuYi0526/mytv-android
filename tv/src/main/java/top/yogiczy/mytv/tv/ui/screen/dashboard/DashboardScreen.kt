@@ -32,13 +32,11 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
-import kotlinx.coroutines.launch
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelFavoriteList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelList
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
-import top.yogiczy.mytv.core.data.repositories.iptv.IptvRepository
 import top.yogiczy.mytv.tv.ui.material.PaddedLazyColumn
 import top.yogiczy.mytv.tv.ui.rememberChildPadding
 import top.yogiczy.mytv.tv.ui.screen.components.AppScreen
@@ -47,7 +45,6 @@ import top.yogiczy.mytv.tv.ui.screen.dashboard.components.DashboardHistoryList
 import top.yogiczy.mytv.tv.ui.screen.dashboard.components.DashboardModuleList
 import top.yogiczy.mytv.tv.ui.screen.dashboard.components.DashboardTime
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
-import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
 
 @Composable
@@ -115,12 +112,7 @@ fun DashboardScreen(
                     modifier = verticalKeys.dashboardFocus("source"),
                     currentIptvSourceProvider = currentIptvSourceProvider,
                     toSettingsIptvSourceScreen = { focus.selected("source"); toSettingsIptvSourceScreen() },
-                    clearCurrentIptvSourceCache = {
-                        coroutineScope.launch {
-                            IptvRepository(Configs.iptvSourceCurrent).clearCache()
-                            onReload()
-                        }
-                    },
+                    refreshCurrentIptvSource = onReload,
                 )
             },
             headerExtra = { DashboardTime() },
@@ -170,7 +162,7 @@ fun DashboardScreeIptvSource(
     modifier: Modifier = Modifier,
     currentIptvSourceProvider: () -> IptvSource = { IptvSource() },
     toSettingsIptvSourceScreen: () -> Unit = {},
-    clearCurrentIptvSourceCache: () -> Unit = {},
+    refreshCurrentIptvSource: () -> Unit = {},
 ) {
     val currentIptvSource = currentIptvSourceProvider()
 
@@ -194,7 +186,7 @@ fun DashboardScreeIptvSource(
             .focusable()
             .handleKeyEvents(
                 onSelect = toSettingsIptvSourceScreen,
-                onLongSelect = clearCurrentIptvSourceCache,
+                onLongSelect = refreshCurrentIptvSource,
             )
             .alpha(alpha.value)
             .background(Color.Transparent, RectangleShape),

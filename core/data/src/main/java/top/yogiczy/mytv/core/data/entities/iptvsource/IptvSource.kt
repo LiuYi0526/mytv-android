@@ -43,7 +43,23 @@ data class IptvSource(
         "${cacheDir.name}/iptv_source_${channelCacheKey().toUInt().toString(16)}.$ext"
 
     companion object {
-        val cacheDir by lazy { File(Globals.cacheDir, "iptv_source_cache") }
+        val cacheDir get() = File(Globals.fileDir, "iptv_source_cache")
+        internal val oldCacheDir get() = File(Globals.cacheDir, cacheDir.name)
+
+        // A rename preserves the original download times, including AtomicFile backups.
+        @Synchronized
+        internal fun persistentCache(relative: String): File {
+            val dest = File(Globals.fileDir, relative)
+            val old = File(Globals.cacheDir, relative)
+            if (!dest.exists() && (old.exists() || File(old.path + ".bak").exists())) {
+                dest.parentFile?.mkdirs()
+                val backup = File(old.path + ".bak")
+                val previous = if (backup.isFile) backup else old
+                if (!previous.renameTo(dest)) return previous
+                if (previous == backup) old.delete()
+            }
+            return dest
+        }
 
         val EXAMPLE = IptvSource(
             name = "测试直播源1",

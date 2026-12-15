@@ -6,7 +6,6 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.util.Collections
 import java.util.IdentityHashMap
-import java.util.Locale
 import java.util.TreeSet
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -22,7 +21,8 @@ import kotlinx.serialization.json.encodeToStream
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.epg.Epg
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
-import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.match
+import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.candidates
+import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.channelKey
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeList
 import top.yogiczy.mytv.core.data.entities.epgsource.EpgSource
 import top.yogiczy.mytv.core.data.utils.Globals
@@ -61,18 +61,17 @@ object EpgStartupSnapshotStore {
         val windowEndAt: Long,
         val trimmedFuture: Boolean,
         val guide: EpgList,
+        val knownMissing: Set<String> = emptySet(),
     )
 
     fun selectionKey(channels: Iterable<Channel>): String {
         val entries = TreeSet<String>()
         for (channel in channels) {
-            val id = channel.epgId.trim()
-            val epgName = channel.epgName.trim().lowercase(Locale.ROOT)
-            val standardName = channel.standardName.trim().lowercase(Locale.ROOT)
-            val name = channel.name.trim().lowercase(Locale.ROOT)
-            entries.add("$id\u0000$epgName\u0000$standardName\u0000$name")
+            entries.add(channelKey(channel))
         }
         val digest = MessageDigest.getInstance("SHA-256")
+        // Older projections discarded duplicate names.
+        digest.update(2.toByte())
         for (entry in entries) {
             digest.update(entry.toByteArray(Charsets.UTF_8))
             digest.update(0)
@@ -85,14 +84,14 @@ object EpgStartupSnapshotStore {
         priorityChannels: Iterable<Channel>,
         now: Long = System.currentTimeMillis(),
     ): HotGuideResult {
-        if (guide.isEmpty()) {
-            return HotGuideResult(EpgList(), now + FUTURE_WINDOW_MS, trimmedFuture = false)
-        }
         val windowStart = now - PAST_WINDOW_MS
         val windowEnd = now + FUTURE_WINDOW_MS
         val matched = Collections.newSetFromMap(IdentityHashMap<Epg, Boolean>())
+        val missing = mutableSetOf<String>()
         for (channel in priorityChannels) {
-            guide.match(channel)?.let(matched::add)
+            val options = guide.candidates(channel)
+            if (options.isEmpty() && !guide.isInitializing) missing.add(channelKey(channel))
+            matched.addAll(options)
         }
         var trimmedFuture = false
         val trimmed = buildList {
@@ -107,13 +106,13 @@ object EpgStartupSnapshotStore {
                         if (programmes.size == epg.programmeList.size) epg
                         else epg.copy(programmeList = EpgProgrammeList(programmes))
                     )
-                } else if (epg.logo != null) {
+                } else {
                     add(epg.copy(programmeList = EpgProgrammeList()))
                 }
             }
         }
         return HotGuideResult(
-            guide = EpgList(trimmed),
+            guide = EpgList(trimmed, knownMissing = missing),
             windowEndAt = windowEnd,
             trimmedFuture = trimmedFuture,
         )
@@ -141,11 +140,11 @@ object EpgStartupSnapshotStore {
 
             if (snapshot.iptvSourceUrl != iptvSourceUrl) return@withContext null
             if (snapshot.sources != currentStamps) return@withContext null
-            if (snapshot.guide.isEmpty()) return@withContext null
+            if (snapshot.guide.isEmpty() && snapshot.knownMissing.isEmpty()) return@withContext null
             if (snapshot.trimmedFuture && now >= snapshot.windowEndAt - SAFETY_MARGIN_MS) {
                 return@withContext null
             }
-            snapshot.guide
+            snapshot.guide.copy(knownMissing = snapshot.knownMissing)
         }
     }
 
@@ -165,7 +164,7 @@ object EpgStartupSnapshotStore {
             val hot = buildHotGuide(guide, priorityChannels, now)
             val dir = File(cacheDir, "epg_source_cache")
             val snapshotFile = AtomicFile(File(dir, SNAPSHOT_FILE_NAME))
-            if (hot.guide.isEmpty()) {
+            if (hot.guide.isEmpty() && hot.guide.knownMissing.isEmpty()) {
                 snapshotFile.delete()
                 return@withContext
             }
@@ -176,6 +175,7 @@ object EpgStartupSnapshotStore {
                 windowEndAt = hot.windowEndAt,
                 trimmedFuture = hot.trimmedFuture,
                 guide = hot.guide,
+                knownMissing = hot.guide.knownMissing,
             )
             val output = try {
                 snapshotFile.startWrite()

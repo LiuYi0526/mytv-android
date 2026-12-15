@@ -1,5 +1,6 @@
 package top.yogiczy.mytv.tv.ui
 
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -49,6 +50,7 @@ import top.yogiczy.mytv.core.data.entities.git.GitRelease
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
 import top.yogiczy.mytv.core.data.repositories.git.GitHubUpdateSource
+import top.yogiczy.mytv.core.data.utils.Globals
 import top.yogiczy.mytv.core.data.utils.SP
 import top.yogiczy.mytv.tv.ui.material.LocalPopupManager
 import top.yogiczy.mytv.tv.ui.material.LocalPopupState
@@ -536,6 +538,21 @@ class SettingsSplitNavigationTest {
         assertFocused("更新强提醒")
         press(Key.DirectionDown)
         assertFocused("应用标识")
+        press(Key.DirectionDown)
+        assertFocused("设备名称")
+        compose.onNodeWithText("${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})").assertIsDisplayed()
+        press(Key.DirectionDown)
+        assertFocused("设备信息")
+        val primaryAbi = Build.SUPPORTED_ABIS.firstOrNull() ?: "未知"
+        compose.onNodeWithText("Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}, ABI $primaryAbi)")
+            .assertIsDisplayed()
+        press(Key.DirectionDown)
+        assertFocused("设备标识")
+        val deviceId = Globals.deviceId
+        assertTrue("The device ID must be available", deviceId.isNotBlank() && deviceId != "Unknown")
+        val label = compose.onNodeWithText("设备标识", useUnmergedTree = true).fetchSemanticsNode()
+        val value = compose.onNodeWithText(deviceId, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
+        assertTrue("The device ID must be displayed to the right of its label", value.boundsInRoot.left > label.boundsInRoot.right)
     }
 
     @Test fun updateAvailableDialogStaysOverAboutAndRequiresConfirmation() {

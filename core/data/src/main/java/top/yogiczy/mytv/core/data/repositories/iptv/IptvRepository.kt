@@ -17,7 +17,7 @@ import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceCacheInfo
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceUrl
-import top.yogiczy.mytv.core.data.repositories.FileCacheRepository
+import top.yogiczy.mytv.core.data.repositories.iptv.parser.DefaultIptvParser
 import top.yogiczy.mytv.core.data.repositories.iptv.parser.IptvParser
 import top.yogiczy.mytv.core.data.repositories.iptv.parser.IptvParser.ChannelItem.Companion.toChannelGroupList
 import top.yogiczy.mytv.core.data.utils.Globals
@@ -27,16 +27,14 @@ import kotlin.time.measureTimedValue
 /**
  * 直播源数据获取
  */
-class IptvRepository(private val source: IptvSource) :
-    // Reparse raw playlists so existing subscriptions also acquire per-line HTTP headers.
-    FileCacheRepository(source.cacheFileName(PARSED_CACHE_EXTENSION)) {
+class IptvRepository(private val source: IptvSource) {
 
     private val log = Logger.create("IptvRepository")
     private val sourceUrl = IptvSourceUrl.parse(source.url)
     private val rawRepository = IptvRawRepository(source.copy(url = sourceUrl.requestUrl))
-    private val parsedFile = File(Globals.cacheDir, source.cacheFileName(PARSED_CACHE_EXTENSION))
+    private val parsedFile = IptvSource.persistentCache(source.cacheFileName(PARSED_CACHE_EXTENSION))
     private val parsedCache = AtomicFile(parsedFile)
-    private val legacyParsedFile = File(Globals.cacheDir, source.cacheFileName("v4.json"))
+    private val legacyParsedFile = IptvSource.persistentCache(source.cacheFileName("v4.json"))
     private val legacyParsedCache = AtomicFile(legacyParsedFile)
     private val cacheLock = synchronized(cacheLocks) { cacheLocks.getOrPut(parsedFile.absolutePath) { Mutex() } }
 
@@ -62,17 +60,18 @@ class IptvRepository(private val source: IptvSource) :
     private suspend fun refresh(
         cacheTime: Long,
         transform: suspend ((List<IptvParser.ChannelItem>) -> List<IptvParser.ChannelItem>) = { it -> it },
-    ): String {
-        val raw = rawRepository.getRaw(cacheTime)
+    ): String = rawRepository.readValidated(cacheTime) { raw ->
         val parser = IptvParser.instances.first { it.isSupport(sourceUrl.requestUrl, raw) }
+        check(parser !is DefaultIptvParser) { "未知直播源格式，请使用 M3U 或 TXT" }
 
         log.d("开始解析直播源（${source.name}）...")
-        return measureTimedValue {
+        measureTimedValue {
             val list = parser.parse(raw)
             Globals.json.encodeToString(withContext(Dispatchers.Default) {
                 runCatching { transform(list) }
                     .getOrDefault(list)
                     .toChannelGroupList()
+                    .also { groups -> check(groups.any { it.channelList.isNotEmpty() }) { "订阅源没有可用频道" } }
             })
         }.let {
             log.i("解析直播源（${source.name}）完成", null, it.duration)
@@ -113,7 +112,7 @@ class IptvRepository(private val source: IptvSource) :
      */
     suspend fun getChannelGroupList(cacheTime: Long): ChannelGroupList {
         try {
-            if (!isExpired(lastModified(), cacheTime)) {
+            if (!isExpired(parsedFile.lastModified(), cacheTime)) {
                 readCachedChannelGroupList(parsedCache)?.let { return it }
             }
 
@@ -169,7 +168,7 @@ class IptvRepository(private val source: IptvSource) :
         // Keep old channels visible during the parser upgrade, without treating them as reparsed.
         val cached = current ?: readCachedChannelGroupList(legacyParsedCache)
         if (cached != null) emit(cached)
-        if (current == null || isExpired(lastModified(), cacheTime)) {
+        if (current == null || isExpired(parsedFile.lastModified(), cacheTime)) {
             onRefresh()
             emit(getChannelGroupList(cacheTime))
         }
@@ -197,7 +196,7 @@ class IptvRepository(private val source: IptvSource) :
         return source.copy(epgUrls = detected)
     }
 
-    override suspend fun clearCache() {
+    suspend fun clearCache() {
         rawRepository.clearCache()
         withContext(Dispatchers.IO) {
             cacheLock.withLock {
@@ -211,6 +210,7 @@ class IptvRepository(private val source: IptvSource) :
         private const val PARSED_CACHE_EXTENSION = "v5.json"
         private val cacheLocks = mutableMapOf<String, Mutex>()
         suspend fun clearAllCache() = withContext(Dispatchers.IO) {
+            IptvSource.oldCacheDir.deleteRecursively()
             IptvSource.cacheDir.deleteRecursively()
         }
     }

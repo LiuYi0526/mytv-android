@@ -1,5 +1,6 @@
 package top.yogiczy.mytv.tv.ui.screen.settings.categories
 
+import android.os.Build
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
@@ -132,6 +133,43 @@ fun SettingsAboutScreen(
         }
 
         item {
+            SettingsListItem(
+                headlineContent = "设备名称",
+                trailingContent = "${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})",
+            )
+        }
+
+        item {
+            val primaryAbi = Build.SUPPORTED_ABIS.firstOrNull() ?: "未知"
+            SettingsListItem(
+                headlineContent = "设备信息",
+                trailingContent = "Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}, ABI $primaryAbi)",
+            )
+        }
+
+        item {
+            var visible by remember { mutableStateOf(false) }
+            val rowFocus = remember { FocusRequester() }
+
+            SettingsListItem(
+                modifier = Modifier.focusRequester(rowFocus),
+                headlineContent = "设备标识",
+                trailingContent = Globals.deviceId,
+                trailingIcon = Icons.AutoMirrored.Default.OpenInNew,
+                onSelect = {
+                    popupManager.push(rowFocus, emitter = true)
+                    visible = true
+                },
+            )
+
+            QrcodePopup(
+                visibleProvider = { visible },
+                onDismissRequest = { visible = false },
+                text = Globals.deviceId,
+            )
+        }
+
+        item {
             var visible by remember { mutableStateOf(false) }
             val rowFocus = remember { FocusRequester() }
 
@@ -178,39 +216,11 @@ fun SettingsAboutScreen(
 
         item {
             SettingsListItem(
-                headlineContent = "设备名称",
-                trailingContent = Globals.deviceName,
-            )
-        }
-
-        item {
-            var visible by remember { mutableStateOf(false) }
-            val rowFocus = remember { FocusRequester() }
-
-            SettingsListItem(
-                modifier = Modifier.focusRequester(rowFocus),
-                headlineContent = "设备ID",
-                trailingContent = Globals.deviceId,
-                trailingIcon = Icons.AutoMirrored.Default.OpenInNew,
-                onSelect = {
-                    popupManager.push(rowFocus, emitter = true)
-                    visible = true
-                },
-            )
-
-            QrcodePopup(
-                visibleProvider = { visible },
-                onDismissRequest = { visible = false },
-                text = Globals.deviceId,
-            )
-        }
-
-        item {
-            SettingsListItem(
                 headlineContent = "项目来源",
                 supportingContent = "基于天光云影 3.3.10 开发，保留原作者及第三方开源许可。",
             )
         }
+
     }
 }
 

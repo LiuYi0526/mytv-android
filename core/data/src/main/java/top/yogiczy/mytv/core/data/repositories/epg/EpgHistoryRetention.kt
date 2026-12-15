@@ -29,8 +29,8 @@ class EpgHistoryRetention(
 
     internal fun historyFrom(guide: EpgList): List<Epg> = guide.mapNotNull { epg ->
         if (epg.channelId.isNullOrBlank()) return@mapNotNull null
-        val past = epg.programmeList.filter { it.endAt > cutoff && it.endAt <= now }
-        if (past.isEmpty()) null else epg.withProgrammes(past)
+        val retained = epg.programmeList.filter { it.endAt > cutoff }
+        if (retained.isEmpty()) null else epg.withProgrammes(retained)
     }
 
     internal fun merge(fresh: EpgList, history: List<Epg>): EpgList {
@@ -40,9 +40,12 @@ class EpgHistoryRetention(
         val merged = current.map { epg ->
             val previous = previousById.remove(epg.channelId) ?: return@map epg
             val latest = epg.programmeList
+            // A temporarily empty XMLTV channel can still have a valid cached schedule.
+            if (latest.isEmpty()) return@map epg.copy(programmeList = previous.programmeList)
             // XMLTV entries and retained entries are already ordered by start time.
             var firstCandidate = 0
             val missing = previous.programmeList.filter { old ->
+                if (old.endAt > now) return@filter false
                 while (firstCandidate < latest.size && latest[firstCandidate].endAt <= old.startAt) {
                     firstCandidate++
                 }

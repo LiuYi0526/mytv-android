@@ -697,6 +697,14 @@ class EpgStartupCacheTest {
                 assertNotNull(snapshot)
                 assertEquals("Live guide", snapshot!!.title())
 
+                val missing = Channel(name = "No listings", epgId = "missing")
+                EpgStartupSnapshotStore.write(iptvUrl, sources, model.uiState.value.epgList, listOf(missing))
+                val emptySnapshot = requireNotNull(EpgStartupSnapshotStore.readIfValid(iptvUrl, sources))
+                    .copy(isInitializing = true)
+                assertEquals(EpgDisplaySchedule.UNKNOWN_TITLE, emptySnapshot.recentProgramme(missing)?.now?.title)
+                assertEquals(EpgDisplaySchedule.LOADING_TITLE,
+                    emptySnapshot.recentProgramme(missing.copy(epgId = "another"))?.now?.title)
+
                 EpgRepository(sources.first()).clearCache()
                 assertNull(
                     EpgStartupSnapshotStore.readIfValid(

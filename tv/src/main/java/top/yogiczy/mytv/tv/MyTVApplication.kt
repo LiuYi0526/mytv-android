@@ -21,6 +21,7 @@ import okhttp3.OkHttpClient
 import top.yogiczy.mytv.core.data.AppData
 import top.yogiczy.mytv.core.data.network.TrustAllSSLSocketFactory
 import top.yogiczy.mytv.core.data.utils.Globals
+import java.util.UUID
 import kotlin.system.exitProcess
 
 class MyTVApplication : Application(), SingletonImageLoader.Factory {
@@ -80,9 +81,19 @@ class MyTVApplication : Application(), SingletonImageLoader.Factory {
                 }
         }
 
+        var sentryDeviceId: String? = null
         @Suppress("UnstableApiUsage")
         Sentry.withScope { scope ->
-            Globals.deviceId = scope.options.distinctId ?: ""
+            sentryDeviceId = scope.options.distinctId
+        }
+        Globals.deviceId = sentryDeviceId?.takeIf { it.isNotBlank() } ?: localDeviceId()
+    }
+
+    private fun localDeviceId(): String {
+        val file = noBackupFilesDir.resolve("device-id")
+        val savedId = runCatching { file.readText() }.getOrNull()
+        return savedId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString().also { id ->
+            runCatching { file.writeText(id) }
         }
     }
 

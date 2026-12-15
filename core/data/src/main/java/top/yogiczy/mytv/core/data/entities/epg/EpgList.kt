@@ -21,6 +21,10 @@ data class EpgList(
     val value: List<Epg> = emptyList(),
     @Transient
     val isInitializing: Boolean = false,
+    @Transient
+    val knownMissing: Set<String> = emptySet(),
+    @Transient
+    val awaitingSnapshot: Boolean = false,
 ) : List<Epg> by value {
     // Indexes belong to this immutable guide, so a refresh/source switch cannot reuse old matches.
     private val byId by lazy {
@@ -32,10 +36,13 @@ data class EpgList(
     }
 
     private val byName by lazy {
-        buildMap {
+        buildMap<String, MutableList<Epg>> {
             value.forEach { epg -> epg.channelList.forEach { name ->
                 val normalized = name.trim().lowercase(Locale.ROOT)
-                if (normalized.isNotEmpty() && !containsKey(normalized)) put(normalized, epg)
+                if (normalized.isNotEmpty()) {
+                    val entries = getOrPut(normalized) { mutableListOf() }
+                    if (entries.lastOrNull() !== epg) entries.add(epg)
+                }
             } }
         }
     }
@@ -48,14 +55,15 @@ data class EpgList(
                     .filter { it.startAt >= playback.endAt && it.endAt > it.startAt }
                     .minByOrNull { it.startAt },
             )
-            if (isInitializing && match(channel) == null) {
+            if (awaitingSnapshot) return null
+            if (isInitializing && match(channel) == null && channelKey(channel) !in knownMissing) {
                 return EpgProgrammeRecent(now = EpgDisplaySchedule.LOADING_PROGRAMME)
             }
             return displayGuide(channel).recentProgramme()
         }
 
         fun EpgList.displayGuide(channel: Channel, at: Long = System.currentTimeMillis()): Epg {
-            val actual = match(channel)
+            val actual = match(channel, at)
             if (actual != null) return actual.displayGuide(at)
             return Epg(
                 channelList = listOf(channel.epgName.ifBlank { channel.name }),
@@ -64,9 +72,9 @@ data class EpgList(
         }
 
         fun EpgList.displayGuideOrLoading(channel: Channel, at: Long = System.currentTimeMillis()): Epg {
-            val actual = match(channel)
+            val actual = match(channel, at)
             if (actual != null) return actual.displayGuide(at)
-            if (isInitializing) {
+            if (isInitializing && channelKey(channel) !in knownMissing) {
                 return Epg(
                     channelList = listOf(channel.epgName.ifBlank { channel.name }),
                     programmeList = EpgProgrammeList(),
@@ -76,18 +84,38 @@ data class EpgList(
             return displayGuide(channel, at)
         }
 
-        fun EpgList.match(channel: Channel): Epg? {
-            if (isEmpty()) return null
+        internal fun channelKey(channel: Channel): String = listOf(
+            channel.epgId.trim(), channel.epgName.trim().lowercase(Locale.ROOT),
+            channel.standardName.trim().lowercase(Locale.ROOT), channel.name.trim().lowercase(Locale.ROOT),
+        ).joinToString("\u0000")
+
+        // Projections must retain all namesakes: the best match can change at midnight.
+        internal fun EpgList.candidates(channel: Channel): List<Epg> {
+            if (isEmpty()) return emptyList()
 
             channel.epgId.trim().takeIf { it.isNotEmpty() }?.let { id ->
-                byId[id]?.let { return it }
+                byId[id]?.let { return listOf(it) }
                 // Older cached EPG data may have ids only in channelList.
                 byName[id.lowercase(Locale.ROOT)]?.let { return it }
             }
             for (name in listOf(channel.epgName, channel.standardName, channel.name)) {
                 byName[name.trim().lowercase(Locale.ROOT)]?.let { return it }
             }
-            return null
+            return emptyList()
+        }
+
+        fun EpgList.match(channel: Channel, at: Long = System.currentTimeMillis()): Epg? {
+            val options = candidates(channel)
+            if (options.size <= 1) return options.firstOrNull()
+            return options.firstOrNull { guide ->
+                guide.programmeList.any { it.startAt <= at && at < it.endAt }
+            } ?: options.first()
+        }
+
+        fun EpgList.selectChannels(channels: Iterable<Channel>): EpgList {
+            val selected = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Epg, Boolean>())
+            channels.forEach { selected.addAll(candidates(it)) }
+            return EpgList(filter { it in selected })
         }
 
         fun example(channelList: ChannelList): EpgList {

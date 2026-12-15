@@ -23,6 +23,7 @@ class IptvRawRepositoryTest {
     @get:Rule val folder = TemporaryFolder()
     private lateinit var server: MockWebServer
     private var previousCacheDir: File? = null
+    private var previousFileDir: File? = null
     private val day = 24 * 60 * 60 * 1000L
     private val playlist = "#EXTM3U x-tvg-url=\"https://example.com/epg.xml\"\n" +
         "#EXTINF:-1,Test channel\nhttps://example.com/live.m3u8\n"
@@ -30,12 +31,15 @@ class IptvRawRepositoryTest {
     @Before fun setUp() {
         previousCacheDir = runCatching { Globals.cacheDir }.getOrNull()
         Globals.cacheDir = folder.root
+        previousFileDir = runCatching { Globals.fileDir }.getOrNull()
+        Globals.fileDir = folder.newFolder("files")
         server = MockWebServer().apply { start() }
     }
 
     @After fun tearDown() {
         server.shutdown()
         previousCacheDir?.let { Globals.cacheDir = it }
+        previousFileDir?.let { Globals.fileDir = it }
     }
 
     private fun source(path: String = "/tv.m3u") = IptvSource("Draft", server.url(path).toString())
@@ -103,6 +107,7 @@ class IptvRawRepositoryTest {
         assertEquals(playlist, repository.getRaw(day))
         assertEquals(downloadedAt, repository.cachedFile.lastModified())
         assertNotEquals(legacy, repository.cachedFile)
+        assertEquals(Globals.fileDir, repository.cachedFile.parentFile!!.parentFile)
         assertEquals(0, server.requestCount)
     }
 
