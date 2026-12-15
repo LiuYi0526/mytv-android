@@ -30,7 +30,7 @@ jobs:
       - name: Install Android SDK packages
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"'
       - name: Build and run unit tests
-        run: bash ./gradlew :core:data:testDebugUnitTest :tv:testOriginalDebugUnitTest :tv:assembleOriginalDebug --no-daemon --max-workers=2 --stacktrace
+        run: bash ./gradlew :core:util:testDebugUnitTest :core:data:testDebugUnitTest :tv:testOriginalDebugUnitTest :tv:assembleOriginalDebug --no-daemon --max-workers=2 --stacktrace
       - name: Check native alignment
         run: python3 scripts/check_native_alignment.py tv/build/outputs/apk/original/debug/*.apk
       - name: Save test reports
@@ -39,6 +39,7 @@ jobs:
         with:
           name: test-reports
           path: |
+            core/util/build/reports/tests/
             core/data/build/reports/tests/
             tv/build/reports/tests/
           if-no-files-found: ignore

@@ -11,7 +11,9 @@ import java.io.IOException
 
 class GitHubUpdateSourceTest {
     private val manifest = Constants.GIT_RELEASE_LATEST_URL.getValue("stable")
+    private val betaManifest = Constants.GIT_RELEASE_LATEST_URL.getValue("beta")
     private val apk = Constants.APP_REPO + "/releases/download/v1.3.0/liuguang.apk"
+    private val betaApk = Constants.APP_REPO + "/releases/download/ci/liuguang-tv-1.4.1-ci.3.20398f9-arm64-v8a.apk"
 
     @Test fun onlyMirrorsOfficialManifestAndReleaseAssets() {
         assertEquals(listOf(manifest), GitHubUpdateSource.DIRECT.urls(manifest))
@@ -74,5 +76,23 @@ class GitHubUpdateSourceTest {
         assertEquals(listOf(manifest, manifest.replace("raw.githubusercontent.com", "raw.githack.com"),
             "https://ghfast.top/$manifest"), auto.urls(manifest, ranking).take(3))
         assertEquals(listOf(apk, "https://ghfast.top/$apk", "https://cors.isteed.cc/$apk"), auto.urls(apk, ranking).take(3))
+    }
+
+    @Test fun betaChannelManifestAndRollingPreReleaseApksWorkAcrossAllMirrors() {
+        assertTrue(GitHubUpdateSource.isOfficialUpdateAsset(betaApk))
+        val sources = GitHubUpdateSource.entries.filter { it.host.isNotEmpty() }
+        for (source in sources) {
+            if (source.manifestOnly) {
+                assertEquals(
+                    listOf(betaManifest.replace("raw.githubusercontent.com", source.host)),
+                    source.urls(betaManifest),
+                )
+                assertEquals(betaApk, source.urls(betaApk).first())
+                assertFalse(source.urls(betaApk).any { source.host in it })
+            } else {
+                assertEquals(listOf("https://${source.host}/$betaManifest"), source.urls(betaManifest))
+                assertEquals(listOf("https://${source.host}/$betaApk"), source.urls(betaApk))
+            }
+        }
     }
 }

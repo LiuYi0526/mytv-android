@@ -33,8 +33,18 @@ def main():
     args = parser.parse_args()
     version = dict(line.split('=', 1) for line in (ROOT / 'version.properties').read_text().splitlines() if '=' in line)
     name, code = version['versionName'], int(version['versionCode'])
-    if not re.fullmatch(r'\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?', name):
+    match = re.match(r'^(\d+)\.(\d+)\.(\d+)', name)
+    if not match or not re.fullmatch(r'\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?', name):
         raise ValueError('Invalid release version')
+    major, minor, patch = (int(x) for x in match.groups())
+    if minor >= 100 or patch >= 100:
+        raise ValueError(f'minor/patch version out of versionCode encoding range (<100): {name}')
+    min_stable_code = major * 10_000_000 + minor * 100_000 + patch * 1_000
+    if (major, minor, patch) > (1, 4, 0) and code < min_stable_code:
+        raise ValueError(
+            f'versionCode {code} for {name} must be >= {min_stable_code} '
+            'so stable releases upgrade cleanly over preceding CI beta builds'
+        )
     cert = ssl.PEM_cert_to_DER_cert((ROOT / 'docs/release-certificate.pem').read_text())
     expected_digest = hashlib.sha256(cert).hexdigest()
     tools = args.build_tools.resolve()

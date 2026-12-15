@@ -486,8 +486,10 @@ class SettingsViewModel : ViewModel() {
     var updateChannel: String
         get() = _updateChannel
         set(value) {
+            if (_updateChannel == value) return
             _updateChannel = value
             Configs.updateChannel = value
+            updateSourceLatencies = emptyMap()
             afterSetWhenCloudSyncAutoPull()
         }
 
@@ -516,7 +518,8 @@ class SettingsViewModel : ViewModel() {
         updateSourceLatencies = emptyMap()
         viewModelScope.launch {
             try {
-                val manifest = Constants.GIT_RELEASE_LATEST_URL.getValue(updateChannel)
+                val manifest = Constants.GIT_RELEASE_LATEST_URL[updateChannel]
+                    ?: Constants.GIT_RELEASE_LATEST_URL.getValue("stable")
                 GitRepository().measureUpdateSources(manifest) { source, latency ->
                     updateSourceLatencies = updateSourceLatencies + (source to latency)
                 }

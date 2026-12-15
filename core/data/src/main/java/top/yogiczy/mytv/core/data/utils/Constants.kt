@@ -72,6 +72,7 @@ object Constants {
      */
     val GIT_RELEASE_LATEST_URL = mapOf(
         "stable" to "https://raw.githubusercontent.com/LiuYi0526/mytv-android/main/updates/stable.json",
+        "beta" to "https://raw.githubusercontent.com/LiuYi0526/mytv-android/updates/beta.json",
     )
 
     /**

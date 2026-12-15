@@ -236,6 +236,15 @@ fun MainScreen(
         }
     }
 
+    LaunchedEffect(settingsViewModel.updateChannel) {
+        if (updateViewModel.checkedChannel.isNotEmpty() &&
+            updateViewModel.checkedChannel != settingsViewModel.updateChannel
+        ) {
+            showUpdatePopup = false
+            updateViewModel.clearCheckedRelease()
+        }
+    }
+
     LaunchedEffect(settingsViewModel.epgPastDays) {
         val days = settingsViewModel.epgPastDays
         if (days != appliedEpgPastDays) {
@@ -414,7 +423,11 @@ fun MainScreen(
                         else startDestination
                     },
                     channelGroupListProvider = channelGroupListProvider,
-                    latestVersionProvider = { updateViewModel.latestRelease.version },
+                    latestVersionProvider = {
+                        updateViewModel.latestRelease.version
+                            .takeIf { updateViewModel.checkedChannel == settingsViewModel.updateChannel }
+                            .orEmpty()
+                    },
                     toUpdateScreen = { checkUpdate(quiet = false) },
                     toUpdateHistory = { navController.navigateSingleTop(Screens.UpdateHistory()) },
                     epgUpdateProgressProvider = { manualEpgProgress[it.url] },
@@ -433,7 +446,11 @@ fun MainScreen(
                 val manualEpgProgress by mainViewModel.manualEpgProgress.collectAsState()
                 SettingsScreen(
                     startDestinationProvider = { SettingsCategories.ABOUT.name },
-                    latestVersionProvider = { updateViewModel.latestRelease.version },
+                    latestVersionProvider = {
+                        updateViewModel.latestRelease.version
+                            .takeIf { updateViewModel.checkedChannel == settingsViewModel.updateChannel }
+                            .orEmpty()
+                    },
                     toUpdateScreen = { checkUpdate(quiet = false) },
                     toUpdateHistory = { navController.navigateSingleTop(Screens.UpdateHistory()) },
                     epgUpdateProgressProvider = { manualEpgProgress[it.url] },

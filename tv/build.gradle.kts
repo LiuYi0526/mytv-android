@@ -13,6 +13,8 @@ val releaseVersion = Properties().apply {
     rootProject.file("version.properties").inputStream().use { load(it) }
 }
 val splitApks = providers.gradleProperty("splitApks").map(String::toBoolean).getOrElse(false)
+val versionCodeOverride = providers.gradleProperty("versionCodeOverride").map(String::toInt).orNull
+val versionNameOverride = providers.gradleProperty("versionNameOverride").orNull
 
 android {
     @Suppress("UNCHECKED_CAST")
@@ -26,8 +28,8 @@ android {
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = releaseVersion.getProperty("versionCode").toInt()
-        versionName = releaseVersion.getProperty("versionName")
+        versionCode = versionCodeOverride ?: releaseVersion.getProperty("versionCode").toInt()
+        versionName = versionNameOverride ?: releaseVersion.getProperty("versionName")
         vectorDrawables {
             useSupportLibrary = true
         }

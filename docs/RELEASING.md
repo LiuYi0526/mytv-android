@@ -3,7 +3,7 @@
 ## 版本与分支
 
 - `main` 为长期主线，`feature/ui` 保留为历史分支。
-- 在 `version.properties` 中修改 `versionName` 和 `versionCode`，后者每次发布递增。
+- 在 `version.properties` 中修改 `versionName` 和 `versionCode`，后者每次正式发布递增；自 `1.4.0`（`140`）之后的正式版起，`versionCode` 采用 `major * 10000000 + minor * 100000 + patch * 1000`（如 `1.4.1` 为 `10401000`、`1.5.0` 为 `10500000`），为测试版自动构建预留单调递增区间（`+1..+999`），确保测试版用户切回稳定版后可无缝升级到下一正式版。
 - 本次候选构建为 `1.4.0` / `140`，发布前完成正式 APK 真机验证。
 - 旧上游标签归档为 `legacy/upstream-*`；流光 TV 使用 `v<versionName>`，已发布的标签不移动、不复用。
 - 版本说明放在 `docs/release-notes/<versionName>.md`；发布时给审核过的提交创建 `v<versionName>` 标签。
@@ -42,9 +42,10 @@ Windows 使用 `gradlew.bat`，将 `--build-tools` 换成实际 SDK 目录；中
 
 ## GitHub Actions
 
-仓库在 `main` 上提交工作流后，普通 push/PR 执行构建和单元测试，不读取签名密钥。
+仓库在 `main` 上提交工作流后，PR 执行构建和单元测试，不读取签名密钥。
+`main` 分支合入代码提交（排除纯文档与 `updates/**` 变更）或手动运行 `Publish CI beta build` 时，使用同一正式签名自动构建 `<nextPatch>-ci.<N>.<sha>` 测试版，更新滚动预发布标签 `ci`（Pre-release）并将 `beta.json` 推送至独立孤儿分支 `updates`，供应用内「测试版」通道检测升级。
 `Build signed release APKs` 通过 Actions 页面手动运行，选择 `main`。
-该工作流仅生成和保存签名产物，不自动发布 Release，也不修改更新清单。
+该正式版候选工作流仅生成和保存签名产物，不自动发布正式 Release，也不修改 `updates/stable.json`。
 
 在 GitHub 仓库 Settings → Secrets and variables → Actions 中配置：
 
@@ -66,5 +67,5 @@ Windows 使用 `gradlew.bat`，将 `--build-tools` 换成实际 SDK 目录；中
 4. 从同次构建的 `dist/stable.json` 更新 `updates/stable.json`。下载地址与版本标签必须对应真实已发布产物。
 5. 长期保存该版本的源码标签、构建信息和 R8 mapping，便于定位崩溃。
 
-首版仅保留稳定通道。应用按系统 `SUPPORTED_ABIS` 选包：ARM 优先对应拆包，x86 系列回退到 universal。
+应用内置「稳定版」（`main` 分支 `updates/stable.json`）与「测试版」（`updates` 分支 `beta.json`）双更新通道，可在「设置 → 关于 → 更新通道」中切换。应用按系统 `SUPPORTED_ABIS` 选包：ARM 优先对应拆包，x86 系列回退到 universal。
 GitHub 地址使用直连，不再强制经过原项目的第三方代理。问题反馈走本仓库 Issues。

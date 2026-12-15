@@ -33,19 +33,35 @@ fun String.isIPv6(): Boolean {
 }
 
 fun String.compareVersion(version2: String): Int {
-    fun parseVersion(version: String): Pair<List<Int>, String?> {
-        val mainParts = version.split("-", limit = 2)
-        val versionNumbers = mainParts[0].split(".").map { it.toInt() }
-        val preReleaseLabel = mainParts.getOrNull(1)
-        return versionNumbers to preReleaseLabel
+    fun parseVersion(version: String): Pair<List<Int>, List<String>?> {
+        val normalized = version.trim().removePrefix("v").removePrefix("V").substringBefore('+')
+        val mainParts = normalized.split("-", limit = 2)
+        val versionNumbers = mainParts[0].split(".").map { it.toIntOrNull() ?: 0 }
+        val preReleaseParts = mainParts.getOrNull(1)?.takeIf { it.isNotEmpty() }?.split(".")
+        return versionNumbers to preReleaseParts
     }
 
-    fun comparePreRelease(label1: String?, label2: String?): Int {
-        if (label1 == null && label2 == null) return 0
-        if (label1 == null) return 1
-        if (label2 == null) return -1
+    fun comparePreRelease(parts1: List<String>?, parts2: List<String>?): Int {
+        if (parts1 == null && parts2 == null) return 0
+        if (parts1 == null) return 1
+        if (parts2 == null) return -1
 
-        return label1.compareTo(label2)
+        val maxLen = maxOf(parts1.size, parts2.size)
+        for (i in 0 until maxLen) {
+            val id1 = parts1.getOrNull(i) ?: return -1
+            val id2 = parts2.getOrNull(i) ?: return 1
+            if (id1 == id2) continue
+            val num1 = id1.toLongOrNull()
+            val num2 = id2.toLongOrNull()
+            val cmp = when {
+                num1 != null && num2 != null -> num1.compareTo(num2)
+                num1 != null -> -1
+                num2 != null -> 1
+                else -> id1.compareTo(id2)
+            }
+            if (cmp != 0) return cmp
+        }
+        return 0
     }
 
     val (v1, preRelease1) = parseVersion(this)

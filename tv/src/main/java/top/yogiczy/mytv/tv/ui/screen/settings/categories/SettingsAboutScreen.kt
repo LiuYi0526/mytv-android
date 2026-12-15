@@ -106,7 +106,23 @@ fun SettingsAboutScreen(
         }
 
         item {
-            SettingsListItem(headlineContent = "更新通道", trailingContent = "稳定版")
+            val channel = settingsViewModel.updateChannel
+            val channelOptions = remember {
+                listOf(
+                    SettingsPickerOption("stable", "稳定版", "经过完整验证的正式发布版本"),
+                    SettingsPickerOption("beta", "测试版", "主分支每次提交后自动构建的预览版本"),
+                )
+            }
+            SettingsOptionPickerItem(
+                title = "更新通道",
+                supportingContent = if (channel == "beta") "接收主分支最新自动构建的测试版更新"
+                else "仅接收正式发布的稳定版本更新",
+                valueText = if (channel == "beta") "测试版" else "稳定版",
+                options = channelOptions,
+                isSelected = { it == channel },
+                columns = GridCells.Fixed(2),
+                onSelected = { settingsViewModel.updateChannel = it },
+            )
         }
 
         item {

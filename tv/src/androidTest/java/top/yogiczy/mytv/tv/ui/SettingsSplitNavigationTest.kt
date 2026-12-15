@@ -534,6 +534,21 @@ class SettingsSplitNavigationTest {
         }
         press(Key.DirectionDown)
         assertFocused("更新通道")
+        val originalChannel = Configs.updateChannel
+        try {
+            press(Key.DirectionCenter)
+            assertEquals(2, compose.onAllNodes(hasText("稳定版")).fetchSemanticsNodes().size)
+            compose.onNodeWithText("测试版").assertIsDisplayed()
+            compose.onNodeWithText("测试版").performTouchInput { click() }
+            assertFocused("更新通道")
+            compose.runOnIdle {
+                assertEquals("beta", vm.updateChannel)
+                assertEquals("beta", Configs.updateChannel)
+                assertTrue(vm.updateSourceLatencies.isEmpty())
+            }
+        } finally {
+            vm.updateChannel = originalChannel
+        }
         press(Key.DirectionDown)
         assertFocused("更新强提醒")
         press(Key.DirectionDown)

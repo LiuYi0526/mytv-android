@@ -41,6 +41,16 @@ class UpdateViewModel : ViewModel() {
     private var _latestRelease by mutableStateOf(GitRelease())
     val latestRelease get() = _latestRelease
 
+    var checkedChannel by mutableStateOf("")
+        private set
+
+    fun clearCheckedRelease() {
+        checkError = null
+        _isUpdateAvailable = false
+        _latestRelease = GitRelease()
+        checkedChannel = ""
+    }
+
 
     suspend fun checkUpdate(
         currentVersion: String,
@@ -50,6 +60,7 @@ class UpdateViewModel : ViewModel() {
     ) = checkMutex.withLock {
         checkError = null
         _isUpdateAvailable = false
+        checkedChannel = channel
         try {
             log.i("开始检查更新（${channel}）...")
             val releaseUrl = Constants.GIT_RELEASE_LATEST_URL[channel] ?: Constants.GIT_RELEASE_LATEST_URL.getValue("stable")

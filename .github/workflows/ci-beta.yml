@@ -1,0 +1,232 @@
+name: Publish CI beta build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - 'updates/**'
+      - '**.md'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ci-beta-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  beta:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Compute CI beta version
+        id: meta
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "KEYSTORE_BASE64 is not configured; skipping signed CI beta build."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          python3 scripts/release/prepare_ci_release.py \
+            --compute-version \
+            --event-name "$EVENT_NAME" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        if: steps.meta.outputs.skip != 'true'
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
+        if: steps.meta.outputs.skip != 'true'
+
+      - name: Install Android SDK packages
+        if: steps.meta.outputs.skip != 'true'
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"'
+
+      - name: Restore release keystore
+        if: steps.meta.outputs.skip != 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        shell: python
+        run: |
+          import base64, os
+          from pathlib import Path
+          data = os.environ.get('KEYSTORE_BASE64', '')
+          if not data:
+              raise SystemExit('Configure the KEYSTORE_BASE64 repository secret first')
+          path = Path(os.environ['RUNNER_TEMP']) / 'liuguang-tv-release.jks'
+          path.write_bytes(base64.b64decode(data, validate=True))
+          path.chmod(0o600)
+          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf8') as env_file:
+              env_file.write('KEYSTORE=' + str(path) + '\n')
+
+      - name: Run unit tests and build signed CI beta APKs
+        if: steps.meta.outputs.skip != 'true'
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          CI_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          CI_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+        run: |
+          python3 - <<'PY'
+          import os
+          required = ['KEYSTORE_PASSWORD', 'KEY_ALIAS', 'KEY_PASSWORD']
+          missing = [name for name in required if not os.environ.get(name)]
+          if missing:
+              raise SystemExit('Missing repository secrets: ' + ', '.join(missing))
+          PY
+          bash ./gradlew \
+            :core:util:testDebugUnitTest \
+            :core:data:testDebugUnitTest \
+            :tv:testOriginalDebugUnitTest \
+            :tv:assembleOriginalRelease \
+            -PsplitApks=true \
+            "-PversionNameOverride=$CI_VERSION_NAME" \
+            "-PversionCodeOverride=$CI_VERSION_CODE" \
+            --no-daemon \
+            --max-workers=2 \
+            --stacktrace \
+            '-Dorg.gradle.jvmargs=-Xmx3072m -Dfile.encoding=UTF-8' \
+            -Pkotlin.compiler.execution.strategy=in-process
+
+      - name: Verify and package CI beta files
+        if: steps.meta.outputs.skip != 'true'
+        env:
+          RELEASE_REPOSITORY: ${{ github.repository }}
+          CI_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          CI_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          CI_BASE_TAG: ${{ steps.meta.outputs.base_tag }}
+        run: |
+          python3 scripts/release/prepare_ci_release.py \
+            --package \
+            --build-tools "$ANDROID_HOME/build-tools/36.0.0" \
+            --repository "$RELEASE_REPOSITORY" \
+            --release-tag ci \
+            --version-name "$CI_VERSION_NAME" \
+            --version-code "$CI_VERSION_CODE" \
+            --base-tag "$CI_BASE_TAG"
+
+      - name: Publish rolling pre-release and beta manifest
+        if: steps.meta.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+          CI_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+        shell: python
+        run: |
+          import base64
+          import json
+          import os
+          from pathlib import Path
+          import shutil
+          import subprocess
+
+          repo = os.environ['GITHUB_REPOSITORY']
+          sha = os.environ['GITHUB_SHA']
+          token = os.environ['GH_TOKEN']
+          version_name = os.environ['CI_VERSION_NAME']
+          dist = Path('dist').resolve()
+          temp_root = Path(os.environ['RUNNER_TEMP']).resolve()
+          remote = f'https://github.com/{repo}.git'
+          basic = base64.b64encode(f'x-access-token:{token}'.encode('utf8')).decode('ascii')
+          auth_arg = f'http.https://github.com/.extraheader=AUTHORIZATION: basic {basic}'
+
+          def run(cmd, cwd=None, check=True):
+              res = subprocess.run([str(x) for x in cmd], cwd=cwd, capture_output=True, text=True)
+              if check and res.returncode != 0:
+                  raise RuntimeError(f'Command failed ({res.returncode}): {res.stdout}\n{res.stderr}')
+              return res
+
+          # 1. Move rolling tag `ci` to the tested commit.
+          run(['git', 'tag', '-f', 'ci', sha])
+          run(['git', '-c', auth_arg, 'push', '--force', remote, 'refs/tags/ci'])
+
+          # 2. Create or update rolling GitHub Pre-release `ci`.
+          title = f'流光 TV 测试版 v{version_name}'
+          notes_file = dist / 'RELEASE_NOTES.md'
+          exists = run(['gh', 'release', 'view', 'ci', '--repo', repo], check=False).returncode == 0
+          if exists:
+              run([
+                  'gh', 'release', 'edit', 'ci',
+                  '--repo', repo,
+                  '--prerelease',
+                  '--target', sha,
+                  '--title', title,
+                  '--notes-file', notes_file,
+              ])
+          else:
+              run([
+                  'gh', 'release', 'create', 'ci',
+                  '--repo', repo,
+                  '--prerelease',
+                  '--verify-tag',
+                  '--title', title,
+                  '--notes-file', notes_file,
+              ])
+
+          # 3. Upload fresh assets first so downloads have zero downtime.
+          upload_files = sorted(dist.glob('*.apk')) + [
+              dist / 'beta.json',
+              dist / 'SHA256SUMS.txt',
+              dist / 'build-info.json',
+          ]
+          keep_names = {path.name for path in upload_files}
+          run(['gh', 'release', 'upload', 'ci', '--repo', repo, '--clobber', *upload_files])
+
+          # 4. Publish beta.json onto single-commit orphan branch `updates`.
+          publish_dir = temp_root / 'updates-publish'
+          if publish_dir.exists():
+              shutil.rmtree(publish_dir)
+          publish_dir.mkdir(parents=True)
+          shutil.copy2(dist / 'beta.json', publish_dir / 'beta.json')
+          (publish_dir / 'README.md').write_text(
+              '# 流光 TV 测试版更新清单分支\n\n'
+              '此分支由 GitHub Actions 自动生成并覆盖更新，仅用于承载 `beta.json` 测试版更新清单。\n',
+              encoding='utf8',
+          )
+          run(['git', 'init'], cwd=publish_dir)
+          run(['git', 'checkout', '--orphan', 'updates'], cwd=publish_dir)
+          run(['git', 'add', 'beta.json', 'README.md'], cwd=publish_dir)
+          run([
+              'git',
+              '-c', 'user.name=github-actions[bot]',
+              '-c', 'user.email=41898282+github-actions[bot]@users.noreply.github.com',
+              'commit', '-m', f'chore(beta): publish v{version_name}',
+          ], cwd=publish_dir)
+          run(['git', '-c', auth_arg, 'push', '--force', remote, 'HEAD:refs/heads/updates'], cwd=publish_dir)
+
+          # 5. Clean up stale assets from earlier CI builds on rolling release `ci`.
+          view = run(['gh', 'release', 'view', 'ci', '--repo', repo, '--json', 'assets'])
+          assets = json.loads(view.stdout).get('assets', [])
+          for asset in assets:
+              asset_name = asset.get('name', '')
+              if asset_name and asset_name not in keep_names:
+                  run(['gh', 'release', 'delete-asset', 'ci', asset_name, '--repo', repo, '--yes'])
+
+      - name: Save R8 mapping
+        if: steps.meta.outputs.skip != 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: liuguang-tv-ci-debug-symbols-${{ steps.meta.outputs.version_name }}
+          path: dist/debug-symbols/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Clean temporary files
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/liuguang-tv-release.jks" "$RUNNER_TEMP/updates-publish"
