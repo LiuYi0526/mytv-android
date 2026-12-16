@@ -1,0 +1,21 @@
+{
+  "tag_name": "v1.4.1-ci.18.f3e1055",
+  "body": "测试版自动构建（基于 v1.4.0 之后 10 项主线更新，源码 f3e1055）\n\n- fix(ui): 增强非 Leanback 电视盒自动识别并提供竖屏遥控器切换兜底 (f3e1055)\n- fix(update): 居中更新弹窗并将下载进度内聚至弹窗内展示 (b6050ea)\n- fix(dashboard): 修复返回首页时最近观看首张卡片显示不全 (e95ebe7)\n- fix(epg): 修复浏览其他频道时切回今天的节目单焦点 (e613c7b)\n- fix(update): 修复更新弹窗缩放与遥控滚动并补全手机竖屏应用内更新 (77abef0)\n- feat(mobile): 支持频道与收藏宫格、分组管理和等宽数字 (f8e10d1)\n- feat(mobile): 合并手机竖屏界面与独立播放页 (8ded6b3)\n- feat(update): 新增测试版更新通道与 main 自动构建发布工作流 (9768590)\n- fix(channels): 持久化频道缓存并优化首页刷新与 EPG 匹配 (20398f9)\n- fix(update): 校验更新包 SHA-256 并由系统验证签名 (91638e6)",
+  "assets": [
+    {
+      "name": "liuguang-tv-1.4.1-ci.18.f3e1055-armeabi-v7a.apk",
+      "browser_download_url": "https://github.com/LiuYi0526/mytv-android/releases/download/ci/liuguang-tv-1.4.1-ci.18.f3e1055-armeabi-v7a.apk",
+      "sha256": "0d3c5a7d261a694c5fd2ff6f08635ea3f11de32be2a7f15bfb337cfccd8ce231"
+    },
+    {
+      "name": "liuguang-tv-1.4.1-ci.18.f3e1055-arm64-v8a.apk",
+      "browser_download_url": "https://github.com/LiuYi0526/mytv-android/releases/download/ci/liuguang-tv-1.4.1-ci.18.f3e1055-arm64-v8a.apk",
+      "sha256": "f5e7713ae63579ca13421632c0ac488e3822621fd795acd42da52c22a16b1fd9"
+    },
+    {
+      "name": "liuguang-tv-1.4.1-ci.18.f3e1055-universal.apk",
+      "browser_download_url": "https://github.com/LiuYi0526/mytv-android/releases/download/ci/liuguang-tv-1.4.1-ci.18.f3e1055-universal.apk",
+      "sha256": "32908a7240698f91aadd07890585c01fd1e1a72d35f1211ebd55a543ba341c51"
+    }
+  ]
+}
