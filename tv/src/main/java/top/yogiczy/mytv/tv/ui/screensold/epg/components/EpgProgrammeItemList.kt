@@ -68,7 +68,6 @@ fun EpgProgrammeItemList(
     awaitDirection: Boolean = false,
     onUserAction: () -> Unit = {},
     focusRequestKey: Int = 0,
-    isPlayingChannelProvider: () -> Boolean = { true },
 ) {
     val epgProgrammeList = epgProgrammeListProvider()
     var handledFocusRequest by remember { mutableIntStateOf(0) }
@@ -133,15 +132,12 @@ fun EpgProgrammeItemList(
         if (focusRequestKey == handledFocusRequest) return@LaunchedEffect
         handledFocusRequest = focusRequestKey
 
-        val targetIndex = if (isPlayingChannelProvider()) {
-            val playback = currentPlaybackProvider()
-            if (playback == null) {
-                epgProgrammeList.indexOfFirst { it.isLive() }
-            } else {
-                epgProgrammeList.indexOfFirst { it.startAt == playback.startAt && it.endAt == playback.endAt }
-            }
+        // Only the playing channel supplies a replay. Other guides follow their own live row.
+        val playback = currentPlaybackProvider()
+        val targetIndex = if (playback == null) {
+            epgProgrammeList.indexOfFirst { it.isLive() }
         } else {
-            -1
+            epgProgrammeList.indexOfFirst { it.startAt == playback.startAt && it.endAt == playback.endAt }
         }.coerceAtLeast(0)
 
         if (listState.layoutInfo.visibleItemsInfo.none { it.index == targetIndex }) {

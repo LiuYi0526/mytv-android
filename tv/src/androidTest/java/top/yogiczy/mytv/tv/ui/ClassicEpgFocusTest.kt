@@ -85,8 +85,11 @@ class ClassicEpgFocusTest {
     private fun showScreen(
         programmes: List<EpgProgramme>?, playback: EpgProgramme? = null, withPopupHost: Boolean = false,
         viewportWidth: Dp = 960.dp,
+        guideChannel: Channel = current,
     ) {
         guideProgrammes = programmes
+        val guideGroup = if (guideChannel == current) group
+            else ChannelGroup(group.name, ChannelList(listOf(current, guideChannel)))
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f)) {
                 MyTvTheme {
@@ -94,12 +97,12 @@ class ClassicEpgFocusTest {
                         Box(Modifier.width(viewportWidth).height(540.dp)) {
                             PopupContent(visibleProvider = { visible }, onDismissRequest = { visible = false }) {
                                 ClassicChannelScreen(
-                                    channelGroupListProvider = { ChannelGroupList(listOf(group)) },
+                                    channelGroupListProvider = { ChannelGroupList(listOf(guideGroup)) },
                                     currentChannelProvider = { current },
                                     // Metadata changes recompose the EPG without changing its rows.
                                     epgListProvider = {
                                         EpgList(guideProgrammes?.let {
-                                            listOf(Epg(listOf(current.epgName), logo = "revision:$revision",
+                                            listOf(Epg(listOf(guideChannel.epgName), logo = "revision:$revision",
                                                 programmeList = EpgProgrammeList(it)))
                                         }.orEmpty())
                                     },
@@ -259,6 +262,42 @@ class ClassicEpgFocusTest {
 
         press(Key.DirectionLeft)
         awaitFocused(label(live))
+        assertEquals(0, playbackCount)
+        assertEquals(0, reserveCount)
+    }
+
+    @Test fun returningToTodayOnAnotherChannelFocusesItsLiveProgramme() {
+        checkOtherChannelDateFocus(playback = null)
+    }
+
+    @Test fun returningToTodayOnAnotherChannelIgnoresThePlayingChannelsReplay() {
+        checkOtherChannelDateFocus(playback = replay)
+    }
+
+    private fun checkOtherChannelDateFocus(playback: EpgProgramme?) {
+        val other = Channel(name = "Other channel", epgName = "Other channel", index = 1)
+        val midnight = Calendar.getInstance().apply {
+            timeInMillis = now
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val otherLive = live.copy(startAt = maxOf(live.startAt, midnight + 1), title = "Other channel live")
+        val first = EpgProgramme(midnight, otherLive.startAt, "First programme today")
+        showScreen(listOf(replay, first, otherLive, next), playback = playback, guideChannel = other)
+
+        press(Key.DirectionDown)
+        awaitFocused(other.name)
+        press(Key.DirectionRight)
+        awaitFocused(label(otherLive))
+        press(Key.DirectionRight)
+        focusDate(dayLabel(yesterday))
+        press(Key.DirectionDown)
+        awaitFocused(dayLabel(now))
+        press(Key.DirectionLeft)
+        awaitFocused(label(otherLive))
+        assertEquals(null, selectedLiveChannel)
         assertEquals(0, playbackCount)
         assertEquals(0, reserveCount)
     }

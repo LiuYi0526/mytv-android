@@ -297,7 +297,6 @@ fun ClassicChannelScreen(
                         currentPlaybackEpgProgrammeProvider = {
                             if (focusedChannel == currentChannelProvider()) currentPlaybackEpgProgrammeProvider() else null
                         },
-                        isPlayingChannelProvider = { focusedChannel == currentChannelProvider() },
                         onEpgProgrammePlayback = {
                             onChannelFavoriteListVisibleChange(
                                 focusedChannelGroup == ClassicPanelScreenFavoriteChannelGroup
