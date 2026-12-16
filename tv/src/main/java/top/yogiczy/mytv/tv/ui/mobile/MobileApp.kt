@@ -139,6 +139,9 @@ fun MobileApp(
     updateViewModel: UpdateViewModel = updateVM,
     mainViewModel: MainViewModel = mainVM,
     isFullscreen: Boolean = false,
+    showRemoteTvPrompt: Boolean = false,
+    onConfirmSwitchToTv: () -> Unit = {},
+    onDismissRemoteTvPrompt: () -> Unit = {},
     onFullscreenChange: (Boolean) -> Unit = {},
     onAutoRotateAllowedChange: (Boolean) -> Unit = {},
     onStatusBarDarkBackgroundChange: (Boolean) -> Unit = {},
@@ -684,6 +687,11 @@ fun MobileApp(
                 }
 
                 if (!inPictureInPicture) {
+                    MobileRemoteEscapeDialog(
+                        show = showRemoteTvPrompt,
+                        onConfirmSwitchToTv = onConfirmSwitchToTv,
+                        onDismiss = onDismissRemoteTvPrompt,
+                    )
                     MobileUpdateAvailableDialog(
                         show = showUpdateDialog && updateViewModel.isUpdateAvailable,
                         updateViewModel = updateViewModel,
@@ -695,6 +703,39 @@ fun MobileApp(
                 }
             }
         }
+        }
+    }
+}
+
+@Composable
+private fun MobileRemoteEscapeDialog(
+    show: Boolean,
+    onConfirmSwitchToTv: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    SuppressGlobalSnackbar(active = show)
+
+    MobileGlassDialog(
+        show = show,
+        title = "检测到遥控器操作",
+        summary = "当前为手机竖屏触控界面。再按遥控器【确定】键可立即切换为电视横屏界面，按【返回】键保持竖屏。",
+        onDismissRequest = onDismiss,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            TextButton(
+                text = "保持竖屏",
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f),
+            )
+            Button(
+                onClick = onConfirmSwitchToTv,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("切换电视横屏", color = Color.White)
+            }
         }
     }
 }

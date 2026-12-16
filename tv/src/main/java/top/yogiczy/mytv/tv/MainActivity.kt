@@ -19,6 +19,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Rational
+import android.view.KeyEvent
 import android.view.OrientationEventListener
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -53,10 +54,12 @@ import kotlinx.coroutines.launch
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.media.PlaybackControllerTimeline
 import top.yogiczy.mytv.core.data.utils.DeviceTilt
+import top.yogiczy.mytv.core.data.utils.UiLayoutMode
 import top.yogiczy.mytv.core.data.utils.classifySensorDegrees
 import top.yogiczy.mytv.core.data.utils.resolveAutoFullscreenTarget
 import top.yogiczy.mytv.core.data.utils.shouldUseMobilePortrait
 import top.yogiczy.mytv.tv.ui.App
+import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.mobile.MobileApp
 import top.yogiczy.mytv.tv.ui.mobile.MobileBackNavigation
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
@@ -100,6 +103,12 @@ class MainActivity : ComponentActivity() {
     private var backgroundAudioPlayback by mutableStateOf<ChannelPlaybackControls?>(null)
     private val backgroundPlayback get() = backgroundAudioPlayback ?: lockScreenPlayback
     private var pausedInBackground: VideoPlayerState? = null
+    private var activeMobilePortrait by mutableStateOf(false)
+    private var showRemoteTvEscapePrompt by mutableStateOf(false)
+    private var remoteTvEscapeDismissedInSession by mutableStateOf(false)
+    private var pendingRemoteEscapeConfirmUp = false
+    private var pendingRemoteEscapeDismissUp = false
+    private var switchToTvLandscapeCallback: (() -> Unit)? = null
 
     private val mediaActionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -264,7 +273,12 @@ class MainActivity : ComponentActivity() {
             }
 
             LaunchedEffect(useMobilePortrait) {
-                if (!useMobilePortrait) mobileFullscreen = false
+                if (!useMobilePortrait) {
+                    mobileFullscreen = false
+                    showRemoteTvEscapePrompt = false
+                    pendingRemoteEscapeConfirmUp = false
+                    pendingRemoteEscapeDismissUp = false
+                }
             }
 
             val hideSystemBars = !useMobilePortrait || mobileFullscreen || playbackInPictureInPicture
@@ -275,6 +289,15 @@ class MainActivity : ComponentActivity() {
             }
 
             SideEffect {
+                activeMobilePortrait =
+                    useMobilePortrait && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && !playbackInPictureInPicture
+                switchToTvLandscapeCallback = {
+                    showRemoteTvEscapePrompt = false
+                    pendingRemoteEscapeConfirmUp = false
+                    pendingRemoteEscapeDismissUp = false
+                    settingsViewModel.uiLayoutMode = UiLayoutMode.TV_LANDSCAPE
+                    Snackbar.show("已切换为电视横屏界面")
+                }
                 WindowCompat.setDecorFitsSystemWindows(window, false)
                 if (!isInPictureInPictureMode && requestedOrientation != targetOrientation) {
                     requestedOrientation = targetOrientation
@@ -324,6 +347,14 @@ class MainActivity : ComponentActivity() {
                         MobileApp(
                             settingsViewModel = settingsViewModel,
                             isFullscreen = mobileFullscreen,
+                            showRemoteTvPrompt = showRemoteTvEscapePrompt,
+                            onConfirmSwitchToTv = { switchToTvLandscapeCallback?.invoke() },
+                            onDismissRemoteTvPrompt = {
+                                showRemoteTvEscapePrompt = false
+                                remoteTvEscapeDismissedInSession = true
+                                pendingRemoteEscapeConfirmUp = false
+                                pendingRemoteEscapeDismissUp = false
+                            },
                             onFullscreenChange = { mobileFullscreen = it },
                             onAutoRotateAllowedChange = { mobileAutoRotateAllowed = it },
                             onStatusBarDarkBackgroundChange = { statusBarDarkBackground = it },
@@ -487,6 +518,44 @@ class MainActivity : ComponentActivity() {
             .setAspectRatio(Rational(16, 9))
             .setActions(actions)
             .build()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (activeMobilePortrait && (event.flags and KeyEvent.FLAG_SOFT_KEYBOARD) == 0) {
+            val keyCode = event.keyCode
+            if (showRemoteTvEscapePrompt) {
+                when {
+                    UiLayoutMode.isRemoteConfirmKey(keyCode) -> {
+                        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                            pendingRemoteEscapeConfirmUp = true
+                        } else if (event.action == KeyEvent.ACTION_UP && pendingRemoteEscapeConfirmUp) {
+                            pendingRemoteEscapeConfirmUp = false
+                            switchToTvLandscapeCallback?.invoke()
+                        }
+                        return true
+                    }
+                    UiLayoutMode.isRemoteDismissKey(keyCode) -> {
+                        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                            pendingRemoteEscapeDismissUp = true
+                        } else if (event.action == KeyEvent.ACTION_UP && pendingRemoteEscapeDismissUp) {
+                            pendingRemoteEscapeDismissUp = false
+                            showRemoteTvEscapePrompt = false
+                            remoteTvEscapeDismissedInSession = true
+                        }
+                        return true
+                    }
+                    UiLayoutMode.isRemoteEscapeTriggerKey(keyCode) -> {
+                        return true
+                    }
+                }
+            } else if (!remoteTvEscapeDismissedInSession && UiLayoutMode.isRemoteEscapeTriggerKey(keyCode)) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                    showRemoteTvEscapePrompt = true
+                }
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
