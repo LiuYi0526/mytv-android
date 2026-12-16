@@ -59,6 +59,7 @@ import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceEdit
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
 import top.yogiczy.mytv.core.data.media.PlaybackSeekSteps
+import top.yogiczy.mytv.core.data.repositories.git.GitHubUpdateSource
 import top.yogiczy.mytv.core.data.repositories.iptv.IptvRepository
 import top.yogiczy.mytv.core.data.utils.Constants
 import top.yogiczy.mytv.core.data.utils.UiLayoutMode
@@ -106,6 +107,7 @@ internal fun MobileSettingsTab(
     val showLanDialog = remember { mutableStateOf(false) }
     val showUaDialog = remember { mutableStateOf(false) }
     val showHeadersDialog = remember { mutableStateOf(false) }
+    val showMirrorSheet = remember { mutableStateOf(false) }
 
     LaunchedEffect(externalOpenSourceTrigger) {
         if (externalOpenSourceTrigger > 0) {
@@ -355,6 +357,11 @@ internal fun MobileSettingsTab(
                         },
                     )
                 }
+                ArrowPreference(
+                    title = "GitHub 镜像源",
+                    summary = "${settingsViewModel.updateGitHubSource.mobileLabel} · 点击可测速或切换",
+                    onClick = { showMirrorSheet.value = true },
+                )
                 MobileGlassDropdown(
                     title = "更新通道",
                     items = listOf("稳定版", "测试版"),
@@ -366,6 +373,12 @@ internal fun MobileSettingsTab(
                             updateViewModel.clearCheckedRelease()
                         }
                     },
+                )
+                SwitchPreference(
+                    title = "更新强提醒",
+                    summary = "启动检测到新版本时直接弹窗提醒",
+                    checked = settingsViewModel.updateForceRemind,
+                    onCheckedChange = { settingsViewModel.updateForceRemind = it },
                 )
                 val latestVer = updateViewModel.latestRelease.version
                 ArrowPreference(
@@ -434,6 +447,11 @@ internal fun MobileSettingsTab(
             settingsViewModel.videoPlayerHeaders = raw.trim()
             Snackbar.show("自定义请求头已更新")
         },
+    )
+
+    MobileGitHubMirrorSheet(
+        show = showMirrorSheet,
+        settingsViewModel = settingsViewModel,
     )
 }
 
@@ -1111,6 +1129,103 @@ private fun MobileTextEditDialog(
                     modifier = Modifier.weight(1f),
                 ) {
                     Text("保存")
+                }
+            }
+        }
+    }
+}
+
+private val GitHubUpdateSource.mobileLabel: String
+    get() = when (this) {
+        GitHubUpdateSource.DIRECT -> "GitHub 直连"
+        GitHubUpdateSource.AUTO -> "直连失败后用镜像"
+        else -> host
+    }
+
+@Composable
+private fun MobileGitHubMirrorSheet(
+    show: androidx.compose.runtime.MutableState<Boolean>,
+    settingsViewModel: SettingsViewModel,
+) {
+    val selected = settingsViewModel.updateGitHubSource
+    val latencies = settingsViewModel.updateSourceLatencies
+    val testing = settingsViewModel.testingUpdateSources
+
+    MobileGlassBottomSheet(
+        show = show.value,
+        title = "GitHub 镜像源",
+        onDismissRequest = { show.value = false },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 460.dp)
+                .padding(bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(
+                enabled = !testing,
+                onClick = settingsViewModel::testUpdateSources,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.size(6.dp))
+                Text(if (testing) "正在测速…" else "测试各镜像耗时", color = Color.White)
+            }
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(GitHubUpdateSource.entries, key = { it.name }) { source ->
+                    val isCurrent = source == selected
+                    val status = when {
+                        source == GitHubUpdateSource.AUTO -> "优先直连，失败自动切换最优镜像"
+                        source in latencies -> latencies[source]?.let { "$it ms" } ?: "不可用"
+                        testing -> "测速中…"
+                        else -> null
+                    }
+                    val subtitle = listOfNotNull(status, "仅更新清单".takeIf { source.manifestOnly })
+                        .joinToString(" · ")
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        onClick = {
+                            settingsViewModel.selectUpdateGitHubSource(source)
+                            show.value = false
+                        },
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = source.mobileLabel,
+                                        fontSize = 14.sp,
+                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isCurrent) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (isCurrent) MobileMiniBadge(text = "当前", highlight = true)
+                                }
+                                if (subtitle.isNotEmpty()) {
+                                    Text(
+                                        text = subtitle,
+                                        fontSize = 11.sp,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

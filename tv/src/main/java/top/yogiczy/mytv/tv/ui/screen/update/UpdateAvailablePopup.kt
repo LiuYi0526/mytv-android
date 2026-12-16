@@ -1,6 +1,7 @@
 package top.yogiczy.mytv.tv.ui.screen.update
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,7 +22,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -85,42 +93,81 @@ internal fun ReleaseUpdateDialog(
     onConfirm: () -> Unit,
 ) {
     val dismiss = { if (!busy) onDismiss() }
+    val parentDensity = LocalDensity.current
+    val scrollState = rememberScrollState()
+    val scope = rememberCoroutineScope()
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize()) {
-            Box(Modifier.matchParentSize().clickableNoIndication(onClick = dismiss))
-            Column(
-                modifier = Modifier.align(Alignment.BottomCenter)
-                    .padding(horizontal = 24.dp, vertical = 44.dp)
-                    .widthIn(max = 560.dp).fillMaxWidth()
-                    .background(MaterialTheme.colors.surfaceContainer, MaterialTheme.shapes.large)
-                    .clickableNoIndication { }
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text("发现新版本 v${release.version}", style = MaterialTheme.typography.titleLarge)
-                if (release.description.isNotBlank()) {
-                    Text(
-                        text = release.description,
-                        modifier = Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState()),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-                if (downloadFailed) Text("下载安装包或校验失败，请重试。")
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+        CompositionLocalProvider(LocalDensity provides parentDensity) {
+            val scrollStepPx = with(LocalDensity.current) { 72.dp.toPx() }
+            Box(Modifier.fillMaxSize()) {
+                Box(Modifier.matchParentSize().clickableNoIndication(onClick = dismiss))
+                Column(
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .padding(horizontal = 24.dp, vertical = 32.dp)
+                        .widthIn(max = 560.dp).fillMaxWidth()
+                        .background(MaterialTheme.colors.surfaceContainer, MaterialTheme.shapes.large)
+                        .clickableNoIndication { }
+                        .onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown || scrollState.maxValue <= 0) {
+                                return@onPreviewKeyEvent false
+                            }
+                            val delta = when (event.key) {
+                                Key.DirectionUp -> -scrollStepPx
+                                Key.DirectionDown -> scrollStepPx
+                                else -> return@onPreviewKeyEvent false
+                            }
+                            scope.launch { scrollState.scrollBy(delta) }
+                            true
+                        }
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Button(
-                        onClick = onDismiss,
-                        enabled = !busy,
-                        modifier = Modifier.handleKeyEvents(onSelect = onDismiss.takeUnless { busy }),
-                    ) { Text("取消") }
-                    Button(
-                        onClick = onConfirm,
-                        enabled = !busy,
-                        modifier = Modifier.focusOnLaunched().handleKeyEvents(onSelect = onConfirm.takeUnless { busy }),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(if (busy) "正在下载并校验" else "立即更新")
+                        Text(
+                            text = "发现新版本 v${release.version}",
+                            style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (scrollState.maxValue > 0) {
+                            Text(
+                                text = "上下键可滚动",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                            )
+                        }
+                    }
+                    if (release.description.isNotBlank()) {
+                        Text(
+                            text = release.description,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = false)
+                                .heightIn(max = 160.dp)
+                                .verticalScroll(scrollState),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    if (downloadFailed) Text("下载安装包或校验失败，请重试。")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                    ) {
+                        Button(
+                            onClick = onDismiss,
+                            enabled = !busy,
+                            modifier = Modifier.handleKeyEvents(onSelect = onDismiss.takeUnless { busy }),
+                        ) { Text("取消") }
+                        Button(
+                            onClick = onConfirm,
+                            enabled = !busy,
+                            modifier = Modifier.focusOnLaunched().handleKeyEvents(onSelect = onConfirm.takeUnless { busy }),
+                        ) {
+                            Text(if (busy) "正在下载并校验" else "立即更新")
+                        }
                     }
                 }
             }

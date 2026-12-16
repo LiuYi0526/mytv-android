@@ -22,11 +22,13 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarViewDay
@@ -53,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -60,6 +63,7 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -87,6 +91,7 @@ import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource.Companion.needE
 import top.yogiczy.mytv.core.data.media.PlaybackControllerTimeline
 import top.yogiczy.mytv.core.data.utils.ChannelPlayback
 import top.yogiczy.mytv.core.data.utils.Constants
+import top.yogiczy.mytv.core.util.utils.ApkInstaller
 import top.yogiczy.mytv.tv.BuildConfig
 import top.yogiczy.mytv.tv.ChannelPlaybackControls
 import top.yogiczy.mytv.tv.LocalPictureInPictureHost
@@ -106,7 +111,9 @@ import top.yogiczy.mytv.tv.ui.screen.update.updateVM
 import top.yogiczy.mytv.tv.ui.screensold.main.components.rememberMainContentState
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.rememberVideoPlayerState
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
+import top.yogiczy.mytv.tv.ui.utils.rememberCanRequestPackageInstallsPermission
 import top.yogiczy.mytv.tv.ui.utils.rememberReadExternalStoragePermission
+import java.io.File
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.NavigationItem
@@ -149,6 +156,8 @@ fun MobileApp(
     val browseState = rememberSaveableStateHolder()
     var openSourceSheetTrigger by remember { mutableIntStateOf(0) }
     var startupUpdateChecked by rememberSaveable { mutableStateOf(false) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
+    var manualUpdateChecking by remember { mutableStateOf(false) }
     var isPlayerScreenLocked by rememberSaveable { mutableStateOf(false) }
     var revealLockTrigger by remember { mutableIntStateOf(0) }
 
@@ -214,31 +223,54 @@ fun MobileApp(
     }
 
     fun checkUpdate(quiet: Boolean = true) {
+        if (manualUpdateChecking || showUpdateDialog) return
+        val messageId = "mobileUpdateCheck"
+        if (!quiet) {
+            manualUpdateChecking = true
+            Snackbar.show("正在检查更新…", leadingLoading = true, duration = Long.MAX_VALUE, id = messageId)
+        }
         coroutineScope.launch {
-            if (!quiet) Snackbar.show("正在检查更新...", leadingLoading = true, duration = 5000)
-            if (quiet) delay(3000)
+            if (quiet) {
+                delay(3000)
+                if (manualUpdateChecking || showUpdateDialog) return@launch
+            }
             val channel = settingsViewModel.updateChannel
-            updateViewModel.checkUpdate(
-                BuildConfig.VERSION_NAME,
-                channel,
-                settingsViewModel.updateGitHubSource,
-                settingsViewModel.preferredUpdateMirrors(),
-            )
+            try {
+                updateViewModel.checkUpdate(
+                    BuildConfig.VERSION_NAME,
+                    channel,
+                    settingsViewModel.updateGitHubSource,
+                    settingsViewModel.preferredUpdateMirrors(),
+                )
+            } finally {
+                if (!quiet) {
+                    Snackbar.dismiss(messageId)
+                    manualUpdateChecking = false
+                }
+            }
             if (settingsViewModel.updateChannel != channel) return@launch
             if (!quiet) {
                 when {
                     updateViewModel.checkError != null -> Snackbar.show(
-                        "检查更新失败，请检查网络连接",
+                        "检查更新失败，请检查网络连接或切换镜像源",
                         type = SnackbarType.ERROR,
+                        id = messageId,
                     )
-                    updateViewModel.isUpdateAvailable -> Snackbar.show("发现新版本: v${updateViewModel.latestRelease.version}")
-                    else -> Snackbar.show("当前已是最新版本")
+                    updateViewModel.isUpdateAvailable -> showUpdateDialog = true
+                    else -> Snackbar.show("当前已是最新版本", id = messageId)
                 }
-            } else if (updateViewModel.isUpdateAvailable &&
+                return@launch
+            }
+            if (manualUpdateChecking) return@launch
+            if (updateViewModel.isUpdateAvailable &&
                 settingsViewModel.appLastLatestVersion != updateViewModel.latestRelease.version
             ) {
                 settingsViewModel.appLastLatestVersion = updateViewModel.latestRelease.version
-                Snackbar.show("发现新版本: v${updateViewModel.latestRelease.version}")
+                if (settingsViewModel.updateForceRemind && !playerOpen) {
+                    showUpdateDialog = true
+                } else {
+                    Snackbar.show("发现新版本: v${updateViewModel.latestRelease.version}")
+                }
             }
         }
     }
@@ -252,6 +284,15 @@ fun MobileApp(
         if (uiState is MainUiState.Ready && settingsViewModel.appAgreementAgreed && !startupUpdateChecked) {
             startupUpdateChecked = true
             checkUpdate(quiet = true)
+        }
+    }
+
+    LaunchedEffect(settingsViewModel.updateChannel) {
+        if (updateViewModel.checkedChannel.isNotEmpty() &&
+            updateViewModel.checkedChannel != settingsViewModel.updateChannel
+        ) {
+            showUpdateDialog = false
+            updateViewModel.clearCheckedRelease()
         }
     }
 
@@ -641,12 +682,103 @@ fun MobileApp(
                 }
 
                 if (!inPictureInPicture) {
+                    MobileUpdateAvailableDialog(
+                        show = showUpdateDialog && updateViewModel.isUpdateAvailable,
+                        updateViewModel = updateViewModel,
+                        onDismiss = { showUpdateDialog = false },
+                    )
                     MyTvTheme {
                         SnackbarUI()
                     }
                 }
             }
         }
+        }
+    }
+}
+
+@Composable
+private fun MobileUpdateAvailableDialog(
+    show: Boolean,
+    updateViewModel: UpdateViewModel,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pendingInstall by remember { mutableStateOf<File?>(null) }
+    var downloadFailed by remember(show, updateViewModel.latestRelease.version) { mutableStateOf(false) }
+    val (_, requestPermission) = rememberCanRequestPackageInstallsPermission { granted ->
+        val file = pendingInstall ?: return@rememberCanRequestPackageInstallsPermission
+        pendingInstall = null
+        if (granted) {
+            onDismiss()
+            runCatching {
+                check(file.isFile)
+                ApkInstaller.installApk(context, file.path)
+            }.onFailure { Snackbar.show("无法打开更新安装界面", type = SnackbarType.ERROR) }
+        }
+    }
+    val release = updateViewModel.latestRelease
+    val busy = updateViewModel.isUpdating || pendingInstall != null
+
+    MobileGlassDialog(
+        show = show,
+        title = "发现新版本 v${release.version}",
+        summary = if (downloadFailed) "下载安装包或校验失败，请重试或切换 GitHub 镜像源。"
+        else "下载完成后将自动校验 SHA-256 并调起系统安装",
+        onDismissRequest = { if (!busy) onDismiss() },
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (release.description.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 220.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                        .verticalScroll(rememberScrollState())
+                        .padding(12.dp),
+                ) {
+                    Text(
+                        text = release.description,
+                        fontSize = 13.sp,
+                        color = MiuixTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                TextButton(
+                    text = "稍后",
+                    enabled = !busy,
+                    onClick = { if (!busy) onDismiss() },
+                    modifier = Modifier.weight(1f),
+                )
+                Button(
+                    enabled = !busy,
+                    onClick = {
+                        scope.launch {
+                            if (busy) return@launch
+                            downloadFailed = false
+                            val file = updateViewModel.downloadVerifiedUpdate(context)
+                            if (file == null) {
+                                downloadFailed = true
+                            } else {
+                                pendingInstall = file
+                                requestPermission()
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(if (busy) "下载校验中…" else "立即更新", color = Color.White)
+                }
+            }
         }
     }
 }

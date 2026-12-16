@@ -117,12 +117,49 @@ def compute_ci_metadata(event_name='push'):
     }
 
 
+def is_housekeeping_subject(subject):
+    return bool(re.match(r'^chore\(update\):\s*更新\s+\S+\s+稳定版更新清单\b', subject))
+
+
+def collect_mainline_commits(rev_range):
+    raw = git('log', '--first-parent', '--pretty=format:%H%x1f%P%x1f%s%x1f%b%x1e', rev_range)
+    entries = []
+    for record in raw.split('\x1e'):
+        record = record.strip()
+        if not record:
+            continue
+        parts = record.split('\x1f')
+        if len(parts) < 3:
+            continue
+        sha = parts[0].strip()
+        parents = parts[1].strip().split()
+        subject = parts[2].strip()
+        body = parts[3].strip() if len(parts) > 3 else ''
+        if not sha or not subject or is_housekeeping_subject(subject):
+            continue
+        if len(parents) > 1 and subject.startswith('Merge '):
+            body_title = next((line.strip() for line in body.splitlines() if line.strip()), '')
+            if body_title and not is_housekeeping_subject(body_title):
+                entries.append(f'{body_title} ({sha[:7]})')
+                continue
+            sub_lines = git('log', '--no-merges', '--pretty=format:%H%x1f%s', f'{parents[0]}..{parents[1]}').splitlines()
+            for sub in sub_lines:
+                if '\x1f' not in sub:
+                    continue
+                sub_sha, sub_subj = (x.strip() for x in sub.split('\x1f', 1))
+                if sub_sha and sub_subj and not is_housekeeping_subject(sub_subj):
+                    entries.append(f'{sub_subj} ({sub_sha[:7]})')
+            continue
+        entries.append(f'{subject} ({sha[:7]})')
+    return entries
+
+
 def build_release_notes(base_tag, short_sha, distance):
     rev_range = f'{base_tag}..HEAD' if base_tag else 'HEAD'
-    raw_lines = git('log', '--no-merges', '--pretty=format:%s (%h)', rev_range).splitlines()
-    commits = [line.strip() for line in raw_lines if line.strip()]
+    commits = collect_mainline_commits(rev_range)
     if base_tag and distance > 0:
-        header = f'测试版自动构建（基于 {base_tag} 之后 {distance} 次提交，源码 {short_sha}）'
+        count_label = f'{len(commits)} 项主线更新' if commits else f'{distance} 次提交'
+        header = f'测试版自动构建（基于 {base_tag} 之后 {count_label}，源码 {short_sha}）'
     elif base_tag:
         header = f'测试版手动构建（基于 {base_tag}，源码 {short_sha}）'
     else:
@@ -134,7 +171,7 @@ def build_release_notes(base_tag, short_sha, distance):
     shown = commits[:MAX_CHANGELOG_COMMITS]
     bullet_lines = [f'- {item}' for item in shown]
     if len(commits) > MAX_CHANGELOG_COMMITS:
-        bullet_lines.append(f'- ……另有 {len(commits) - MAX_CHANGELOG_COMMITS} 次更早提交')
+        bullet_lines.append(f'- ……另有 {len(commits) - MAX_CHANGELOG_COMMITS} 项更早更新')
     return header + '\n\n' + '\n'.join(bullet_lines) + '\n'
 
 

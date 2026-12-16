@@ -89,19 +89,29 @@ jobs:
           if missing:
               raise SystemExit('Missing repository secrets: ' + ', '.join(missing))
           PY
-          bash ./gradlew \
-            :core:util:testDebugUnitTest \
-            :core:data:testDebugUnitTest \
-            :tv:testOriginalDebugUnitTest \
-            :tv:assembleOriginalRelease \
-            -PsplitApks=true \
-            "-PversionNameOverride=$CI_VERSION_NAME" \
-            "-PversionCodeOverride=$CI_VERSION_CODE" \
-            --no-daemon \
-            --max-workers=2 \
-            --stacktrace \
-            '-Dorg.gradle.jvmargs=-Xmx3072m -Dfile.encoding=UTF-8' \
-            -Pkotlin.compiler.execution.strategy=in-process
+          run_gradle() {
+            bash ./gradlew \
+              :core:util:testDebugUnitTest \
+              :core:designsystem:testDebugUnitTest \
+              :core:data:testDebugUnitTest \
+              :tv:testOriginalDebugUnitTest \
+              :tv:assembleOriginalRelease \
+              -PsplitApks=true \
+              "-PversionNameOverride=$CI_VERSION_NAME" \
+              "-PversionCodeOverride=$CI_VERSION_CODE" \
+              --no-daemon \
+              --max-workers=2 \
+              --stacktrace \
+              -Dorg.gradle.internal.http.connectionTimeout=60000 \
+              -Dorg.gradle.internal.http.socketTimeout=60000 \
+              '-Dorg.gradle.jvmargs=-Xmx3072m -Dfile.encoding=UTF-8' \
+              -Pkotlin.compiler.execution.strategy=in-process \
+              "$@"
+          }
+          run_gradle || {
+            echo "::warning::Initial Gradle run failed; retrying once with --refresh-dependencies..."
+            run_gradle --refresh-dependencies
+          }
 
       - name: Verify and package CI beta files
         if: steps.meta.outputs.skip != 'true'

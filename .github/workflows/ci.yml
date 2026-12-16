@@ -30,7 +30,11 @@ jobs:
       - name: Install Android SDK packages
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;36.0.0"'
       - name: Build and run unit tests
-        run: bash ./gradlew :core:util:testDebugUnitTest :core:data:testDebugUnitTest :tv:testOriginalDebugUnitTest :tv:assembleOriginalDebug --no-daemon --max-workers=2 --stacktrace
+        run: |
+          run_gradle() {
+            bash ./gradlew :core:util:testDebugUnitTest :core:designsystem:testDebugUnitTest :core:data:testDebugUnitTest :tv:testOriginalDebugUnitTest :tv:assembleOriginalDebug --no-daemon --max-workers=2 --stacktrace -Dorg.gradle.internal.http.connectionTimeout=60000 -Dorg.gradle.internal.http.socketTimeout=60000 "$@"
+          }
+          run_gradle || run_gradle --refresh-dependencies
       - name: Check native alignment
         run: python3 scripts/check_native_alignment.py tv/build/outputs/apk/original/debug/*.apk
       - name: Save test reports
@@ -40,6 +44,7 @@ jobs:
           name: test-reports
           path: |
             core/util/build/reports/tests/
+            core/designsystem/build/reports/tests/
             core/data/build/reports/tests/
             tv/build/reports/tests/
           if-no-files-found: ignore

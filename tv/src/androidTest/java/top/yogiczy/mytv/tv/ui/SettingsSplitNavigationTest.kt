@@ -601,6 +601,35 @@ class SettingsSplitNavigationTest {
         compose.onNodeWithText("设置 / 关于").assertIsDisplayed()
     }
 
+    @Test fun updateAvailableDialogInheritsScaledDensityAndScrollsLongNotesWithDpad() {
+        val longNotes = (1..16).joinToString("\n") { "- 测试版更新条目第 $it 行 (abcdef$it)" }
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1.5f)) {
+                MyTvTheme {
+                    ReleaseUpdateDialog(
+                        release = GitRelease(version = "1.4.1-ci.14.abcdef0", description = longNotes),
+                        busy = false,
+                        onDismiss = {},
+                        onConfirm = {},
+                    )
+                }
+            }
+        }
+
+        compose.onNode(isDialog()).assertIsDisplayed()
+        compose.onNodeWithText("上下键可滚动").assertIsDisplayed()
+        val confirmBounds = compose.onNodeWithText("立即更新", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val cancelBounds = compose.onNodeWithText("取消", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        // Scaled at density 1.5f, button text height (~20dp = 30px) must not be vertically crushed.
+        assertTrue("Confirm button text must not be vertically clipped: $confirmBounds", confirmBounds.height >= 24f)
+        assertTrue("Cancel button text must not be vertically clipped: $cancelBounds", cancelBounds.height >= 24f)
+
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        press(Key.DirectionUp)
+        assertFocused("立即更新")
+    }
+
     @Test fun updateHistoryOpensBundledReleaseNotesAndReturnsToTheList() {
         compose.setContent { MyTvTheme { UpdateHistoryScreen {} } }
         compose.onNodeWithText("流光 TV 1.3.0").assertIsDisplayed()

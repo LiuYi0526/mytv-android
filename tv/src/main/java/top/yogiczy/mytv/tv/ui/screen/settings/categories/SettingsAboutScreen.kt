@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.tv.material3.Button
 import androidx.tv.material3.Switch
@@ -137,14 +138,22 @@ fun SettingsAboutScreen(
         }
 
         item {
+            val appIdentity = listOf(
+                BuildConfig.APPLICATION_ID,
+                BuildConfig.FLAVOR,
+                BuildConfig.BUILD_TYPE,
+                "${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE})",
+            ).joinToString("_")
             SettingsListItem(
                 headlineContent = "应用标识",
-                trailingContent = listOf(
-                    BuildConfig.APPLICATION_ID,
-                    BuildConfig.FLAVOR,
-                    BuildConfig.BUILD_TYPE,
-                    "${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE})",
-                ).joinToString("_"),
+                trailingContent = {
+                    Text(
+                        text = appIdentity,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
             )
         }
 
