@@ -572,6 +572,7 @@ class SettingsSplitNavigationTest {
 
     @Test fun updateAvailableDialogStaysOverAboutAndRequiresConfirmation() {
         var confirmations = 0
+        var downloading by mutableStateOf(false)
         compose.setContent {
             MyTvTheme {
                 var visible by remember { mutableStateOf(true) }
@@ -579,7 +580,8 @@ class SettingsSplitNavigationTest {
                 if (visible) {
                     ReleaseUpdateDialog(
                         release = GitRelease(version = "9.0.0", description = "测试版本的更新摘要"),
-                        busy = false,
+                        busy = downloading,
+                        downloadProgress = 64.takeIf { downloading },
                         onDismiss = { visible = false },
                         onConfirm = { confirmations++ },
                     )
@@ -592,10 +594,22 @@ class SettingsSplitNavigationTest {
         compose.onNodeWithText("测试版本的更新摘要").assertIsDisplayed()
         val dialog = compose.onNode(isDialog()).fetchSemanticsNode().boundsInRoot
         val title = compose.onNodeWithText("发现新版本 v9.0.0").fetchSemanticsNode().boundsInRoot
-        assertTrue("The update dialog sits in the lower half", title.top > dialog.center.y)
+        val button = compose.onNodeWithText("立即更新").fetchSemanticsNode().boundsInRoot
+        val cardMidY = (title.top + button.bottom) / 2f
+        assertTrue(
+            "The update dialog card is vertically centered (${cardMidY} vs ${dialog.center.y})",
+            kotlin.math.abs(cardMidY - dialog.center.y) <= 40f,
+        )
         compose.runOnIdle { assertEquals(0, confirmations) }
         compose.onNodeWithText("立即更新").performTouchInput { click() }
-        compose.runOnIdle { assertEquals(1, confirmations) }
+        compose.runOnIdle {
+            assertEquals(1, confirmations)
+            downloading = true
+        }
+        compose.onNodeWithText("正在下载更新包…").assertIsDisplayed()
+        compose.onNodeWithText("64%").assertIsDisplayed()
+        compose.onNodeWithText("下载中 64%").assertIsDisplayed()
+        compose.runOnIdle { downloading = false }
         compose.onNodeWithText("取消").performTouchInput { click() }
         compose.onNode(isDialog()).assertDoesNotExist()
         compose.onNodeWithText("设置 / 关于").assertIsDisplayed()

@@ -8,10 +8,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -22,6 +24,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -40,6 +43,7 @@ import top.yogiczy.mytv.core.data.entities.git.GitRelease
 import top.yogiczy.mytv.core.util.utils.ApkInstaller
 import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.material.SnackbarType
+import top.yogiczy.mytv.tv.ui.material.SuppressGlobalSnackbar
 import top.yogiczy.mytv.tv.ui.theme.colors
 import top.yogiczy.mytv.tv.ui.utils.clickableNoIndication
 import top.yogiczy.mytv.tv.ui.utils.focusOnLaunched
@@ -57,6 +61,7 @@ internal fun UpdateAvailablePopup(updateViewModel: UpdateViewModel, onDismiss: (
         val file = pendingInstall ?: return@rememberCanRequestPackageInstallsPermission
         pendingInstall = null
         if (granted) {
+            onDismiss()
             runCatching {
                 check(file.isFile)
                 ApkInstaller.installApk(context, file.path)
@@ -64,10 +69,15 @@ internal fun UpdateAvailablePopup(updateViewModel: UpdateViewModel, onDismiss: (
         }
     }
 
+    SuppressGlobalSnackbar()
+
     ReleaseUpdateDialog(
         release = updateViewModel.latestRelease,
         busy = updateViewModel.isUpdating || pendingInstall != null,
+        downloadProgress = updateViewModel.downloadProgress,
+        verifying = updateViewModel.isVerifyingUpdate || pendingInstall != null,
         downloadFailed = downloadFailed,
+        errorMessage = updateViewModel.downloadError,
         onDismiss = onDismiss,
         onConfirm = {
             scope.launch {
@@ -88,7 +98,10 @@ internal fun UpdateAvailablePopup(updateViewModel: UpdateViewModel, onDismiss: (
 internal fun ReleaseUpdateDialog(
     release: GitRelease,
     busy: Boolean,
+    downloadProgress: Int? = null,
+    verifying: Boolean = false,
     downloadFailed: Boolean = false,
+    errorMessage: String? = null,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
@@ -100,10 +113,15 @@ internal fun ReleaseUpdateDialog(
         CompositionLocalProvider(LocalDensity provides parentDensity) {
             val scrollStepPx = with(LocalDensity.current) { 72.dp.toPx() }
             Box(Modifier.fillMaxSize()) {
-                Box(Modifier.matchParentSize().clickableNoIndication(onClick = dismiss))
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.5f))
+                        .clickableNoIndication(onClick = dismiss),
+                )
                 Column(
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                        .padding(horizontal = 24.dp, vertical = 32.dp)
+                    modifier = Modifier.align(Alignment.Center)
+                        .padding(24.dp)
                         .widthIn(max = 560.dp).fillMaxWidth()
                         .background(MaterialTheme.colors.surfaceContainer, MaterialTheme.shapes.large)
                         .clickableNoIndication { }
@@ -151,7 +169,51 @@ internal fun ReleaseUpdateDialog(
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
-                    if (downloadFailed) Text("下载安装包或校验失败，请重试。")
+                    if (busy) {
+                        val pct = (downloadProgress ?: if (verifying) 100 else 0).coerceIn(0, 100)
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = if (verifying) "正在校验安装包…" else "正在下载更新包…",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+                                )
+                                Text(
+                                    text = "$pct%",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(pct / 100f)
+                                        .height(6.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary),
+                                )
+                            }
+                        }
+                    } else if (downloadFailed) {
+                        Text(
+                            text = errorMessage?.takeIf { it.isNotBlank() } ?: "下载安装包或校验失败，请重试。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
@@ -166,7 +228,13 @@ internal fun ReleaseUpdateDialog(
                             enabled = !busy,
                             modifier = Modifier.focusOnLaunched().handleKeyEvents(onSelect = onConfirm.takeUnless { busy }),
                         ) {
-                            Text(if (busy) "正在下载并校验" else "立即更新")
+                            val buttonLabel = when {
+                                !busy -> "立即更新"
+                                verifying -> "正在校验…"
+                                downloadProgress != null -> "下载中 ${downloadProgress.coerceIn(0, 100)}%"
+                                else -> "正在下载并校验"
+                            }
+                            Text(buttonLabel)
                         }
                     }
                 }

@@ -4,8 +4,10 @@ import androidx.compose.animation.core.AnimationConstants
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,6 +30,17 @@ class SnackbarUIState(
 
     private var _currentData by mutableStateOf(SnackbarData(text = ""))
     val currentData get() = _currentData
+
+    private var _suppressedCount by mutableIntStateOf(0)
+    val isSuppressed: Boolean get() = _suppressedCount > 0
+
+    fun pushSuppression() {
+        _suppressedCount++
+    }
+
+    fun popSuppression() {
+        _suppressedCount = (_suppressedCount - 1).coerceAtLeast(0)
+    }
 
     private var messageJob: Job? = null
     private var pendingId: String? = null
@@ -104,6 +117,19 @@ fun rememberSnackbarUIState(): SnackbarUIState {
 
     return remember { SnackbarUIState(coroutineScope) }.also {
         SnackbarUIState.I = it
+    }
+}
+
+@Composable
+fun SuppressGlobalSnackbar(active: Boolean = true) {
+    DisposableEffect(active) {
+        if (active && SnackbarUIState.isInitialized()) {
+            val state = SnackbarUIState.I
+            state.pushSuppression()
+            onDispose { state.popSuppression() }
+        } else {
+            onDispose { }
+        }
     }
 }
 

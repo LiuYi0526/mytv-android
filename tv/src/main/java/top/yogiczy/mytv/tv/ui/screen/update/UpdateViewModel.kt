@@ -19,8 +19,6 @@ import top.yogiczy.mytv.core.data.utils.Constants
 import top.yogiczy.mytv.core.data.utils.Logger
 import top.yogiczy.mytv.core.util.utils.Downloader
 import top.yogiczy.mytv.core.util.utils.compareVersion
-import top.yogiczy.mytv.tv.ui.material.Snackbar
-import top.yogiczy.mytv.tv.ui.material.SnackbarType
 import java.io.File
 
 class UpdateViewModel : ViewModel() {
@@ -35,6 +33,15 @@ class UpdateViewModel : ViewModel() {
     private var _isUpdating by mutableStateOf(false)
     val isUpdating get() = _isUpdating
 
+    var downloadProgress by mutableStateOf<Int?>(null)
+        private set
+
+    var isVerifyingUpdate by mutableStateOf(false)
+        private set
+
+    var downloadError by mutableStateOf<String?>(null)
+        private set
+
     private var _isUpdateAvailable by mutableStateOf(false)
     val isUpdateAvailable get() = _isUpdateAvailable
 
@@ -46,6 +53,7 @@ class UpdateViewModel : ViewModel() {
 
     fun clearCheckedRelease() {
         checkError = null
+        downloadError = null
         _isUpdateAvailable = false
         _latestRelease = GitRelease()
         checkedChannel = ""
@@ -84,32 +92,32 @@ class UpdateViewModel : ViewModel() {
         val source = releaseSource
         val mirrors = preferredMirrors
         _isUpdating = true
+        downloadError = null
+        downloadProgress = 0
+        isVerifyingUpdate = false
 
         return try {
             val expectedSha256 = release.requireApkSha256()
             log.i("开始下载更新...")
-            Snackbar.show(
-                "开始下载更新",
-                leadingLoading = true,
-                duration = 10_000,
-                id = "downloadProcess",
-            )
 
             val verifiedFile = withContext(Dispatchers.IO) {
                 val download = File.createTempFile("update-", ".apk", context.cacheDir)
                 try {
                     source.request(release.downloadUrl, mirrors) { address ->
-                        Downloader.downloadTo(address, download.path, expectedSha256) {
-                            Snackbar.show(
-                                "正在下载更新: $it%",
-                                leadingLoading = true,
-                                duration = 10_000,
-                                id = "downloadProcess",
-                            )
+                        isVerifyingUpdate = false
+                        downloadProgress = 0
+                        Downloader.downloadTo(address, download.path, expectedSha256) { pct ->
+                            val clamped = pct.coerceIn(0, 100)
+                            if (downloadProgress != clamped) {
+                                downloadProgress = clamped
+                            }
                         }
+                        downloadProgress = 100
+                        isVerifyingUpdate = true
                         verifyUpdateApk(context, download, release.version)
                     }
                     val verified = File(context.cacheDir, "verified-update.apk")
+                    if (verified.exists()) verified.delete()
                     check(download.renameTo(verified)) { "无法保存已校验的更新包" }
                     verified
                 } finally {
@@ -117,17 +125,18 @@ class UpdateViewModel : ViewModel() {
                 }
             }
 
-            Snackbar.show("更新包下载并校验成功", id = "downloadProcess")
             log.i("更新包下载并校验成功: ${release.version}")
             verifiedFile
         } catch (ex: CancellationException) {
             throw ex
         } catch (ex: Exception) {
-            Snackbar.show(ex.message ?: "准备更新失败", type = SnackbarType.ERROR, id = "downloadProcess")
+            downloadError = ex.message ?: "下载安装包或校验失败，请重试。"
             log.e("准备更新失败", ex)
             null
         } finally {
             _isUpdating = false
+            isVerifyingUpdate = false
+            downloadProgress = null
         }
     }
 

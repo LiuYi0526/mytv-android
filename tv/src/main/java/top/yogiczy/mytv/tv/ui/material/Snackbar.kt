@@ -42,6 +42,7 @@ fun SnackbarUI(
 ) {
     val currentData by rememberUpdatedState(state.currentData)
     val visible by rememberUpdatedState(state.visible)
+    if (state.isSuppressed) return
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(

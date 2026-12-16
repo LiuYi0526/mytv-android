@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -99,6 +100,7 @@ import top.yogiczy.mytv.tv.ui.material.PopupHandleableApplication
 import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.material.SnackbarType
 import top.yogiczy.mytv.tv.ui.material.SnackbarUI
+import top.yogiczy.mytv.tv.ui.material.SuppressGlobalSnackbar
 import top.yogiczy.mytv.tv.ui.rememberDoubleBackPressedExitState
 import top.yogiczy.mytv.tv.ui.screen.channels.components.resolveLogo
 import top.yogiczy.mytv.tv.ui.screen.main.MainUiState
@@ -720,12 +722,20 @@ private fun MobileUpdateAvailableDialog(
     }
     val release = updateViewModel.latestRelease
     val busy = updateViewModel.isUpdating || pendingInstall != null
+    val verifying = updateViewModel.isVerifyingUpdate || pendingInstall != null
+    val progress = updateViewModel.downloadProgress
+
+    SuppressGlobalSnackbar(active = show)
 
     MobileGlassDialog(
         show = show,
         title = "发现新版本 v${release.version}",
-        summary = if (downloadFailed) "下载安装包或校验失败，请重试或切换 GitHub 镜像源。"
-        else "下载完成后将自动校验 SHA-256 并调起系统安装",
+        summary = if (downloadFailed) {
+            updateViewModel.downloadError?.takeIf { it.isNotBlank() }
+                ?: "下载安装包或校验失败，请重试或切换 GitHub 镜像源。"
+        } else {
+            "下载完成后将自动校验 SHA-256 并调起系统安装"
+        },
         onDismissRequest = { if (!busy) onDismiss() },
     ) {
         Column(
@@ -747,6 +757,45 @@ private fun MobileUpdateAvailableDialog(
                         fontSize = 13.sp,
                         color = MiuixTheme.colorScheme.onSurface,
                     )
+                }
+            }
+            if (busy) {
+                val pct = (progress ?: if (verifying) 100 else 0).coerceIn(0, 100)
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (verifying) "正在校验安装包…" else "正在下载更新包…",
+                            fontSize = 12.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                        Text(
+                            text = "$pct%",
+                            fontSize = 12.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(CircleShape)
+                            .background(MiuixTheme.colorScheme.surfaceVariant),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(pct / 100f)
+                                .height(6.dp)
+                                .clip(CircleShape)
+                                .background(MiuixTheme.colorScheme.primary),
+                        )
+                    }
                 }
             }
             Row(
@@ -776,7 +825,13 @@ private fun MobileUpdateAvailableDialog(
                     },
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text(if (busy) "下载校验中…" else "立即更新", color = Color.White)
+                    val btnLabel = when {
+                        !busy -> "立即更新"
+                        verifying -> "正在校验…"
+                        progress != null -> "下载中 ${progress.coerceIn(0, 100)}%"
+                        else -> "下载校验中…"
+                    }
+                    Text(btnLabel, color = Color.White)
                 }
             }
         }
