@@ -31,6 +31,7 @@ import top.yogiczy.mytv.tv.ui.screen.components.AppThemeDef
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerDisplayMode
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.PlaybackLabelKind
 import top.yogiczy.mytv.core.data.media.PlaybackSeekSteps
+import top.yogiczy.mytv.core.data.utils.MobileChannelViewMode
 import top.yogiczy.mytv.core.data.utils.UiLayoutMode
 import top.yogiczy.mytv.tv.ui.utils.Configs
 
@@ -490,6 +491,22 @@ class SettingsViewModel : ViewModel() {
             Configs.uiMobilePredictiveBack = value
         }
 
+    private var _uiMobileChannelViewMode by mutableStateOf(MobileChannelViewMode.LIST)
+    var uiMobileChannelViewMode: MobileChannelViewMode
+        get() = _uiMobileChannelViewMode
+        set(value) {
+            _uiMobileChannelViewMode = value
+            Configs.uiMobileChannelViewMode = value
+        }
+
+    private var _uiMobileRecentGroups by mutableStateOf<List<String>>(emptyList())
+    var uiMobileRecentGroups: List<String>
+        get() = _uiMobileRecentGroups
+        set(value) {
+            _uiMobileRecentGroups = value
+            Configs.uiMobileRecentGroups = value
+        }
+
     private var _updateForceRemind by mutableStateOf(false)
     var updateForceRemind: Boolean
         get() = _updateForceRemind
@@ -838,6 +855,8 @@ class SettingsViewModel : ViewModel() {
         _uiScreenAutoCloseDelay = Configs.uiScreenAutoCloseDelay
         _uiLayoutMode = Configs.uiLayoutMode
         _uiMobilePredictiveBack = Configs.uiMobilePredictiveBack
+        _uiMobileChannelViewMode = Configs.uiMobileChannelViewMode
+        _uiMobileRecentGroups = Configs.uiMobileRecentGroups
         _updateForceRemind = Configs.updateForceRemind
         _updateChannel = Configs.updateChannel
         updateGitHubSource = Configs.updateGitHubSource

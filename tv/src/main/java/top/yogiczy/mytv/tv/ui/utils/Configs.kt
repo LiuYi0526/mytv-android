@@ -20,6 +20,7 @@ import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceDefaults
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
 import top.yogiczy.mytv.core.data.utils.Constants
 import top.yogiczy.mytv.core.data.utils.Globals
+import top.yogiczy.mytv.core.data.utils.MobileChannelViewMode
 import top.yogiczy.mytv.core.data.utils.SP
 import top.yogiczy.mytv.core.data.utils.UiLayoutMode
 import top.yogiczy.mytv.tv.sync.CloudSyncProvider
@@ -180,6 +181,8 @@ object Configs {
         /** 界面布局模式（自动 / 电视横屏 / 手机竖屏） */
         UI_LAYOUT_MODE,
         UI_MOBILE_PREDICTIVE_BACK,
+        UI_MOBILE_CHANNEL_VIEW_MODE,
+        UI_MOBILE_RECENT_GROUPS,
 
         /** ==================== 更新 ==================== */
         /** 更新强提醒 */
@@ -527,6 +530,21 @@ object Configs {
     var uiMobilePredictiveBack: Boolean
         get() = SP.getBoolean(KEY.UI_MOBILE_PREDICTIVE_BACK.name, true)
         set(value) = SP.putBoolean(KEY.UI_MOBILE_PREDICTIVE_BACK.name, value)
+
+    /** 手机端频道浏览视图（列表 / 双列宫格） */
+    var uiMobileChannelViewMode: MobileChannelViewMode
+        get() = MobileChannelViewMode.fromValue(
+            SP.getInt(KEY.UI_MOBILE_CHANNEL_VIEW_MODE.name, MobileChannelViewMode.LIST.value)
+        )
+        set(value) = SP.putInt(KEY.UI_MOBILE_CHANNEL_VIEW_MODE.name, value.value)
+
+    /** 手机端最近访问的频道分组 */
+    var uiMobileRecentGroups: List<String>
+        get() = runCatching {
+            val raw = SP.getString(KEY.UI_MOBILE_RECENT_GROUPS.name, "")
+            if (raw.isBlank()) emptyList() else Globals.json.decodeFromString<List<String>>(raw)
+        }.getOrDefault(emptyList())
+        set(value) = SP.putString(KEY.UI_MOBILE_RECENT_GROUPS.name, Globals.json.encodeToString(value))
 
     /** 显示节目进度 */
     var uiShowEpgProgrammeProgress: Boolean
@@ -896,6 +914,8 @@ object Configs {
             uiScreenAutoCloseDelay = uiScreenAutoCloseDelay,
             uiLayoutMode = uiLayoutMode,
             uiMobilePredictiveBack = uiMobilePredictiveBack,
+            uiMobileChannelViewMode = uiMobileChannelViewMode,
+            uiMobileRecentGroups = uiMobileRecentGroups,
             updateForceRemind = updateForceRemind,
             updateChannel = updateChannel,
             videoPlayerCore = videoPlayerCore,
@@ -984,6 +1004,8 @@ object Configs {
         configs.uiScreenAutoCloseDelay?.let { uiScreenAutoCloseDelay = it }
         configs.uiLayoutMode?.let { uiLayoutMode = it }
         configs.uiMobilePredictiveBack?.let { uiMobilePredictiveBack = it }
+        configs.uiMobileChannelViewMode?.let { uiMobileChannelViewMode = it }
+        configs.uiMobileRecentGroups?.let { uiMobileRecentGroups = it }
         configs.updateForceRemind?.let { updateForceRemind = it }
         configs.updateChannel?.let { updateChannel = it }
         configs.videoPlayerCore?.let { videoPlayerCore = it }
@@ -1067,6 +1089,8 @@ object Configs {
         val uiScreenAutoCloseDelay: Long? = null,
         val uiLayoutMode: UiLayoutMode? = null,
         val uiMobilePredictiveBack: Boolean? = null,
+        val uiMobileChannelViewMode: MobileChannelViewMode? = null,
+        val uiMobileRecentGroups: List<String>? = null,
         val updateForceRemind: Boolean? = null,
         val updateChannel: String? = null,
         val videoPlayerCore: VideoPlayerCore? = null,
@@ -1113,6 +1137,8 @@ object Configs {
             videoPlayerChannelDisplayModes = null,
             uiLayoutMode = null,
             uiMobilePredictiveBack = null,
+            uiMobileChannelViewMode = null,
+            uiMobileRecentGroups = null,
             iptvChannelLinePlayableHostList = null,
             iptvChannelLinePlayableUrlList = null,
         )

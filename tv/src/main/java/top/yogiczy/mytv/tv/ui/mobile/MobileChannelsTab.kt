@@ -1,5 +1,7 @@
 package top.yogiczy.mytv.tv.ui.mobile
 
+import androidx.compose.animation.animateColorAsState
+
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,25 +15,37 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +54,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -48,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.BitmapImage
 import coil3.compose.SubcomposeAsyncImage
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelFavoriteList
@@ -60,6 +77,12 @@ import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.displayGuide
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme.Companion.progress
 import top.yogiczy.mytv.core.data.utils.ChannelPlayback
+import top.yogiczy.mytv.core.data.utils.LogoBackdropColors
+import top.yogiczy.mytv.core.data.utils.LogoBackdropPalette
+import top.yogiczy.mytv.core.data.utils.MobileChannelViewMode
+import top.yogiczy.mytv.core.data.utils.MobileRecentGroups
+import top.yogiczy.mytv.core.util.utils.isIPv6
+import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.screen.channels.components.channelLogoRequest
 import top.yogiczy.mytv.tv.ui.screen.channels.components.resolveLogo
 import top.yogiczy.mytv.tv.ui.screen.main.MainUiState
@@ -74,8 +97,8 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private const val GROUP_RECENT = "__recent__"
-private const val GROUP_ALL = "__all__"
+private const val GROUP_RECENT = MobileRecentGroups.VIRTUAL_GROUP_RECENT
+private const val GROUP_ALL = MobileRecentGroups.VIRTUAL_GROUP_ALL
 
 @Composable
 internal fun MobileChannelsTab(
@@ -95,6 +118,12 @@ internal fun MobileChannelsTab(
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedGroupKey by rememberSaveable { mutableStateOf(GROUP_ALL) }
+    val showGroupSheet = remember { mutableStateOf(false) }
+    var pendingHideGroupName by remember { mutableStateOf<String?>(null) }
+    val showHideGroupConfirm = remember { mutableStateOf(false) }
+    val groupChipsState = rememberLazyListState()
+    val channelListState = rememberLazyListState()
+    val channelGridState = rememberLazyGridState()
 
     val hasRecent = recentChannels.isNotEmpty()
     LaunchedEffect(hasRecent, filteredChannelGroupList) {
@@ -105,6 +134,43 @@ internal fun MobileChannelsTab(
         ) {
             selectedGroupKey = GROUP_ALL
         }
+    }
+
+    LaunchedEffect(selectedGroupKey, hasRecent, filteredChannelGroupList) {
+        val recentOffset = if (hasRecent) 1 else 0
+        val targetChipIndex = when (selectedGroupKey) {
+            GROUP_RECENT -> 0
+            GROUP_ALL -> recentOffset
+            else -> {
+                val idx = filteredChannelGroupList.indexOfFirst { it.name == selectedGroupKey }
+                if (idx >= 0) recentOffset + 1 + idx else -1
+            }
+        }
+        if (targetChipIndex >= 0) {
+            runCatching { groupChipsState.animateScrollToItem((targetChipIndex - 1).coerceAtLeast(0)) }
+        }
+        runCatching { channelListState.scrollToItem(0) }
+        runCatching { channelGridState.scrollToItem(0) }
+    }
+
+    fun selectGroup(groupKey: String) {
+        selectedGroupKey = groupKey
+        if (MobileRecentGroups.isRealGroup(groupKey)) {
+            settingsViewModel.uiMobileRecentGroups = MobileRecentGroups.record(
+                settingsViewModel.uiMobileRecentGroups,
+                groupKey,
+            )
+        }
+    }
+
+    fun requestHideGroup(groupName: String) {
+        if (!MobileRecentGroups.isRealGroup(groupName)) return
+        if (filteredChannelGroupList.size <= 1) {
+            Snackbar.show("至少需要保留一个可见分组")
+            return
+        }
+        pendingHideGroupName = groupName
+        showHideGroupConfirm.value = true
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -157,33 +223,76 @@ internal fun MobileChannelsTab(
         }
 
         if (searchQuery.isBlank()) {
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (hasRecent) {
-                    item(key = GROUP_RECENT) {
+                LazyRow(
+                    state = groupChipsState,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (hasRecent) {
+                        item(key = GROUP_RECENT) {
+                            MobileFilterChip(
+                                label = "最近观看",
+                                selected = selectedGroupKey == GROUP_RECENT,
+                                onClick = { selectGroup(GROUP_RECENT) },
+                            )
+                        }
+                    }
+                    item(key = GROUP_ALL) {
                         MobileFilterChip(
-                            label = "最近观看",
-                            selected = selectedGroupKey == GROUP_RECENT,
-                            onClick = { selectedGroupKey = GROUP_RECENT },
+                            label = "全部 (${filteredChannelGroupList.channelList.size})",
+                            selected = selectedGroupKey == GROUP_ALL,
+                            onClick = { selectGroup(GROUP_ALL) },
+                        )
+                    }
+                    items(filteredChannelGroupList, key = { "grp-${it.name}" }) { group ->
+                        MobileFilterChip(
+                            label = "${group.name} (${group.channelList.size})",
+                            selected = selectedGroupKey == group.name,
+                            onClick = { selectGroup(group.name) },
+                            onLongClick = { requestHideGroup(group.name) },
                         )
                     }
                 }
-                item(key = GROUP_ALL) {
-                    MobileFilterChip(
-                        label = "全部 (${filteredChannelGroupList.channelList.size})",
-                        selected = selectedGroupKey == GROUP_ALL,
-                        onClick = { selectedGroupKey = GROUP_ALL },
-                    )
-                }
-                items(filteredChannelGroupList, key = { "grp-${it.name}" }) { group ->
-                    MobileFilterChip(
-                        label = "${group.name} (${group.channelList.size})",
-                        selected = selectedGroupKey == group.name,
-                        onClick = { selectedGroupKey = group.name },
-                    )
+
+                Spacer(modifier = Modifier.width(6.dp))
+
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(MiuixTheme.colorScheme.surfaceVariant)
+                        .border(
+                            width = 0.8.dp,
+                            color = MiuixTheme.colorScheme.outline.copy(alpha = 0.35f),
+                            shape = RoundedCornerShape(18.dp),
+                        )
+                        .clickable { showGroupSheet.value = true }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "分组",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MiuixTheme.colorScheme.onSurface,
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "展开分组面板",
+                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
                 }
             }
         }
@@ -217,6 +326,65 @@ internal fun MobileChannelsTab(
             }
         }
 
+        val currentGroupLabel = remember(selectedGroupKey, searchQuery, displayedChannels.size) {
+            if (searchQuery.isNotBlank()) {
+                "找到 ${displayedChannels.size} 个频道"
+            } else {
+                val title = when (selectedGroupKey) {
+                    GROUP_RECENT -> "最近观看"
+                    GROUP_ALL -> "全部频道"
+                    else -> selectedGroupKey
+                }
+                "$title · ${displayedChannels.size} 个频道"
+            }
+        }
+        val viewMode = settingsViewModel.uiMobileChannelViewMode
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .then(
+                        if (searchQuery.isBlank()) {
+                            Modifier.clickable { showGroupSheet.value = true }
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = currentGroupLabel,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (searchQuery.isBlank()) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+            }
+
+            MobileViewModeToggle(
+                mode = viewMode,
+                onModeChange = { settingsViewModel.uiMobileChannelViewMode = it },
+            )
+        }
+
         if (displayedChannels.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxSize().padding(24.dp),
@@ -227,12 +395,52 @@ internal fun MobileChannelsTab(
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
             }
-        } else {
-            LazyColumn(
+        } else if (viewMode == MobileChannelViewMode.GRID) {
+            LazyVerticalGrid(
+                state = channelGridState,
+                columns = GridCells.Adaptive(minSize = 156.dp),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     start = 12.dp,
-                    top = 8.dp,
+                    top = 4.dp,
+                    end = 12.dp,
+                    bottom = bottomContentPadding + 12.dp,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(
+                    items = displayedChannels,
+                    key = { ch -> "grid-${ch.groupName}-${ch.index}-${ch.name}-${ch.lineList.firstOrNull()?.url.orEmpty()}" },
+                ) { channel ->
+                    val isFav = settingsViewModel.iptvChannelFavoriteEnable &&
+                        favoriteChannels.any { it.channel == channel }
+                    MobileChannelGridCard(
+                        channel = channel,
+                        isPlaying = channel == currentChannel,
+                        isLastPlayed = currentChannel == Channel.EMPTY &&
+                            channel != Channel.EMPTY &&
+                            channel == settingsViewModel.iptvChannelLastPlay,
+                        isFavorite = isFav,
+                        favoriteEnabled = settingsViewModel.iptvChannelFavoriteEnable,
+                        showLogo = settingsViewModel.uiShowChannelLogo,
+                        overrideLogo = settingsViewModel.iptvChannelLogoOverride,
+                        logoProvider = settingsViewModel.iptvChannelLogoProvider,
+                        showProgress = settingsViewModel.uiShowEpgProgrammeProgress,
+                        epgList = epgList,
+                        nowMillis = nowMillis,
+                        onClick = { onSelectChannel(channel) },
+                        onToggleFavorite = { onToggleFavorite(channel) },
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                state = channelListState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 12.dp,
+                    top = 4.dp,
                     end = 12.dp,
                     bottom = bottomContentPadding + 12.dp,
                 ),
@@ -247,6 +455,9 @@ internal fun MobileChannelsTab(
                     MobileChannelCard(
                         channel = channel,
                         isPlaying = channel == currentChannel,
+                        isLastPlayed = currentChannel == Channel.EMPTY &&
+                            channel != Channel.EMPTY &&
+                            channel == settingsViewModel.iptvChannelLastPlay,
                         isFavorite = isFav,
                         favoriteEnabled = settingsViewModel.iptvChannelFavoriteEnable,
                         showLogo = settingsViewModel.uiShowChannelLogo,
@@ -258,6 +469,206 @@ internal fun MobileChannelsTab(
                         onClick = { onSelectChannel(channel) },
                         onToggleFavorite = { onToggleFavorite(channel) },
                     )
+                }
+            }
+        }
+    }
+
+    MobileGroupPickerSheet(
+        show = showGroupSheet,
+        filteredChannelGroupList = filteredChannelGroupList,
+        recentChannelsCount = recentChannels.size,
+        selectedGroupKey = selectedGroupKey,
+        recentGroupNames = settingsViewModel.uiMobileRecentGroups,
+        onSelectGroup = ::selectGroup,
+        onClearRecentGroups = { settingsViewModel.uiMobileRecentGroups = emptyList() },
+        onRequestHideGroup = ::requestHideGroup,
+    )
+
+    MobileGlassDialog(
+        show = showHideGroupConfirm.value,
+        title = "隐藏频道分组",
+        summary = "确定要隐藏“${pendingHideGroupName.orEmpty()}”吗？之后可在“设置 → 频道分组显示”中重新开启。",
+        onDismissRequest = { showHideGroupConfirm.value = false },
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            TextButton(
+                text = "取消",
+                onClick = { showHideGroupConfirm.value = false },
+                modifier = Modifier.weight(1f),
+            )
+            Button(
+                onClick = {
+                    val target = pendingHideGroupName
+                    showHideGroupConfirm.value = false
+                    if (!target.isNullOrBlank()) {
+                        if (selectedGroupKey == target) {
+                            selectedGroupKey = GROUP_ALL
+                        }
+                        showGroupSheet.value = false
+                        settingsViewModel.iptvChannelGroupHiddenList =
+                            settingsViewModel.iptvChannelGroupHiddenList + target
+                        onReload()
+                        Snackbar.show("已隐藏分组：$target")
+                    }
+                },
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("隐藏此组")
+            }
+        }
+    }
+}
+
+@Composable
+private fun MobileGroupPickerSheet(
+    show: MutableState<Boolean>,
+    filteredChannelGroupList: ChannelGroupList,
+    recentChannelsCount: Int,
+    selectedGroupKey: String,
+    recentGroupNames: List<String>,
+    onSelectGroup: (String) -> Unit,
+    onClearRecentGroups: () -> Unit,
+    onRequestHideGroup: (String) -> Unit,
+) {
+    var groupQuery by remember { mutableStateOf("") }
+    LaunchedEffect(show.value) {
+        if (!show.value) groupQuery = ""
+    }
+
+    val visibleRecentGroups = remember(recentGroupNames, filteredChannelGroupList) {
+        MobileRecentGroups.visibleRecent(recentGroupNames, filteredChannelGroupList)
+    }
+    val matchingGroups = remember(filteredChannelGroupList, groupQuery) {
+        MobileRecentGroups.filterGroups(filteredChannelGroupList, groupQuery)
+    }
+    val isFiltering = groupQuery.isNotBlank()
+
+    MobileGlassBottomSheet(
+        show = show.value,
+        title = "选择频道分组 (${filteredChannelGroupList.size})",
+        onDismissRequest = { show.value = false },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            MobileSearchField(
+                query = groupQuery,
+                onQueryChange = { groupQuery = it },
+                label = "搜索分组名称（长按分组可隐藏）",
+            )
+
+            if (!isFiltering && visibleRecentGroups.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "最近浏览",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                        Text(
+                            text = "清除",
+                            fontSize = 12.sp,
+                            color = MiuixTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onClearRecentGroups)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        visibleRecentGroups.forEach { group ->
+                            MobileFilterChip(
+                                label = "${group.name} (${group.channelList.size})",
+                                selected = selectedGroupKey == group.name,
+                                onClick = {
+                                    onSelectGroup(group.name)
+                                    show.value = false
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (isFiltering && matchingGroups.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 28.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "没有匹配的分组",
+                        fontSize = 14.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 380.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (!isFiltering) {
+                        if (recentChannelsCount > 0) {
+                            item(key = "sheet-$GROUP_RECENT") {
+                                MobileGroupGridCard(
+                                    title = "最近观看",
+                                    count = recentChannelsCount,
+                                    selected = selectedGroupKey == GROUP_RECENT,
+                                    onClick = {
+                                        onSelectGroup(GROUP_RECENT)
+                                        show.value = false
+                                    },
+                                )
+                            }
+                        }
+                        item(key = "sheet-$GROUP_ALL") {
+                            MobileGroupGridCard(
+                                title = "全部频道",
+                                count = filteredChannelGroupList.channelList.size,
+                                selected = selectedGroupKey == GROUP_ALL,
+                                onClick = {
+                                    onSelectGroup(GROUP_ALL)
+                                    show.value = false
+                                },
+                            )
+                        }
+                    }
+
+                    items(matchingGroups, key = { "sheet-grp-${it.name}" }) { group ->
+                        MobileGroupGridCard(
+                            title = group.name,
+                            count = group.channelList.size,
+                            selected = selectedGroupKey == group.name,
+                            onClick = {
+                                onSelectGroup(group.name)
+                                show.value = false
+                            },
+                            onLongClick = { onRequestHideGroup(group.name) },
+                        )
+                    }
                 }
             }
         }
@@ -322,6 +733,55 @@ internal fun MobileGroupGridCard(
 }
 
 @Composable
+internal fun MobileViewModeToggle(
+    mode: MobileChannelViewMode,
+    onModeChange: (MobileChannelViewMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val primary = MiuixTheme.colorScheme.primary
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f))
+            .padding(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        val options = listOf(
+            MobileChannelViewMode.LIST to Icons.AutoMirrored.Rounded.ViewList,
+            MobileChannelViewMode.GRID to Icons.Rounded.GridView,
+        )
+        options.forEach { (itemMode, icon) ->
+            val selected = mode == itemMode
+            val colors = MiuixTheme.colorScheme
+            val background by animateColorAsState(
+                if (selected) colors.surface else Color.Transparent,
+                label = "channelViewModeBackground",
+            )
+            val tint by animateColorAsState(
+                if (selected) primary else colors.onSurfaceVariantSummary,
+                label = "channelViewModeIcon",
+            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(background)
+                    .clickable { if (!selected) onModeChange(itemMode) }
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = itemMode.label,
+                    tint = tint,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 internal fun MobileFavoritesTab(
     orderedFavorites: ChannelFavoriteList,
     allChannels: ChannelList,
@@ -335,6 +795,7 @@ internal fun MobileFavoritesTab(
     onClearFavorites: () -> Unit,
 ) {
     val confirmClear = remember { mutableStateOf(false) }
+    val viewMode = settingsViewModel.uiMobileChannelViewMode
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -350,26 +811,35 @@ internal fun MobileFavoritesTab(
                 fontWeight = FontWeight.SemiBold,
                 color = MiuixTheme.colorScheme.onBackground,
             )
-            if (orderedFavorites.isNotEmpty() && settingsViewModel.iptvChannelFavoriteEnable) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable { confirmClear.value = true }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = null,
-                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.size(16.dp),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (orderedFavorites.isNotEmpty() && settingsViewModel.iptvChannelFavoriteEnable) {
+                    MobileViewModeToggle(
+                        mode = viewMode,
+                        onModeChange = { settingsViewModel.uiMobileChannelViewMode = it },
                     )
-                    Text(
-                        text = "清空",
-                        fontSize = 13.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { confirmClear.value = true }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = null,
+                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = "清空",
+                            fontSize = 13.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
                 }
             }
         }
@@ -411,50 +881,111 @@ internal fun MobileFavoritesTab(
             }
         }
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 12.dp,
-                top = 6.dp,
-                end = 12.dp,
-                bottom = bottomContentPadding + 12.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            grouped.forEach { (sectionTitle, sectionItems) ->
-                item(key = "fav-header-$sectionTitle") {
-                    SmallTitle(
-                        text = sectionTitle,
-                        insideMargin = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    )
-                }
-                items(
-                    items = sectionItems,
-                    key = { fav -> "fav-${fav.iptvSourceName}-${fav.groupName}-${fav.channel.name}-${fav.channel.lineList.firstOrNull()?.url.orEmpty()}" },
-                ) { fav ->
-                    val resolved = remember(fav, allChannels, settingsViewModel.iptvSourceCurrent) {
-                        if (fav.iptvSourceName == settingsViewModel.iptvSourceCurrent.name) {
-                            allChannels.firstOrNull { it.groupName == fav.groupName && it.name == fav.channel.name }
-                                ?: allChannels.firstOrNull { it == fav.channel }
-                                ?: fav.channel
-                        } else {
-                            fav.channel
-                        }
+        if (viewMode == MobileChannelViewMode.GRID) {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 156.dp),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 12.dp,
+                    top = 4.dp,
+                    end = 12.dp,
+                    bottom = bottomContentPadding + 12.dp,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                grouped.forEach { (sectionTitle, sectionItems) ->
+                    item(
+                        key = "fav-grid-header-$sectionTitle",
+                        span = { GridItemSpan(maxLineSpan) },
+                    ) {
+                        SmallTitle(
+                            text = sectionTitle,
+                            insideMargin = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                        )
                     }
-                    MobileChannelCard(
-                        channel = resolved,
-                        isPlaying = resolved == currentChannel,
-                        isFavorite = true,
-                        favoriteEnabled = true,
-                        showLogo = settingsViewModel.uiShowChannelLogo,
-                        overrideLogo = settingsViewModel.iptvChannelLogoOverride,
-                        logoProvider = settingsViewModel.iptvChannelLogoProvider,
-                        showProgress = settingsViewModel.uiShowEpgProgrammeProgress,
-                        epgList = epgList,
-                        nowMillis = nowMillis,
-                        onClick = { onSelectChannel(resolved) },
-                        onToggleFavorite = { onToggleFavorite(fav.channel) },
-                    )
+                    items(
+                        items = sectionItems,
+                        key = { fav -> "fav-grid-${fav.iptvSourceName}-${fav.groupName}-${fav.channel.name}-${fav.channel.lineList.firstOrNull()?.url.orEmpty()}" },
+                    ) { fav ->
+                        val resolved = remember(fav, allChannels, settingsViewModel.iptvSourceCurrent) {
+                            if (fav.iptvSourceName == settingsViewModel.iptvSourceCurrent.name) {
+                                allChannels.firstOrNull { it.groupName == fav.groupName && it.name == fav.channel.name }
+                                    ?: allChannels.firstOrNull { it == fav.channel }
+                                    ?: fav.channel
+                            } else {
+                                fav.channel
+                            }
+                        }
+                        MobileChannelGridCard(
+                            channel = resolved,
+                            isPlaying = resolved == currentChannel,
+                            isLastPlayed = currentChannel == Channel.EMPTY &&
+                                resolved != Channel.EMPTY &&
+                                resolved == settingsViewModel.iptvChannelLastPlay,
+                            isFavorite = true,
+                            favoriteEnabled = true,
+                            showLogo = settingsViewModel.uiShowChannelLogo,
+                            overrideLogo = settingsViewModel.iptvChannelLogoOverride,
+                            logoProvider = settingsViewModel.iptvChannelLogoProvider,
+                            showProgress = settingsViewModel.uiShowEpgProgrammeProgress,
+                            epgList = epgList,
+                            nowMillis = nowMillis,
+                            onClick = { onSelectChannel(resolved) },
+                            onToggleFavorite = { onToggleFavorite(fav.channel) },
+                        )
+                    }
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 12.dp,
+                    top = 6.dp,
+                    end = 12.dp,
+                    bottom = bottomContentPadding + 12.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                grouped.forEach { (sectionTitle, sectionItems) ->
+                    item(key = "fav-header-$sectionTitle") {
+                        SmallTitle(
+                            text = sectionTitle,
+                            insideMargin = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                    items(
+                        items = sectionItems,
+                        key = { fav -> "fav-${fav.iptvSourceName}-${fav.groupName}-${fav.channel.name}-${fav.channel.lineList.firstOrNull()?.url.orEmpty()}" },
+                    ) { fav ->
+                        val resolved = remember(fav, allChannels, settingsViewModel.iptvSourceCurrent) {
+                            if (fav.iptvSourceName == settingsViewModel.iptvSourceCurrent.name) {
+                                allChannels.firstOrNull { it.groupName == fav.groupName && it.name == fav.channel.name }
+                                    ?: allChannels.firstOrNull { it == fav.channel }
+                                    ?: fav.channel
+                            } else {
+                                fav.channel
+                            }
+                        }
+                        MobileChannelCard(
+                            channel = resolved,
+                            isPlaying = resolved == currentChannel,
+                            isLastPlayed = currentChannel == Channel.EMPTY &&
+                                resolved != Channel.EMPTY &&
+                                resolved == settingsViewModel.iptvChannelLastPlay,
+                            isFavorite = true,
+                            favoriteEnabled = true,
+                            showLogo = settingsViewModel.uiShowChannelLogo,
+                            overrideLogo = settingsViewModel.iptvChannelLogoOverride,
+                            logoProvider = settingsViewModel.iptvChannelLogoProvider,
+                            showProgress = settingsViewModel.uiShowEpgProgrammeProgress,
+                            epgList = epgList,
+                            nowMillis = nowMillis,
+                            onClick = { onSelectChannel(resolved) },
+                            onToggleFavorite = { onToggleFavorite(fav.channel) },
+                        )
+                    }
                 }
             }
         }
@@ -489,9 +1020,351 @@ internal fun MobileFavoritesTab(
 }
 
 @Composable
+internal fun MobileChannelGridCard(
+    channel: Channel,
+    isPlaying: Boolean,
+    isLastPlayed: Boolean = false,
+    isFavorite: Boolean,
+    favoriteEnabled: Boolean,
+    showLogo: Boolean,
+    overrideLogo: Boolean,
+    logoProvider: String,
+    showProgress: Boolean,
+    epgList: EpgList,
+    nowMillis: Long,
+    onClick: () -> Unit,
+    onToggleFavorite: () -> Unit,
+) {
+    val context = LocalContext.current
+    val darkTheme = isSystemInDarkTheme()
+    val liveProgramme = remember(epgList, channel, nowMillis / 15_000L) {
+        EpgDisplaySchedule.recent(
+            epgList.displayGuide(channel, nowMillis).programmeList,
+            nowMillis,
+        ).now
+    }
+    val programmeTitle = liveProgramme?.title?.takeIf { it.isNotBlank() } ?: EpgDisplaySchedule.UNKNOWN_TITLE
+    val hasReplay = remember(channel) { channel.lineList.any(ChannelPlayback::isSupported) }
+    val isIpv6 = remember(channel) { channel.lineList.firstOrNull()?.url?.isIPv6() == true }
+    val primaryColor = MiuixTheme.colorScheme.primary
+
+    val preferredUrl = remember(channel, overrideLogo, logoProvider) {
+        channel.resolveLogo(overrideLogo, logoProvider)?.takeIf { it.isNotBlank() }
+    }
+    val fallbackUrl = channel.logo?.takeIf { it.isNotBlank() && it != preferredUrl }
+
+    var backdrop by remember(preferredUrl, fallbackUrl, channel.name, darkTheme) {
+        mutableStateOf<LogoBackdropColors>(
+            LogoBackdropPalette.peekCached(preferredUrl, darkTheme)
+                ?: LogoBackdropPalette.peekCached(fallbackUrl, darkTheme)
+                ?: LogoBackdropPalette.fallbackColors(channel.name, darkTheme)
+        )
+    }
+
+    val cardShape = RoundedCornerShape(14.dp)
+    val stageIsDark = darkTheme || backdrop.isPredominantlyLightLogo
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (isPlaying) {
+                    Modifier.border(1.5.dp, primaryColor, cardShape)
+                } else {
+                    Modifier
+                }
+            ),
+        insideMargin = PaddingValues(0.dp),
+        onClick = onClick,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .background(
+                        brush = Brush.linearGradient(
+                            colors = listOf(Color(backdrop.startArgb), Color(backdrop.endArgb)),
+                            start = Offset.Zero,
+                            end = Offset(480f, 270f),
+                        )
+                    ),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .fillMaxWidth(0.64f)
+                        .fillMaxHeight(0.58f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (!showLogo || preferredUrl == null) {
+                        MobileStageMonogramText(
+                            name = channel.name,
+                            lightText = stageIsDark,
+                        )
+                    } else {
+                        SubcomposeAsyncImage(
+                            model = remember(context, preferredUrl) { channelLogoRequest(context, preferredUrl) },
+                            contentDescription = channel.name,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize(),
+                            onSuccess = { state ->
+                                (state.result.image as? BitmapImage)?.bitmap?.let { bmp ->
+                                    backdrop = LogoBackdropPalette.extractFromBitmap(
+                                        cacheKey = preferredUrl,
+                                        bitmap = bmp,
+                                        darkTheme = darkTheme,
+                                        fallbackSeed = channel.name,
+                                    )
+                                }
+                            },
+                            error = {
+                                if (fallbackUrl != null) {
+                                    SubcomposeAsyncImage(
+                                        model = remember(context, fallbackUrl) { channelLogoRequest(context, fallbackUrl) },
+                                        contentDescription = channel.name,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.fillMaxSize(),
+                                        onSuccess = { state ->
+                                            (state.result.image as? BitmapImage)?.bitmap?.let { bmp ->
+                                                backdrop = LogoBackdropPalette.extractFromBitmap(
+                                                    cacheKey = fallbackUrl,
+                                                    bitmap = bmp,
+                                                    darkTheme = darkTheme,
+                                                    fallbackSeed = channel.name,
+                                                )
+                                            }
+                                        },
+                                        error = {
+                                            MobileStageMonogramText(
+                                                name = channel.name,
+                                                lightText = stageIsDark,
+                                            )
+                                        },
+                                    )
+                                } else {
+                                    MobileStageMonogramText(
+                                        name = channel.name,
+                                        lightText = stageIsDark,
+                                    )
+                                }
+                            },
+                        )
+                    }
+                }
+
+                if (isPlaying) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(primaryColor)
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(Color.White),
+                        )
+                        Text(
+                            text = "播放中",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 1,
+                        )
+                    }
+                } else if (isLastPlayed) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp),
+                    ) {
+                        MobileStageOverlayPill(
+                            text = "上次观看",
+                            stageIsDark = stageIsDark,
+                        )
+                    }
+                }
+
+                if (favoriteEnabled) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(5.dp)
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (stageIsDark) Color.Black.copy(alpha = 0.26f)
+                                else Color.Black.copy(alpha = 0.08f)
+                            )
+                            .clickable(onClick = onToggleFavorite),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                            contentDescription = if (isFavorite) "取消收藏" else "收藏频道",
+                            tint = if (isFavorite) {
+                                Color(0xFFFFB300)
+                            } else if (stageIsDark) {
+                                Color.White.copy(alpha = 0.85f)
+                            } else {
+                                Color(0xFF475569)
+                            },
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+
+                if (hasReplay || isIpv6 || channel.lineList.size > 1) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(start = 6.dp, end = 6.dp, bottom = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (isIpv6) {
+                            MobileStageOverlayPill(text = "IPv6", stageIsDark = stageIsDark)
+                        }
+                        if (channel.lineList.size > 1) {
+                            MobileStageOverlayPill(text = "${channel.lineList.size}线", stageIsDark = stageIsDark)
+                        }
+                        if (hasReplay) {
+                            MobileStageOverlayPill(
+                                text = "回看",
+                                stageIsDark = stageIsDark,
+                                accentColor = primaryColor,
+                            )
+                        }
+                    }
+                }
+
+                if (showProgress && liveProgramme != null &&
+                    liveProgramme.title != EpgDisplaySchedule.UNKNOWN_TITLE &&
+                    liveProgramme.endAt > liveProgramme.startAt
+                ) {
+                    val ratio = liveProgramme.progress(nowMillis).coerceIn(0f, 1f)
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .height(2.5.dp)
+                            .background(
+                                if (stageIsDark) Color.White.copy(alpha = 0.18f)
+                                else Color.Black.copy(alpha = 0.10f)
+                            ),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(ratio)
+                                .background(primaryColor),
+                        )
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    if (channel.index >= 0) {
+                        Text(
+                            text = channel.no,
+                            fontSize = 11.sp,
+                            color = if (isPlaying) primaryColor else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            fontWeight = FontWeight.Medium,
+                            style = MiuixTheme.textStyles.main,
+                            maxLines = 1,
+                        )
+                    }
+                    Text(
+                        text = channel.name,
+                        fontSize = 14.sp,
+                        fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.SemiBold,
+                        color = if (isPlaying) primaryColor else MiuixTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = programmeTitle,
+                    fontSize = 11.5.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MobileStageMonogramText(
+    name: String,
+    lightText: Boolean,
+) {
+    Text(
+        text = name.take(5),
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = if (lightText) Color.White.copy(alpha = 0.88f) else Color(0xFF334155),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+@Composable
+private fun MobileStageOverlayPill(
+    text: String,
+    stageIsDark: Boolean,
+    accentColor: Color? = null,
+) {
+    val bg = when {
+        accentColor != null -> accentColor.copy(alpha = 0.88f)
+        stageIsDark -> Color.Black.copy(alpha = 0.42f)
+        else -> Color.White.copy(alpha = 0.78f)
+    }
+    val fg = when {
+        accentColor != null -> Color.White
+        stageIsDark -> Color.White.copy(alpha = 0.92f)
+        else -> Color(0xFF334155)
+    }
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(5.dp))
+            .background(bg)
+            .padding(horizontal = 5.dp, vertical = 1.5.dp),
+    ) {
+        Text(
+            text = text,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = fg,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
 internal fun MobileChannelCard(
     channel: Channel,
     isPlaying: Boolean,
+    isLastPlayed: Boolean = false,
     isFavorite: Boolean,
     favoriteEnabled: Boolean,
     showLogo: Boolean,
@@ -511,6 +1384,7 @@ internal fun MobileChannelCard(
     }
     val programmeTitle = liveProgramme?.title?.takeIf { it.isNotBlank() } ?: EpgDisplaySchedule.UNKNOWN_TITLE
     val hasReplay = remember(channel) { channel.lineList.any(ChannelPlayback::isSupported) }
+    val isIpv6 = remember(channel) { channel.lineList.firstOrNull()?.url?.isIPv6() == true }
     val primaryColor = MiuixTheme.colorScheme.primary
 
     Card(
@@ -551,6 +1425,7 @@ internal fun MobileChannelCard(
                             fontSize = 12.sp,
                             color = if (isPlaying) primaryColor else MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             fontWeight = FontWeight.Medium,
+                            style = MiuixTheme.textStyles.main,
                         )
                     }
                     Text(
@@ -562,11 +1437,17 @@ internal fun MobileChannelCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
+                    if (isIpv6) {
+                        MobileMiniBadge(text = "IPv6")
+                    }
                     if (channel.lineList.size > 1) {
                         MobileMiniBadge(text = "${channel.lineList.size}线")
                     }
                     if (hasReplay) {
                         MobileMiniBadge(text = "回看", highlight = true)
+                    }
+                    if (isLastPlayed) {
+                        MobileMiniBadge(text = "上次", highlight = true)
                     }
                 }
 
@@ -620,15 +1501,30 @@ internal fun MobileChannelLogo(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val darkTheme = isSystemInDarkTheme()
     val preferredUrl = remember(channel, overrideLogo, logoProvider) {
         channel.resolveLogo(overrideLogo, logoProvider)?.takeIf { it.isNotBlank() }
     }
     val fallbackUrl = channel.logo?.takeIf { it.isNotBlank() && it != preferredUrl }
 
+    var isLightLogo by remember(preferredUrl, fallbackUrl, darkTheme) {
+        mutableStateOf(
+            LogoBackdropPalette.peekCached(preferredUrl, darkTheme)?.isPredominantlyLightLogo
+                ?: LogoBackdropPalette.peekCached(fallbackUrl, darkTheme)?.isPredominantlyLightLogo
+                ?: false
+        )
+    }
+
+    val boxBg = if (!darkTheme && isLightLogo) {
+        Color(0xFF3B4759)
+    } else {
+        MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+    }
+
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f))
+            .background(boxBg)
             .padding(horizontal = 4.dp, vertical = 3.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -640,6 +1536,16 @@ internal fun MobileChannelLogo(
                 contentDescription = channel.name,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
+                onSuccess = { state ->
+                    (state.result.image as? BitmapImage)?.bitmap?.let { bmp ->
+                        isLightLogo = LogoBackdropPalette.extractFromBitmap(
+                            cacheKey = preferredUrl,
+                            bitmap = bmp,
+                            darkTheme = darkTheme,
+                            fallbackSeed = channel.name,
+                        ).isPredominantlyLightLogo
+                    }
+                },
                 error = {
                     if (fallbackUrl != null) {
                         SubcomposeAsyncImage(
@@ -647,6 +1553,16 @@ internal fun MobileChannelLogo(
                             contentDescription = channel.name,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize(),
+                            onSuccess = { state ->
+                                (state.result.image as? BitmapImage)?.bitmap?.let { bmp ->
+                                    isLightLogo = LogoBackdropPalette.extractFromBitmap(
+                                        cacheKey = fallbackUrl,
+                                        bitmap = bmp,
+                                        darkTheme = darkTheme,
+                                        fallbackSeed = channel.name,
+                                    ).isPredominantlyLightLogo
+                                }
+                            },
                             error = { MobileLogoFallbackText(channel.name) },
                         )
                     } else {
@@ -670,11 +1586,13 @@ private fun MobileLogoFallbackText(name: String) {
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun MobileFilterChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val bgColor = if (selected) {
         MiuixTheme.colorScheme.primary
@@ -690,7 +1608,10 @@ internal fun MobileFilterChip(
         modifier = Modifier
             .clip(RoundedCornerShape(18.dp))
             .background(bgColor)
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
             .padding(horizontal = 14.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center,
     ) {

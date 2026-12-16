@@ -66,9 +66,11 @@ import androidx.compose.ui.unit.sp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import androidx.tv.material3.LocalTextStyle as TvLocalTextStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import top.yogiczy.mytv.core.designsystem.theme.withTabularFigures
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelFavorite
 import top.yogiczy.mytv.core.data.entities.channel.ChannelFavoriteList
@@ -296,9 +298,11 @@ fun MobileApp(
         }
     }
 
+    val tabularTextStyles = remember { tabularMiuixTextStyles() }
 
     MiuixTheme(
         colors = if (darkTheme) darkColorScheme() else lightColorScheme(),
+        textStyles = tabularTextStyles,
     ) {
         val navigationBackdrop = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.background)
@@ -307,6 +311,7 @@ fun MobileApp(
         }
         val glassScene = remember(navigationBackdrop) { navigationBackdrop?.let(::MobileGlassScene) }
         CompositionLocalProvider(
+            TvLocalTextStyle provides TvLocalTextStyle.current.withTabularFigures(),
             LocalMobileGlassScene provides glassScene,
         ) {
         Scaffold(
