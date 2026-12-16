@@ -184,7 +184,7 @@ def package_ci_release(build_tools, repository, release_tag, name, code, output_
         )
         if not re.search(pattern, badging):
             raise ValueError('Unexpected package/version: ' + filename)
-        if 'application-debuggable' in badging or "sdkVersion:'23'" not in badging:
+        if 'application-debuggable' in badging or "sdkVersion:'24'" not in badging:
             raise ValueError('Unexpected debug/minSdk configuration: ' + filename)
         with zipfile.ZipFile(apk) as archive:
             abis = {n.split('/')[1] for n in archive.namelist() if n.startswith('lib/') and n.endswith('.so')}

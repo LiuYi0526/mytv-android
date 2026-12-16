@@ -31,6 +31,7 @@ import top.yogiczy.mytv.tv.ui.screen.components.AppThemeDef
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerDisplayMode
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.PlaybackLabelKind
 import top.yogiczy.mytv.core.data.media.PlaybackSeekSteps
+import top.yogiczy.mytv.core.data.utils.UiLayoutMode
 import top.yogiczy.mytv.tv.ui.utils.Configs
 
 class SettingsViewModel : ViewModel() {
@@ -473,6 +474,22 @@ class SettingsViewModel : ViewModel() {
             afterSetWhenCloudSyncAutoPull()
         }
 
+    private var _uiLayoutMode by mutableStateOf(UiLayoutMode.AUTO)
+    var uiLayoutMode: UiLayoutMode
+        get() = _uiLayoutMode
+        set(value) {
+            _uiLayoutMode = value
+            Configs.uiLayoutMode = value
+        }
+
+    private var _uiMobilePredictiveBack by mutableStateOf(true)
+    var uiMobilePredictiveBack: Boolean
+        get() = _uiMobilePredictiveBack
+        set(value) {
+            _uiMobilePredictiveBack = value
+            Configs.uiMobilePredictiveBack = value
+        }
+
     private var _updateForceRemind by mutableStateOf(false)
     var updateForceRemind: Boolean
         get() = _updateForceRemind
@@ -581,6 +598,15 @@ class SettingsViewModel : ViewModel() {
         set(value) {
             _videoPlayerSeekSteps = value.validated()
             Configs.videoPlayerSeekSteps = _videoPlayerSeekSteps
+            afterSetWhenCloudSyncAutoPull()
+        }
+
+    private var _videoPlayerHorizontalSwipeSeek by mutableStateOf(false)
+    var videoPlayerHorizontalSwipeSeek: Boolean
+        get() = _videoPlayerHorizontalSwipeSeek
+        set(value) {
+            _videoPlayerHorizontalSwipeSeek = value
+            Configs.videoPlayerHorizontalSwipeSeek = value
             afterSetWhenCloudSyncAutoPull()
         }
 
@@ -810,6 +836,8 @@ class SettingsViewModel : ViewModel() {
         _uiShowPlaybackStatus = Configs.uiShowPlaybackStatus
         _uiFocusOptimize = Configs.uiFocusOptimize
         _uiScreenAutoCloseDelay = Configs.uiScreenAutoCloseDelay
+        _uiLayoutMode = Configs.uiLayoutMode
+        _uiMobilePredictiveBack = Configs.uiMobilePredictiveBack
         _updateForceRemind = Configs.updateForceRemind
         _updateChannel = Configs.updateChannel
         updateGitHubSource = Configs.updateGitHubSource
@@ -822,6 +850,7 @@ class SettingsViewModel : ViewModel() {
         _videoPlayerLineProbeEnabled = Configs.videoPlayerLineProbeEnabled
         _videoPlayerPlaybackReload = Configs.videoPlayerPlaybackReload
         _videoPlayerSeekSteps = Configs.videoPlayerSeekSteps
+        _videoPlayerHorizontalSwipeSeek = Configs.videoPlayerHorizontalSwipeSeek
         _videoPlayerDisplayMode = Configs.videoPlayerDisplayMode
         channelDisplayModes = Configs.videoPlayerChannelDisplayModes
         _videoPlayerForceAudioSoftDecode = Configs.videoPlayerForceAudioSoftDecode

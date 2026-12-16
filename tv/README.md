@@ -2,7 +2,7 @@
 
 使用方法、下载及架构选择见[项目首页](../README.md)。
 
-- 最低版本：Android 6.0 / API 23。
+- 最低支持 Android 7.0 / API 24。
 - Release：`io.github.liuyi0526.mytv`。
 - Debug：`io.github.liuyi0526.mytv.dev`。
 - 构建任务：`:tv:assembleOriginalDebug`、`:tv:assembleOriginalRelease`。

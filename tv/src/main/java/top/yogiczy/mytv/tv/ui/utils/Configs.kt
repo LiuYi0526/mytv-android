@@ -21,6 +21,7 @@ import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
 import top.yogiczy.mytv.core.data.utils.Constants
 import top.yogiczy.mytv.core.data.utils.Globals
 import top.yogiczy.mytv.core.data.utils.SP
+import top.yogiczy.mytv.core.data.utils.UiLayoutMode
 import top.yogiczy.mytv.tv.sync.CloudSyncProvider
 import top.yogiczy.mytv.tv.ui.screen.Screens
 import top.yogiczy.mytv.tv.ui.screen.components.AppThemeDef
@@ -176,6 +177,10 @@ object Configs {
         /** 自动关闭界面延时 */
         UI_SCREEN_AUTO_CLOSE_DELAY,
 
+        /** 界面布局模式（自动 / 电视横屏 / 手机竖屏） */
+        UI_LAYOUT_MODE,
+        UI_MOBILE_PREDICTIVE_BACK,
+
         /** ==================== 更新 ==================== */
         /** 更新强提醒 */
         UPDATE_FORCE_REMIND,
@@ -204,6 +209,7 @@ object Configs {
         VIDEO_PLAYER_LINE_PROBE_ENABLED,
         VIDEO_PLAYER_PLAYBACK_RELOAD,
         VIDEO_PLAYER_SEEK_STEPS,
+        VIDEO_PLAYER_HORIZONTAL_SWIPE_SEEK,
 
         /** 播放器 显示模式 */
         VIDEO_PLAYER_DISPLAY_MODE,
@@ -513,6 +519,15 @@ object Configs {
         )
 
     /** ==================== 界面 ==================== */
+    /** 界面布局模式 */
+    var uiLayoutMode: UiLayoutMode
+        get() = UiLayoutMode.fromValue(SP.getInt(KEY.UI_LAYOUT_MODE.name, UiLayoutMode.AUTO.value))
+        set(value) = SP.putInt(KEY.UI_LAYOUT_MODE.name, value.value)
+
+    var uiMobilePredictiveBack: Boolean
+        get() = SP.getBoolean(KEY.UI_MOBILE_PREDICTIVE_BACK.name, true)
+        set(value) = SP.putBoolean(KEY.UI_MOBILE_PREDICTIVE_BACK.name, value)
+
     /** 显示节目进度 */
     var uiShowEpgProgrammeProgress: Boolean
         get() = SP.getBoolean(KEY.UI_SHOW_EPG_PROGRAMME_PROGRESS.name, true)
@@ -657,6 +672,10 @@ object Configs {
                 .validated()
         }.getOrDefault(PlaybackSeekSteps.DEFAULT)
         set(value) = SP.putString(KEY.VIDEO_PLAYER_SEEK_STEPS.name, Globals.json.encodeToString(value.validated()))
+
+    var videoPlayerHorizontalSwipeSeek: Boolean
+        get() = SP.getBoolean(KEY.VIDEO_PLAYER_HORIZONTAL_SWIPE_SEEK.name, false)
+        set(value) = SP.putBoolean(KEY.VIDEO_PLAYER_HORIZONTAL_SWIPE_SEEK.name, value)
 
     /** 播放器 显示模式 */
     var videoPlayerDisplayMode: VideoPlayerDisplayMode
@@ -875,6 +894,8 @@ object Configs {
             uiShowPlaybackStatus = uiShowPlaybackStatus,
             uiFocusOptimize = uiFocusOptimize,
             uiScreenAutoCloseDelay = uiScreenAutoCloseDelay,
+            uiLayoutMode = uiLayoutMode,
+            uiMobilePredictiveBack = uiMobilePredictiveBack,
             updateForceRemind = updateForceRemind,
             updateChannel = updateChannel,
             videoPlayerCore = videoPlayerCore,
@@ -886,6 +907,7 @@ object Configs {
             videoPlayerLineProbeEnabled = videoPlayerLineProbeEnabled,
             videoPlayerPlaybackReload = videoPlayerPlaybackReload,
             videoPlayerSeekSteps = videoPlayerSeekSteps,
+            videoPlayerHorizontalSwipeSeek = videoPlayerHorizontalSwipeSeek,
             videoPlayerDisplayMode = videoPlayerDisplayMode,
             videoPlayerChannelDisplayModes = videoPlayerChannelDisplayModes,
             videoPlayerForceAudioSoftDecode = videoPlayerForceAudioSoftDecode,
@@ -960,6 +982,8 @@ object Configs {
         configs.uiShowPlaybackStatus?.let { uiShowPlaybackStatus = it }
         configs.uiFocusOptimize?.let { uiFocusOptimize = it }
         configs.uiScreenAutoCloseDelay?.let { uiScreenAutoCloseDelay = it }
+        configs.uiLayoutMode?.let { uiLayoutMode = it }
+        configs.uiMobilePredictiveBack?.let { uiMobilePredictiveBack = it }
         configs.updateForceRemind?.let { updateForceRemind = it }
         configs.updateChannel?.let { updateChannel = it }
         configs.videoPlayerCore?.let { videoPlayerCore = it }
@@ -971,6 +995,7 @@ object Configs {
         configs.videoPlayerLineProbeEnabled?.let { videoPlayerLineProbeEnabled = it }
         configs.videoPlayerPlaybackReload?.let { videoPlayerPlaybackReload = it }
         configs.videoPlayerSeekSteps?.let { videoPlayerSeekSteps = it }
+        configs.videoPlayerHorizontalSwipeSeek?.let { videoPlayerHorizontalSwipeSeek = it }
         configs.videoPlayerDisplayMode?.let { videoPlayerDisplayMode = it }
         configs.videoPlayerChannelDisplayModes?.let { videoPlayerChannelDisplayModes = it }
         configs.videoPlayerForceAudioSoftDecode?.let { videoPlayerForceAudioSoftDecode = it }
@@ -1040,6 +1065,8 @@ object Configs {
         val uiShowPlaybackStatus: Boolean? = null,
         val uiFocusOptimize: Boolean? = null,
         val uiScreenAutoCloseDelay: Long? = null,
+        val uiLayoutMode: UiLayoutMode? = null,
+        val uiMobilePredictiveBack: Boolean? = null,
         val updateForceRemind: Boolean? = null,
         val updateChannel: String? = null,
         val videoPlayerCore: VideoPlayerCore? = null,
@@ -1051,6 +1078,7 @@ object Configs {
         val videoPlayerLineProbeEnabled: Boolean? = null,
         val videoPlayerPlaybackReload: Boolean? = null,
         val videoPlayerSeekSteps: PlaybackSeekSteps? = null,
+        val videoPlayerHorizontalSwipeSeek: Boolean? = null,
         val videoPlayerDisplayMode: VideoPlayerDisplayMode? = null,
         val videoPlayerChannelDisplayModes: ChannelDisplayModeList? = null,
         val videoPlayerForceAudioSoftDecode: Boolean? = null,
@@ -1083,6 +1111,8 @@ object Configs {
             iptvChannelLastPlay = null,
             iptvChannelHistory = null,
             videoPlayerChannelDisplayModes = null,
+            uiLayoutMode = null,
+            uiMobilePredictiveBack = null,
             iptvChannelLinePlayableHostList = null,
             iptvChannelLinePlayableUrlList = null,
         )

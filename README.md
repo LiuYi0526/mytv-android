@@ -1,8 +1,9 @@
 # 流光 TV
 
-面向 Android TV、电视盒子及横屏触摸设备的直播播放器，基于 [天光云影](https://github.com/yaoxieyoulei/mytv-android) 3.3.10 继续开发。
+面向 Android TV、电视盒子、手机及平板的直播播放器，基于 [天光云影](https://github.com/yaoxieyoulei/mytv-android) 3.3.10 继续开发。
 
-- 支持 Android **6.0 / API 23** 及以上。
+- 当前主线支持 Android **7.0 / API 24** 及以上。
+- 自动选择电视横屏或手机竖屏界面，可在设置中切换界面模式。
 - 不内置个人直播源，首次使用可扫码或手动添加订阅。
 - 支持遥控器和触摸操作、首页最近观看、收藏及设置分类入口。
 - 支持独立节目单管理、订阅关联及 M3U 节目单地址识别。

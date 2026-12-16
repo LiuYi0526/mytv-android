@@ -1,5 +1,6 @@
-import com.android.build.gradle.internal.api.BaseVariantOutputImpl
-import com.android.build.gradle.internal.dsl.BaseAppModuleExtension
+import com.android.build.api.dsl.ApplicationExtension
+import com.android.build.api.variant.ApplicationAndroidComponentsExtension
+import com.android.build.api.variant.FilterConfiguration
 import com.android.build.gradle.tasks.PackageAndroidArtifact
 import java.io.FileInputStream
 import java.util.Properties
@@ -8,9 +9,7 @@ import java.util.Properties
 plugins {
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.android.library) apply false
-    alias(libs.plugins.kotlin.android) apply false
     alias(libs.plugins.compose) apply false
-    alias(libs.plugins.ksp) apply false
     alias(libs.plugins.kotlin.serialization) apply false
 }
 
@@ -26,40 +25,44 @@ if (keystorePropertiesFile.exists()) {
 }
 
 allprojects {
-    val appConfig: BaseAppModuleExtension.() -> Unit = {
-        signingConfigs {
-            val userKeystore = System.getenv("KEYSTORE")?.let { file(it) }
-                ?: keystoreProperties.getProperty("storeFile")?.let {
-                    java.io.File(keystorePropertiesFile.parentFile, it)
-                }
-                ?: rootProject.file("keystore.jks")
+    pluginManager.withPlugin("com.android.application") {
+        extensions.configure<ApplicationExtension> {
+            signingConfigs {
+                val userKeystore = System.getenv("KEYSTORE")?.let { file(it) }
+                    ?: keystoreProperties.getProperty("storeFile")?.let {
+                        java.io.File(keystorePropertiesFile.parentFile, it)
+                    }
+                    ?: rootProject.file("keystore.jks")
 
-            create("release") {
-                storeFile = userKeystore
-                storePassword = System.getenv("KEYSTORE_PASSWORD")
-                    ?: keystoreProperties.getProperty("storePassword")
-                keyAlias = System.getenv("KEY_ALIAS") ?: keystoreProperties.getProperty("keyAlias")
-                keyPassword =
-                    System.getenv("KEY_PASSWORD") ?: keystoreProperties.getProperty("keyPassword")
+                create("release") {
+                    storeFile = userKeystore
+                    storePassword = System.getenv("KEYSTORE_PASSWORD")
+                        ?: keystoreProperties.getProperty("storePassword")
+                    keyAlias = System.getenv("KEY_ALIAS") ?: keystoreProperties.getProperty("keyAlias")
+                    keyPassword =
+                        System.getenv("KEY_PASSWORD") ?: keystoreProperties.getProperty("keyPassword")
+                }
             }
         }
-
-        applicationVariants.all {
-            outputs.all {
-                val ver = defaultConfig.versionName
-                val minSdk = defaultConfig.minSdk
-                val abi = filters.find { it.filterType == "ABI" }?.identifier ?: "all"
-                val flavor = productFlavors.joinToString("-") { it.name }
-
-                (this as BaseVariantOutputImpl).outputFileName = if (project.name == "tv") {
-                    val suffix = if (buildType.name == "debug") "-debug" else ""
-                    "liuguang-tv-$ver-${if (abi == "all") "universal" else abi}$suffix.apk"
-                } else "mytv-android-${project.name}-$ver-${abi}-sdk$minSdk-${flavor}.apk"
+        extensions.configure<ApplicationAndroidComponentsExtension> {
+            onVariants { variant ->
+                variant.outputs.forEach { output ->
+                    val abi = output.filters.find {
+                        it.filterType == FilterConfiguration.FilterType.ABI
+                    }?.identifier
+                    output.outputFileName.set(output.versionName.map { version ->
+                        if (project.name == "tv") {
+                            val suffix = if (variant.buildType == "debug") "-debug" else ""
+                            "liuguang-tv-$version-${abi ?: "universal"}$suffix.apk"
+                        } else {
+                            val flavor = variant.productFlavors.joinToString("-") { it.second }
+                            "mytv-android-${project.name}-$version-${abi ?: "all"}-sdk${variant.minSdk.apiLevel}-$flavor.apk"
+                        }
+                    })
+                }
             }
         }
     }
-
-    extra["appConfig"] = appConfig
 
     tasks.withType<PackageAndroidArtifact>().configureEach {
         doLast {

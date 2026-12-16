@@ -69,7 +69,7 @@ def main():
         badging = run([aapt, 'dump', 'badging', apk.name], cwd=apk.parent)
         if not re.search(r"package: name='io.github.liuyi0526.mytv' versionCode='" + str(code) + r"' versionName='" + re.escape(name) + "'", badging):
             raise ValueError('Unexpected package/version: ' + filename)
-        if 'application-debuggable' in badging or "sdkVersion:'23'" not in badging:
+        if 'application-debuggable' in badging or "sdkVersion:'24'" not in badging:
             raise ValueError('Unexpected debug/minSdk configuration: ' + filename)
         with zipfile.ZipFile(apk) as archive:
             abis = {n.split('/')[1] for n in archive.namelist() if n.startswith('lib/') and n.endswith('.so')}

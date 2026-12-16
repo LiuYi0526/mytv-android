@@ -176,7 +176,7 @@ class RtspMp2tTest {
                 }
             } catch (e: Throwable) { if (!stopped) failure.compareAndSet(null, e) }
         }
-        private fun connection(socket: Socket) = socket.use {
+        private fun connection(socket: Socket): Unit = socket.use {
             socket.soTimeout = 15000
             val input = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.US_ASCII))
             val output = DataOutputStream(socket.getOutputStream())

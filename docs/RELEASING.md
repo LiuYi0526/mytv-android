@@ -21,7 +21,7 @@
 
 ## 本机构建
 
-使用 JDK 17、Android SDK 36、Build Tools 36.0.0；AGP 和 Gradle 使用仓库固定版本。
+使用 JDK 17、Android SDK 37.2 和 Build Tools 36.0.0。AGP 和 Gradle 使用仓库固定版本，应用最低支持 Android 7.0（API 24）。
 
 ```sh
 ./gradlew :tv:assembleOriginalRelease -PsplitApks=true
