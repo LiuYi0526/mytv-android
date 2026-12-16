@@ -155,8 +155,13 @@ internal fun rememberDashboardRowState(keys: List<String>): LazyListState {
             keys.indexOf(focus.currentKey).takeIf { it >= 0 }?.minus(state.firstVisibleItemIndex) ?: -1) },
         restore = { saved ->
             val targetIndex = keys.indexOf(focus.target)
-            val index = if (targetIndex >= 0 && saved[2] >= 0) targetIndex - saved[2] else saved[0]
-            LazyListState(index.coerceIn(0, (keys.size - 1).coerceAtLeast(0)), saved[1])
+            if (targetIndex == 0) {
+                // A channel promoted to the front must not inherit the old pixel offset.
+                LazyListState()
+            } else {
+                val index = if (targetIndex >= 0 && saved[2] >= 0) targetIndex - saved[2] else saved[0]
+                LazyListState(index.coerceIn(0, (keys.size - 1).coerceAtLeast(0)), saved[1])
+            }
         },
     )) { LazyListState() }
     val navigation = LocalDashboardVerticalFocus.current
@@ -175,10 +180,10 @@ internal fun rememberDashboardRowState(keys: List<String>): LazyListState {
         val layout = snapshotFlow { state.layoutInfo }.first {
             it.totalItemsCount == keys.size && it.visibleItemsInfo.isNotEmpty()
         }
-        // Watching a channel can move it to the front of history while this page is
-        // leaving. The saved offset can then hide the only card allowed to take focus.
-        // Compose the target before screenFocus attempts to restore it.
-        if (layout.visibleItemsInfo.none { it.index == targetIndex }) {
+        // A retained row can still expose just a sliver of the reordered card in its padding.
+        val target = layout.visibleItemsInfo.firstOrNull { it.index == targetIndex }
+        val contentEnd = layout.viewportEndOffset - layout.afterContentPadding
+        if (target == null || target.offset < 0 || target.offset + target.size > contentEnd) {
             state.scrollToItem(targetIndex)
         }
     }

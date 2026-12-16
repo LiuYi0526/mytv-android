@@ -33,8 +33,11 @@ import org.junit.Test
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelFavorite
 import top.yogiczy.mytv.core.data.entities.channel.ChannelFavoriteList
+import top.yogiczy.mytv.core.data.entities.epg.EpgList
 import top.yogiczy.mytv.tv.ui.screen.dashboard.DashboardScreen
 import top.yogiczy.mytv.tv.ui.screen.dashboard.LocalDashboardFocus
+import top.yogiczy.mytv.tv.ui.screen.dashboard.components.DashboardHistoryList
+import top.yogiczy.mytv.tv.ui.screen.dashboard.dashboardChannelKey
 import top.yogiczy.mytv.tv.ui.screen.dashboard.dashboardFocus
 import top.yogiczy.mytv.tv.ui.screen.dashboard.rememberDashboardRowState
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
@@ -259,6 +262,49 @@ class DashboardFocusReturnTest {
         compose.waitForIdle()
         compose.onNodeWithTag(selected).performSemanticsAction(SemanticsActions.RequestFocus)
         compose.onNodeWithTag(selected).assertIsFocused()
+    }
+
+    @Test fun returningToHistoryRevealsTheWholeFirstCardWhenOnlyItsEdgeWasVisible() {
+        val channels = List(6) { Channel("Recent ${it + 1}") }
+        dashboardRecent = channels
+        val firstKey = dashboardChannelKey("history", channels.first())
+        compose.setContent {
+            // Scale the 960 dp TV layout to fit a 720 px test display in portrait.
+            CompositionLocalProvider(LocalDensity provides Density(0.75f)) {
+                MyTvTheme {
+                    focus = remember { ScreenFocusState(mutableStateOf(firstKey), firstKey) }
+                    CompositionLocalProvider(LocalDashboardFocus provides focus) {
+                        // Five full cards fit, with a sliver of the sixth inside the side padding.
+                        Box(Modifier.width(960.dp).height(260.dp)) {
+                            DashboardHistoryList(
+                                channels = dashboardRecent,
+                                epgListProvider = { EpgList() },
+                                onChannelSelected = { watched ->
+                                    dashboardRecent = listOf(watched) + channels.filterNot { it == watched }
+                                },
+                                onChannelFavoriteToggle = {},
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        val start = assertFocused(channels.first().name).fetchSemanticsNode().boundsInRoot
+        for (channel in channels.drop(1)) {
+            press(Key.DirectionRight)
+            assertFocused(channel.name)
+        }
+        press(Key.Enter)
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertEquals(channels.last(), dashboardRecent.first())
+            focus.enter()
+        }
+        val restored = assertFocused(channels.last().name).fetchSemanticsNode().boundsInRoot
+        assertEquals("Restored card width", start.width, restored.width, 1f)
+        assertEquals("Restored left inset", start.left, restored.left, 1f)
+        press(Key.DirectionRight)
+        assertFocused(channels.first().name)
     }
 
     @Test fun returningAfterHistoryReordersBringsTheSavedCardBackAndUnlocksNavigation() {
