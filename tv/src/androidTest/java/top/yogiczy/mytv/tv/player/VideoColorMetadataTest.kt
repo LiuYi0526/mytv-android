@@ -37,7 +37,20 @@ class VideoColorMetadataTest {
             .setColorTransfer(C.COLOR_TRANSFER_ST2084)
             .setLumaBitdepth(10)
             .build().toVideoColor()
-        assertEquals("PQ (ST 2084)", color.description)
+        assertEquals("PQ", color.description)
         assertEquals("亮度 10 bit", color.bitDepthDescription)
+    }
+
+    @Test
+    fun formatsSdrColorParametersWithConciseTransferLabel() {
+        val color = ColorInfo.Builder()
+            .setColorSpace(C.COLOR_SPACE_BT709)
+            .setColorRange(C.COLOR_RANGE_LIMITED)
+            .setColorTransfer(C.COLOR_TRANSFER_SDR)
+            .setLumaBitdepth(8)
+            .setChromaBitdepth(8)
+            .build().toVideoColor()
+        assertEquals("BT.709 · 有限范围 · SDR", color.description)
+        assertEquals("8 bit", color.bitDepthDescription)
     }
 }

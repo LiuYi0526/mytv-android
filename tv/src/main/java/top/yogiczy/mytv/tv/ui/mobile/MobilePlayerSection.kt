@@ -162,6 +162,7 @@ internal fun MobilePlayerSection(
     onToggleFavorite: () -> Unit,
     onToggleFullscreen: (Boolean) -> Unit,
     onToggleScreenLock: () -> Unit = {},
+    modifier: Modifier = Modifier,
 ) {
     var controlsVisible by remember { mutableStateOf(true) }
     var interactionTick by remember { mutableIntStateOf(0) }
@@ -193,6 +194,13 @@ internal fun MobilePlayerSection(
     LaunchedEffect(channel, mainContentState.currentChannelLineIdx, inPictureInPicture, isFullscreen, isScreenLocked) {
         onTrackMenuChange(null)
     }
+    LaunchedEffect(inPictureInPicture) {
+        if (inPictureInPicture) {
+            showLineSheet.value = false
+            showMoreSheet.value = false
+            showQuickChannelSheet.value = false
+        }
+    }
     LaunchedEffect(
         controlsVisible,
         interactionTick,
@@ -220,8 +228,13 @@ internal fun MobilePlayerSection(
 
     // Keep the video surface at the same Compose slot across portrait, fullscreen and PiP.
     Box(
-        modifier = (if (inPictureInPicture || isFullscreen) Modifier.fillMaxSize()
-        else Modifier.fillMaxWidth().aspectRatio(16f / 9f)).clipToBounds().background(Color.Black),
+        modifier = modifier
+            .then(
+                if (inPictureInPicture || isFullscreen) Modifier.fillMaxSize()
+                else Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+            )
+            .clipToBounds()
+            .background(Color.Black),
     ) {
         VideoPlayerScreen(
             modifier = if (toolbarBackdrop != null) Modifier.layerBackdrop(toolbarBackdrop) else Modifier,
@@ -362,33 +375,35 @@ internal fun MobilePlayerSection(
         }
     }
 
-    MobileLineSelectSheet(
-        show = showLineSheet,
-        channel = channel,
-        currentLineIdx = mainContentState.currentChannelLineIdx,
-        probeEnabled = settingsViewModel.videoPlayerLineProbeEnabled,
-        onSelectLine = { idx ->
-            showLineSheet.value = false
-            mainContentState.changeCurrentChannel(channel, idx)
-        },
-    )
+    if (!inPictureInPicture) {
+        MobileLineSelectSheet(
+            show = showLineSheet,
+            channel = channel,
+            currentLineIdx = mainContentState.currentChannelLineIdx,
+            probeEnabled = settingsViewModel.videoPlayerLineProbeEnabled,
+            onSelectLine = { idx ->
+                showLineSheet.value = false
+                mainContentState.changeCurrentChannel(channel, idx)
+            },
+        )
 
-    MobilePlayerMoreSheet(
-        show = showMoreSheet,
-        videoPlayerState = videoPlayerState,
-        mainContentState = mainContentState,
-        settingsViewModel = settingsViewModel,
-    )
+        MobilePlayerMoreSheet(
+            show = showMoreSheet,
+            videoPlayerState = videoPlayerState,
+            mainContentState = mainContentState,
+            settingsViewModel = settingsViewModel,
+        )
 
-    MobileChannelPickerSheet(
-        show = showQuickChannelSheet,
-        allChannels = allChannels,
-        selectedChannel = channel,
-        onSelect = { picked ->
-            showQuickChannelSheet.value = false
-            mainContentState.changeCurrentChannel(picked)
-        },
-    )
+        MobileChannelPickerSheet(
+            show = showQuickChannelSheet,
+            allChannels = allChannels,
+            selectedChannel = channel,
+            onSelect = { picked ->
+                showQuickChannelSheet.value = false
+                mainContentState.changeCurrentChannel(picked)
+            },
+        )
+    }
 }
 
 private sealed interface PlayerGestureHud {

@@ -39,6 +39,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -48,12 +49,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.first
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList
@@ -116,7 +121,21 @@ internal fun MobilePlaybackScreen(
     var trackMenu by remember { mutableStateOf<MobileTrackMenu?>(null) }
     val trackMenuAnchors = rememberMobileTrackMenuAnchors()
     var translationMode by rememberSaveable { mutableStateOf(SubtitleTranslationMode.OFF) }
+    LaunchedEffect(inPictureInPicture) {
+        if (inPictureInPicture) {
+            showInfo = false
+            trackMenu = null
+        }
+    }
     val inline = !isFullscreen && !inPictureInPicture
+    val density = LocalDensity.current
+    var windowBottomPx by remember { mutableIntStateOf(0) }
+    var playerBottomPx by remember { mutableIntStateOf(0) }
+    val infoSheetMaxHeight = if (inline && windowBottomPx > playerBottomPx && playerBottomPx > 0) {
+        with(density) { (windowBottomPx - playerBottomPx).toDp() }.takeIf { it >= 240.dp }
+    } else {
+        null
+    }
     val colors = MiuixTheme.colorScheme
     val pageColor = if (inline) colors.surface else Color.Black
     val playbackBackdrop = if (!inPictureInPicture && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -132,7 +151,11 @@ internal fun MobilePlaybackScreen(
     val captureBackdrop = playbackBackdrop?.takeIf { trackMenu != null || (glassScene?.openOverlays ?: 0) > 0 }
 
     CompositionLocalProvider(LocalMobileGlassScene provides glassScene) {
-        Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier.fillMaxSize().onGloballyPositioned { coords ->
+                windowBottomPx = (coords.positionInWindow().y + coords.size.height).roundToInt()
+            },
+        ) {
             Column(
                 Modifier.fillMaxSize()
                     .then(if (captureBackdrop != null) Modifier.layerBackdrop(captureBackdrop) else Modifier)
@@ -207,6 +230,9 @@ internal fun MobilePlaybackScreen(
                     onToggleFavorite = onToggleFavorite,
                     onToggleFullscreen = onToggleFullscreen,
                     onToggleScreenLock = onToggleScreenLock,
+                    modifier = Modifier.onGloballyPositioned { coords ->
+                        playerBottomPx = (coords.positionInWindow().y + coords.size.height).roundToInt()
+                    },
                 )
 
                 if (inline) {
@@ -349,13 +375,16 @@ internal fun MobilePlaybackScreen(
             }
         }
 
-        MobilePlaybackInfoSheet(
-            show = showInfo,
-            channel = channel,
-            settings = settingsViewModel,
-            player = videoPlayerState,
-            onDismissRequest = { showInfo = false },
-        )
+        if (!inPictureInPicture) {
+            MobilePlaybackInfoSheet(
+                show = showInfo,
+                channel = channel,
+                settings = settingsViewModel,
+                player = videoPlayerState,
+                maxSheetHeight = infoSheetMaxHeight,
+                onDismissRequest = { showInfo = false },
+            )
+        }
     }
 }
 
@@ -379,7 +408,7 @@ private fun PlaybackTabs(
         val fraction = "${lineIndex + 1}/$lineCount"
         val fullLabel = "线路 $fraction"
         val labelWidth = measurer.measure(fullLabel, MiuixTheme.textStyles.subtitle).size.width
-        val availableWidth = with(androidx.compose.ui.platform.LocalDensity.current) { tabWidth.roundToPx() }
+        val availableWidth = with(LocalDensity.current) { tabWidth.roundToPx() }
         val tabs = PlaybackPanel.entries.map {
             when {
                 it != PlaybackPanel.Lines || lineCount == 0 -> it.label

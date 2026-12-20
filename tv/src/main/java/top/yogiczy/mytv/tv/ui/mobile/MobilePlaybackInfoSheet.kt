@@ -14,9 +14,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,6 +35,8 @@ import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.yogiczy.mytv.core.data.entities.channel.Channel
@@ -48,9 +53,18 @@ internal fun MobilePlaybackInfoSheet(
     channel: Channel,
     settings: SettingsViewModel,
     player: VideoPlayerState,
+    maxSheetHeight: Dp? = null,
     onDismissRequest: () -> Unit,
 ) {
     val hasBackdrop = LocalMobileGlassScene.current != null
+    val defaultMaxHeight = LocalConfiguration.current.screenHeightDp.dp * .76f
+    val targetSheetMaxHeight = maxSheetHeight ?: defaultMaxHeight
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val contentMaxHeight = if (hasBackdrop) {
+        targetSheetMaxHeight
+    } else {
+        (targetSheetMaxHeight - navBarBottom).coerceAtLeast(0.dp)
+    }
     MobileGlassBottomSheet(
         show = show,
         title = "播放信息",
@@ -70,7 +84,7 @@ internal fun MobilePlaybackInfoSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = LocalConfiguration.current.screenHeightDp.dp * .76f)
+                .heightIn(max = contentMaxHeight)
                 .verticalScroll(rememberScrollState())
                 .padding(headerPadding)
                 .then(if (hasBackdrop) Modifier.navigationBarsPadding() else Modifier)
@@ -137,11 +151,19 @@ private fun PlaybackInfoGroup(title: String, rows: List<Pair<String, String>>, s
                 if (stackValues) {
                     CopyablePlaybackAddress(label, value)
                 } else {
+                    val singleLineValue = label == "颜色空间"
                     Row(Modifier.fillMaxWidth().padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(label, fontSize = 15.sp, color = colors.onSurface)
-                        Text(value, modifier = Modifier.weight(1f), fontSize = 14.sp, textAlign = TextAlign.End,
-                            color = colors.onSurfaceVariantSummary)
+                        Text(
+                            value,
+                            modifier = Modifier.weight(1f),
+                            fontSize = 14.sp,
+                            textAlign = TextAlign.End,
+                            color = colors.onSurfaceVariantSummary,
+                            maxLines = if (singleLineValue) 1 else Int.MAX_VALUE,
+                            overflow = if (singleLineValue) TextOverflow.Ellipsis else TextOverflow.Clip,
+                        )
                     }
                 }
             }
