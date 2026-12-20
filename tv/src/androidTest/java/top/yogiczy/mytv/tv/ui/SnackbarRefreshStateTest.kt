@@ -15,7 +15,10 @@ import org.junit.Test
 import top.yogiczy.mytv.tv.ui.material.SnackbarData
 import top.yogiczy.mytv.tv.ui.material.SnackbarUI
 import top.yogiczy.mytv.tv.ui.material.SnackbarUIState
+import top.yogiczy.mytv.tv.ui.mobile.MobileSnackbarUI
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.lightColorScheme
 
 class SnackbarRefreshStateTest {
     private fun withState(block: suspend (SnackbarUIState) -> Unit) = runBlocking(Dispatchers.Main) {
@@ -127,6 +130,28 @@ class SnackbarStackLayoutTest {
             compose.runOnIdle { state.dismiss("subscription") }
             subscriptionNode.assertDoesNotExist()
             assertEquals(original.bottom, epgNode.fetchSemanticsNode().boundsInRoot.bottom, 1f)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun mobileSnackbarFloatsAtTopAwayFromBottomNavigationBar() {
+        val scope = CoroutineScope(Dispatchers.Main.immediate)
+        val state = SnackbarUIState(scope)
+        val refresh = SnackbarData(id = "subscription", duration = Long.MAX_VALUE, leadingLoading = true, stacked = true)
+        try {
+            compose.setContent {
+                MiuixTheme(colors = lightColorScheme()) {
+                    MobileSnackbarUI(darkTheme = false, state = state)
+                }
+            }
+            compose.runOnIdle { state.show("正在刷新订阅源: IPTV", refresh) }
+            val capsuleBounds = compose.onNodeWithText("正在刷新订阅源: IPTV").fetchSemanticsNode().boundsInRoot
+            val rootHeight = compose.activity.window.decorView.height.toFloat()
+            assertTrue(
+                "Mobile snackbar capsule must float near the top ($capsuleBounds, rootHeight=$rootHeight)",
+                capsuleBounds.bottom < rootHeight * 0.35f,
+            )
         } finally {
             scope.cancel()
         }

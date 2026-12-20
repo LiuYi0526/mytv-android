@@ -99,7 +99,6 @@ import top.yogiczy.mytv.tv.LocalPictureInPictureHost
 import top.yogiczy.mytv.tv.ui.material.PopupHandleableApplication
 import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.material.SnackbarType
-import top.yogiczy.mytv.tv.ui.material.SnackbarUI
 import top.yogiczy.mytv.tv.ui.material.SuppressGlobalSnackbar
 import top.yogiczy.mytv.tv.ui.rememberDoubleBackPressedExitState
 import top.yogiczy.mytv.tv.ui.screen.channels.components.resolveLogo
@@ -112,7 +111,6 @@ import top.yogiczy.mytv.tv.ui.screen.update.UpdateViewModel
 import top.yogiczy.mytv.tv.ui.screen.update.updateVM
 import top.yogiczy.mytv.tv.ui.screensold.main.components.rememberMainContentState
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.rememberVideoPlayerState
-import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import top.yogiczy.mytv.tv.ui.utils.rememberCanRequestPackageInstallsPermission
 import top.yogiczy.mytv.tv.ui.utils.rememberReadExternalStoragePermission
 import java.io.File
@@ -360,8 +358,9 @@ fun MobileApp(
             TvLocalTextStyle provides TvLocalTextStyle.current.withTabularFigures(),
             LocalMobileGlassScene provides glassScene,
         ) {
+        Box(modifier = modifier.fillMaxSize()) {
         Scaffold(
-            modifier = modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize(),
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
         ) { _ ->
             Box(modifier = Modifier.fillMaxSize()) {
@@ -697,11 +696,12 @@ fun MobileApp(
                         updateViewModel = updateViewModel,
                         onDismiss = { showUpdateDialog = false },
                     )
-                    MyTvTheme {
-                        SnackbarUI()
-                    }
                 }
             }
+        }
+        if (!inPictureInPicture) {
+            MobileSnackbarUI(darkTheme = darkTheme || isFullscreen)
+        }
         }
         }
     }
