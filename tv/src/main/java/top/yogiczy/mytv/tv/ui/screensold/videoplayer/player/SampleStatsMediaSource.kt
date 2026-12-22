@@ -157,14 +157,21 @@ internal class SampleStatsMediaSource(
                     window.add(bytes, buffer.timeUs, SystemClock::elapsedRealtime)
                     if (type == C.TRACK_TYPE_VIDEO) {
                         val data = buffer.data
-                        if (data != null && !buffer.isEncrypted) {
+                        val clearBytes = contiguousClearPrefixBytes(
+                            isEncrypted = buffer.isEncrypted,
+                            totalBytes = bytes,
+                            numSubSamples = buffer.cryptoInfo.numSubSamples,
+                            clearBytes = buffer.cryptoInfo.numBytesOfClearData,
+                            encryptedBytes = buffer.cryptoInfo.numBytesOfEncryptedData,
+                        )
+                        if (data != null && clearBytes > 0) {
                             scanProbe?.let { probe ->
-                                probe.readSample(data, before, bytes, buffer.isKeyFrame)
+                                probe.readSample(data, before, clearBytes, buffer.isKeyFrame)
                                 scanType = probe.scanType
                                 singleFieldSamples = probe.singleFieldSamples
                             }
                             transferProbe?.let { probe ->
-                                probe.readSample(data, before, bytes, buffer.isKeyFrame)
+                                probe.readSample(data, before, clearBytes, buffer.isKeyFrame)
                                 preferredColorTransfer = probe.preferredTransfer
                                 hasHdrStaticMetadata = probe.hasHdrStaticMetadata
                                 hasHdr10Plus = probe.hasHdr10Plus
@@ -248,4 +255,26 @@ internal class EncodedSampleWindow {
         sampleCount = 0
         reading = null
     }
+}
+
+internal fun contiguousClearPrefixBytes(
+    isEncrypted: Boolean,
+    totalBytes: Int,
+    numSubSamples: Int,
+    clearBytes: IntArray?,
+    encryptedBytes: IntArray?,
+): Int {
+    if (totalBytes <= 0) return 0
+    if (!isEncrypted) return totalBytes
+    if (numSubSamples <= 0 || clearBytes == null || encryptedBytes == null) return 0
+    val count = minOf(numSubSamples, clearBytes.size, encryptedBytes.size)
+    var contiguousClear = 0
+    for (i in 0 until count) {
+        val clear = clearBytes[i]
+        if (clear < 0) break
+        contiguousClear += clear
+        if (contiguousClear >= totalBytes) return totalBytes
+        if (encryptedBytes[i] != 0) break
+    }
+    return contiguousClear.coerceIn(0, totalBytes)
 }

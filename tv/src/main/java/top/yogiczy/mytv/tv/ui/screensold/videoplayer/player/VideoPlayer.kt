@@ -344,6 +344,8 @@ abstract class VideoPlayer(
             val isSelected: Boolean? = null,
             val channels: Int? = null,
             val channelsLabel: String? = null,
+            val channelsBadgeLabel: String? = null,
+            val channelsDetailLabel: String? = null,
             val sampleRate: Int? = null,
             val bitrate: Int? = null,
             val mimeType: String? = null,
@@ -353,11 +355,19 @@ abstract class VideoPlayer(
             override fun equals(other: Any?): Boolean {
                 if (other !is Audio) return false
 
-                return channels == other.channels && sampleRate == other.sampleRate && bitrate == other.bitrate && mimeType == other.mimeType && language == other.language
+                return channels == other.channels &&
+                    channelsBadgeLabel == other.channelsBadgeLabel &&
+                    channelsDetailLabel == other.channelsDetailLabel &&
+                    sampleRate == other.sampleRate &&
+                    bitrate == other.bitrate &&
+                    mimeType == other.mimeType &&
+                    language == other.language
             }
 
             override fun hashCode(): Int {
                 var result = channels ?: 0
+                result = 31 * result + (channelsBadgeLabel?.hashCode() ?: 0)
+                result = 31 * result + (channelsDetailLabel?.hashCode() ?: 0)
                 result = 31 * result + (sampleRate ?: 0)
                 result = 31 * result + (bitrate ?: 0)
                 result = 31 * result + (mimeType?.hashCode() ?: 0)

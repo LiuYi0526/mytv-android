@@ -4,7 +4,6 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
-import top.yogiczy.mytv.core.util.utils.humanizeAudioChannels
 import kotlin.math.roundToInt
 
 internal enum class PlaybackLabelKind(val title: String) {
@@ -88,13 +87,10 @@ internal fun VideoPlayer.Metadata.Audio.playbackLabels(
     hidden: Set<PlaybackLabelKind> = emptySet(),
 ): List<String> = buildList {
     if (PlaybackLabelKind.CHANNELS !in hidden) {
-        channelsLabel?.let { add(it) } ?: channels?.takeIf { it > 0 }?.let { channels ->
-            add(when (channels) {
-                10 -> "7.1.2 环绕声"
-                12 -> "7.1.4 环绕声"
-                else -> channels.humanizeAudioChannels()
-            })
-        }
+        val badge = channelsBadgeLabel?.takeIf { it.isNotBlank() }
+            ?: channels?.takeIf { it > 0 }?.toAudioChannelBadgeLabel()
+            ?: channelsLabel?.takeIf { it.isNotBlank() && it != "菁彩声" }
+        badge?.let { add(it) }
     }
 
     val codec = mimeType.codecSubtype()
@@ -120,7 +116,6 @@ internal fun VideoPlayer.Metadata.Audio.playbackLabels(
         "mha1", "mhm1" -> "MPEG-H"
         else -> if (codec?.startsWith("pcm_") == true) "PCM" else null
     }
-    if (PlaybackLabelKind.AUDIO_CODEC !in hidden) codecLabel?.let { add(it) }
 
     val dolbyLabel = when (codec) {
         "ac3" -> "Dolby Digital"
@@ -129,7 +124,24 @@ internal fun VideoPlayer.Metadata.Audio.playbackLabels(
         "eac3-joc" -> "Dolby Atmos"
         else -> null
     }
-    if (PlaybackLabelKind.DOLBY !in hidden) dolbyLabel?.let { add(it) }
+    val showDolby = dolbyLabel != null && PlaybackLabelKind.DOLBY !in hidden
+    if (PlaybackLabelKind.AUDIO_CODEC !in hidden && !showDolby) codecLabel?.let { add(it) }
+    if (PlaybackLabelKind.DOLBY !in hidden && dolbyLabel != null) add(dolbyLabel)
+}
+
+internal fun Int.toAudioChannelBadgeLabel(): String = when (this) {
+    1 -> "1.0"
+    2 -> "2.0"
+    3 -> "2.1"
+    4 -> "4.0"
+    5 -> "5.0"
+    6 -> "5.1"
+    7 -> "6.1"
+    8 -> "7.1"
+    10 -> "7.1.2"
+    12 -> "7.1.4"
+    24 -> "22.2"
+    else -> "${this}声道"
 }
 
 private fun String?.codecSubtype(): String? = this?.trim()?.substringAfter('/')?.lowercase()

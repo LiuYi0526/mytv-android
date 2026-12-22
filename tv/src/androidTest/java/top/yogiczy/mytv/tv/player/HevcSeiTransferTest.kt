@@ -24,6 +24,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.HevcSeiTransferProbe
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.av3a.Av3aHlsExtractorFactory
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.contiguousClearPrefixBytes
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.toVideoTransferLabel
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
@@ -69,6 +70,33 @@ class HevcSeiTransferTest {
     @Test fun ignoresNonHdr10PlusRegisteredData() {
         val userData = bytes(0, 0, 1, 0x4e, 1, 4, 8, 0xb5, 0, 0x31, 0, 1, 4, 1, 0x40, 0x80)
         assertFalse(HevcSeiTransferProbe(listOf(userData)).hasHdr10Plus)
+    }
+
+    @Test fun probesClearLeadingSubsamplesOfEncryptedFramesWithoutReadingCiphertext() {
+        val aud = bytes(0, 0, 0, 1, 0x46, 1, 0x10)
+        val seiHdr10Plus = bytes(0, 0, 0, 1, 0x4e, 1,
+            144, 4, 1, 2, 3, 4, 4, 8, 0xb5, 0, 0x3c, 0, 1, 4, 1, 0x40, 0x80)
+        val sliceHeaderClear = bytes(0, 0, 0, 1, 0x26, 1, 0xaf, 0x08)
+        // Simulated ciphertext containing fake HLG SEI bytes that must NOT be read.
+        val fakeCiphertext = bytes(0, 0, 0, 1, 0x4e, 1, 147, 1, 18, 0x80) + ByteArray(64) { 0x7a }
+        val sample = aud + seiHdr10Plus + sliceHeaderClear + fakeCiphertext
+
+        val clearPrefix = contiguousClearPrefixBytes(
+            isEncrypted = true,
+            totalBytes = sample.size,
+            numSubSamples = 3,
+            clearBytes = intArrayOf(aud.size, seiHdr10Plus.size, sliceHeaderClear.size),
+            encryptedBytes = intArrayOf(0, 0, fakeCiphertext.size),
+        )
+        assertEquals(aud.size + seiHdr10Plus.size + sliceHeaderClear.size, clearPrefix)
+        assertEquals(0, contiguousClearPrefixBytes(true, sample.size, 0, null, null))
+        assertEquals(sample.size, contiguousClearPrefixBytes(false, sample.size, 0, null, null))
+
+        val probe = HevcSeiTransferProbe(emptyList())
+        probe.readSample(ByteBuffer.wrap(sample), 0, clearPrefix, keyFrame = true)
+        assertTrue(probe.hasHdrStaticMetadata)
+        assertTrue(probe.hasHdr10Plus)
+        assertNull(probe.preferredTransfer)
     }
 
     @Test fun capturedTsExposesHlgViaSeiWithoutDecoding4k() {

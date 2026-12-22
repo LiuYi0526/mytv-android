@@ -289,6 +289,30 @@ class IjkVideoPlayer(
                     IjkMediaMeta.AV_CH_LAYOUT_STEREO_DOWNMIX -> "立体声下混音"
                     else -> null
                 },
+                channelsBadgeLabel = when (info.mMeta.mAudioStream?.mChannelLayout) {
+                    IjkMediaMeta.AV_CH_LAYOUT_MONO -> "1.0"
+                    IjkMediaMeta.AV_CH_LAYOUT_STEREO,
+                    IjkMediaMeta.AV_CH_LAYOUT_2_1,
+                    IjkMediaMeta.AV_CH_LAYOUT_STEREO_DOWNMIX -> "2.0"
+                    IjkMediaMeta.AV_CH_LAYOUT_2POINT1 -> "2.1"
+                    IjkMediaMeta.AV_CH_LAYOUT_SURROUND -> "3.0"
+                    IjkMediaMeta.AV_CH_LAYOUT_3POINT1 -> "3.1"
+                    IjkMediaMeta.AV_CH_LAYOUT_4POINT0,
+                    IjkMediaMeta.AV_CH_LAYOUT_2_2,
+                    IjkMediaMeta.AV_CH_LAYOUT_QUAD -> "4.0"
+                    IjkMediaMeta.AV_CH_LAYOUT_4POINT1 -> "4.1"
+                    IjkMediaMeta.AV_CH_LAYOUT_5POINT0 -> "5.0"
+                    IjkMediaMeta.AV_CH_LAYOUT_5POINT1 -> "5.1"
+                    IjkMediaMeta.AV_CH_LAYOUT_6POINT0,
+                    IjkMediaMeta.AV_CH_LAYOUT_HEXAGONAL -> "6.0"
+                    IjkMediaMeta.AV_CH_LAYOUT_6POINT1 -> "6.1"
+                    IjkMediaMeta.AV_CH_LAYOUT_7POINT0 -> "7.0"
+                    IjkMediaMeta.AV_CH_LAYOUT_7POINT1,
+                    IjkMediaMeta.AV_CH_LAYOUT_7POINT1_WIDE,
+                    IjkMediaMeta.AV_CH_LAYOUT_7POINT1_WIDE_BACK -> "7.1"
+                    IjkMediaMeta.AV_CH_LAYOUT_OCTAGONAL -> "8.0"
+                    else -> null
+                },
                 sampleRate = info.mMeta.mAudioStream?.mSampleRate,
                 bitrate = info.mMeta.mAudioStream?.mBitrate?.toInt(),
                 mimeType = info.mMeta.mAudioStream?.mCodecName,

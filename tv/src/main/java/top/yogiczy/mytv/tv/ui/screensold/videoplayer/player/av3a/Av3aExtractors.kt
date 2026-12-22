@@ -53,6 +53,7 @@ private class Av3aReader(private val language: String?, private val roleFlags: I
             .setId(formatId).setSampleMimeType(Av3aHeader.MIME_TYPE)
             .setSampleRate(header.sampleRate).setChannelCount(header.channelCount)
             .setAverageBitrate(header.bitrate).setPeakBitrate(header.bitrate)
+            .setCustomData(header)
             .setLanguage(language).setRoleFlags(roleFlags).setMaxInputSize(65536).build()
         if (nextFormat != format) {
             output.format(nextFormat)

@@ -1,13 +1,39 @@
 package top.yogiczy.mytv.core.data.media
 
 /** AVS3-P3 AATF header, matching the AV3A reference decoder bundled with FFmpeg. */
-data class Av3aHeader(val sampleRate: Int, val channelCount: Int, val bitrate: Int, val frameSize: Int) {
+data class Av3aHeader(
+    val sampleRate: Int,
+    val channelCount: Int,
+    val bitrate: Int,
+    val frameSize: Int,
+    val bedLayout: String? = null,
+    val objectCount: Int = 0,
+    val hoaOrder: Int = 0,
+) {
+    val badgeLayoutLabel: String
+        get() = when {
+            bedLayout != null -> bedLayout
+            hoaOrder > 0 -> "HOA ${hoaOrder}阶"
+            objectCount > 0 -> "${objectCount}对象"
+            else -> "${channelCount}声道"
+        }
+
+    val detailLayoutLabel: String?
+        get() = when {
+            bedLayout != null && objectCount > 0 -> "$bedLayout + ${objectCount}对象"
+            bedLayout != null -> bedLayout
+            hoaOrder > 0 -> "HOA ${hoaOrder}阶"
+            objectCount > 0 -> "${objectCount}对象"
+            else -> null
+        }
+
     companion object {
         const val MIME_TYPE = "audio/av3a"
         const val HEADER_SIZE = 9 // Longest header, including mixed sound-bed/object audio.
         const val SAMPLES_PER_FRAME = 1024
         private val rates = intArrayOf(192000, 96000, 48000, 44100, 32000, 24000, 22050, 16000, 8000)
         private val channels = intArrayOf(1, 2, 6, 8, 12, 24, 4, 8, 10, 10, 12, 4, 9, 16)
+        private val bedLayouts = arrayOf("1.0", "2.0", "5.1", "7.1", "10.2", "22.2", "4.0", "5.1.2", "5.1.4", "7.1.2", "7.1.4")
         private val bitrates = arrayOf(
             intArrayOf(16, 32, 44, 56, 64, 72, 80, 96, 128, 144, 164, 192),
             intArrayOf(24, 32, 48, 64, 80, 96, 128, 144, 192, 256, 320),
@@ -43,18 +69,23 @@ data class Av3aHeader(val sampleRate: Int, val channelCount: Int, val bitrate: I
             bits(8) // CRC high byte
             var channelConfig: Int
             val channelCount: Int
+            var bedLayout: String? = null
+            var objectCount = 0
+            var hoaOrder = 0
             var totalBitrate = 0
             when (profile) {
                 0 -> {
                     channelConfig = bits(7)
                     if (channelConfig !in 0..10) return null
                     channelCount = channels[channelConfig]
+                    bedLayout = bedLayouts[channelConfig]
                 }
                 1 -> {
                     channelConfig = 0
                     when (bits(2)) {
                         0 -> {
                             channelCount = bits(7) + 1
+                            objectCount = channelCount
                             totalBitrate = channelCount * (bitrate(0, bits(4)) ?: return null)
                         }
                         1 -> {
@@ -63,6 +94,8 @@ data class Av3aHeader(val sampleRate: Int, val channelCount: Int, val bitrate: I
                             val bedBitrate = bitrate(channelConfig, bits(4)) ?: return null
                             val objects = bits(7) + 1
                             channelCount = channels[channelConfig] + objects
+                            bedLayout = bedLayouts[channelConfig]
+                            objectCount = objects
                             totalBitrate = bedBitrate + objects * (bitrate(0, bits(4)) ?: return null)
                         }
                         else -> return null
@@ -73,6 +106,7 @@ data class Av3aHeader(val sampleRate: Int, val channelCount: Int, val bitrate: I
                     if (order !in 1..3) return null
                     channelConfig = 10 + order
                     channelCount = channels[channelConfig]
+                    hoaOrder = order
                 }
                 else -> return null
             }
@@ -83,7 +117,15 @@ data class Av3aHeader(val sampleRate: Int, val channelCount: Int, val bitrate: I
             val frameBits = totalBitrate.toLong() * SAMPLES_PER_FRAME / sampleRate
             val frameSize = ((frameBits + 7) / 8).toInt()
             if (channelCount !in 1..64 || frameSize !in HEADER_SIZE..65536) return null
-            return Av3aHeader(sampleRate, channelCount, totalBitrate, frameSize)
+            return Av3aHeader(
+                sampleRate = sampleRate,
+                channelCount = channelCount,
+                bitrate = totalBitrate,
+                frameSize = frameSize,
+                bedLayout = bedLayout,
+                objectCount = objectCount,
+                hoaOrder = hoaOrder,
+            )
         }
     }
 }

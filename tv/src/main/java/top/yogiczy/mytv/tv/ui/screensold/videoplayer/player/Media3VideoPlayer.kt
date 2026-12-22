@@ -871,9 +871,17 @@ class Media3VideoPlayer(
     }
 
     private fun Format.toAudioMetadata(audio: Metadata.Audio? = null): Metadata.Audio {
+        val av3aHeader = customData as? Av3aHeader
+        val isAv3a = sampleMimeType == Av3aHeader.MIME_TYPE
         return (audio ?: Metadata.Audio()).copy(
             channels = channelCount,
-            channelsLabel = if (sampleMimeType == Av3aHeader.MIME_TYPE) "菁彩声" else null,
+            channelsLabel = when {
+                av3aHeader != null -> "菁彩声 ${av3aHeader.badgeLayoutLabel}"
+                isAv3a -> "菁彩声"
+                else -> null
+            },
+            channelsBadgeLabel = av3aHeader?.badgeLayoutLabel,
+            channelsDetailLabel = av3aHeader?.detailLayoutLabel,
             sampleRate = sampleRate,
             bitrate = bitrate,
             mimeType = sampleMimeType,

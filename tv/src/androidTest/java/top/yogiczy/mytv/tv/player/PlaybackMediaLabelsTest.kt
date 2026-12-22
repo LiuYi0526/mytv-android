@@ -39,18 +39,38 @@ class PlaybackMediaLabelsTest {
             .playbackLabels(VideoPlayer.RealtimeStats(videoHasHdr10Plus = true)))
     }
 
-    @Test fun identifiesDolbyAudioFromTheTrackFormat() {
-        val audio = VideoPlayer.Metadata.Audio(channels = 2)
+    @Test fun identifiesDolbyAudioWithoutDuplicatingUnderlyingCodecLabel() {
+        val audio = VideoPlayer.Metadata.Audio(channels = 6)
         val formats = mapOf(
-            MimeTypes.AUDIO_AC3 to listOf("AC-3", "Dolby Digital"),
-            MimeTypes.AUDIO_E_AC3 to listOf("E-AC-3", "Dolby Digital+"),
-            MimeTypes.AUDIO_TRUEHD to listOf("TrueHD", "Dolby TrueHD"),
-            MimeTypes.AUDIO_E_AC3_JOC to listOf("E-AC-3", "Dolby Atmos"),
+            MimeTypes.AUDIO_AC3 to ("AC-3" to "Dolby Digital"),
+            MimeTypes.AUDIO_E_AC3 to ("E-AC-3" to "Dolby Digital+"),
+            MimeTypes.AUDIO_TRUEHD to ("TrueHD" to "Dolby TrueHD"),
+            MimeTypes.AUDIO_E_AC3_JOC to ("E-AC-3" to "Dolby Atmos"),
         )
-        formats.forEach { (mimeType, labels) ->
-            assertEquals(listOf("立体声") + labels, audio.copy(mimeType = mimeType).playbackLabels())
+        formats.forEach { (mimeType, pair) ->
+            val (codec, dolby) = pair
+            assertEquals(listOf("5.1", dolby), audio.copy(mimeType = mimeType).playbackLabels())
+            assertEquals(
+                listOf("5.1", codec),
+                audio.copy(mimeType = mimeType).playbackLabels(setOf(PlaybackLabelKind.DOLBY)),
+            )
+            assertEquals(
+                listOf("5.1"),
+                audio.copy(mimeType = mimeType).playbackLabels(setOf(PlaybackLabelKind.DOLBY, PlaybackLabelKind.AUDIO_CODEC)),
+            )
         }
-        assertEquals(listOf("7.1.4 环绕声"), audio.copy(channels = 12).playbackLabels())
+        assertEquals(listOf("7.1.4"), audio.copy(channels = 12).playbackLabels())
+    }
+
+    @Test fun displaysExactAv3aBedLayoutBadgeAndRetainsAv3aLabel() {
+        val av3aMixed = VideoPlayer.Metadata.Audio(
+            channels = 12,
+            channelsLabel = "菁彩声 5.1.4",
+            channelsBadgeLabel = "5.1.4",
+            channelsDetailLabel = "5.1.4 + 2对象",
+            mimeType = "audio/av3a",
+        )
+        assertEquals(listOf("5.1.4", "AV3A"), av3aMixed.playbackLabels())
     }
 
     @Test fun recognizesCodecNamesFromMedia3AndIjk() {
@@ -70,21 +90,24 @@ class PlaybackMediaLabelsTest {
             videoPreferredColorTransfer = C.COLOR_TRANSFER_HLG,
         )
         val video = VideoPlayer.Metadata.Video(height = 2160, frameRate = 50f, mimeType = MimeTypes.VIDEO_H265)
-        val audio = VideoPlayer.Metadata.Audio(channels = 2, mimeType = MimeTypes.AUDIO_E_AC3_JOC)
+        val nonDolbyAudio = VideoPlayer.Metadata.Audio(channels = 2, mimeType = MimeTypes.AUDIO_AAC)
         val labels = mapOf(
             PlaybackLabelKind.RESOLUTION to "2160p",
             PlaybackLabelKind.FRAME_RATE to "50FPS",
             PlaybackLabelKind.HDR to "HLG",
             PlaybackLabelKind.VIDEO_CODEC to "H.265",
-            PlaybackLabelKind.CHANNELS to "立体声",
-            PlaybackLabelKind.AUDIO_CODEC to "E-AC-3",
-            PlaybackLabelKind.DOLBY to "Dolby Atmos",
+            PlaybackLabelKind.CHANNELS to "2.0",
+            PlaybackLabelKind.AUDIO_CODEC to "AAC",
         )
-        val allLabels = video.playbackLabels(stats) + audio.playbackLabels()
+        val allLabels = video.playbackLabels(stats) + nonDolbyAudio.playbackLabels()
         for ((kind, label) in labels) {
             val hidden = setOf(kind)
-            assertEquals(allLabels - label, video.playbackLabels(stats, hidden) + audio.playbackLabels(hidden))
+            assertEquals(allLabels - label, video.playbackLabels(stats, hidden) + nonDolbyAudio.playbackLabels(hidden))
         }
+        val dolbyAudio = VideoPlayer.Metadata.Audio(channels = 6, mimeType = MimeTypes.AUDIO_E_AC3_JOC)
+        assertEquals(listOf("5.1", "Dolby Atmos"), dolbyAudio.playbackLabels())
+        assertEquals(listOf("5.1", "Dolby Atmos"), dolbyAudio.playbackLabels(setOf(PlaybackLabelKind.AUDIO_CODEC)))
+        assertEquals(listOf("5.1", "E-AC-3"), dolbyAudio.playbackLabels(setOf(PlaybackLabelKind.DOLBY)))
         val dolbyVideo = video.copy(mimeType = MimeTypes.VIDEO_DOLBY_VISION, codecs = "dvhe.08.06")
         val dolbyLabels = dolbyVideo.playbackLabels(stats)
         assertEquals(dolbyLabels, dolbyVideo.playbackLabels(stats, setOf(PlaybackLabelKind.HDR)))

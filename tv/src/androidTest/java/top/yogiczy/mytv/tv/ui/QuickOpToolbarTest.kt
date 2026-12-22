@@ -190,7 +190,7 @@ class QuickOpToolbarTest {
                 }
             }
         }
-        for (label in listOf(channelName, "3840×2160", "50FPS", "Dolby Vision", "H.265", "立体声", "E-AC-3", "Dolby Atmos")) {
+        for (label in listOf(channelName, "3840×2160", "50FPS", "Dolby Vision", "H.265", "2.0", "Dolby Atmos")) {
             val layouts = mutableListOf<TextLayoutResult>()
             compose.onNodeWithText(label).assertIsDisplayed()
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }

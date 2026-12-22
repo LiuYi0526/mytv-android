@@ -81,6 +81,7 @@ internal fun VideoPlayerMetadata(
 internal data class PlaybackMetadataDetails(
     val video: List<Pair<String, String>>,
     val audio: List<Pair<String, String>>,
+    val stats: VideoPlayer.RealtimeStats,
 )
 
 @Composable
@@ -115,14 +116,17 @@ internal fun playbackMetadataDetails(
     }.orEmpty()
     val audio = metadata.audio?.let { audio ->
         buildList {
-            audio.channels?.let { add("声道数" to it.toString()) }
+            audio.channels?.takeIf { it > 0 }?.let { count ->
+                val detail = audio.channelsDetailLabel?.takeIf { it.isNotBlank() }
+                add("声道数" to if (detail != null) "$count ($detail)" else count.toString())
+            }
             audio.sampleRate?.let { add("采样率" to "$it Hz") }
             add("比特率" to stats.audioBitrate.displayBitrate())
             audio.mimeType?.let { add("编码" to it) }
             audio.decoder?.let { add("解码器" to it) }
         }
     }.orEmpty()
-    return PlaybackMetadataDetails(video, audio)
+    return PlaybackMetadataDetails(video, audio, stats)
 }
 
 @Composable

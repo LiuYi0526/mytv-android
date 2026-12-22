@@ -33,16 +33,41 @@ class Av3aStreamParserTest {
     private fun frame(bytes: ByteArray = header()): ByteArray = bytes.copyOf(Av3aHeader.parse(bytes)!!.frameSize)
 
     @Test fun parsesTenChannelAudioVivid() {
-        assertEquals(Av3aHeader(48000, 10, 384000, 1024), Av3aHeader.parse(header()))
+        val parsed = Av3aHeader.parse(header())
+        assertEquals(Av3aHeader(48000, 10, 384000, 1024, bedLayout = "5.1.4"), parsed)
+        assertEquals("5.1.4", parsed!!.badgeLayoutLabel)
+        assertEquals("5.1.4", parsed.detailLayoutLabel)
+
+        val ch712 = Av3aHeader.parse(header(channel = 9))!!
+        assertEquals(10, ch712.channelCount)
+        assertEquals("7.1.2", ch712.badgeLayoutLabel)
+
+        val ch512 = Av3aHeader.parse(header(channel = 7))!!
+        assertEquals(8, ch512.channelCount)
+        assertEquals("5.1.2", ch512.badgeLayoutLabel)
+
+        val ch71 = Av3aHeader.parse(header(channel = 3))!!
+        assertEquals(8, ch71.channelCount)
+        assertEquals("7.1", ch71.badgeLayoutLabel)
     }
 
     @Test fun mixedAudioAddsBedAndObjectBitrates() {
-        assertEquals(Av3aHeader(48000, 12, 512000, 1366), Av3aHeader.parse(header(profile = 1)))
+        val parsed = Av3aHeader.parse(header(profile = 1))
+        assertEquals(Av3aHeader(48000, 12, 512000, 1366, bedLayout = "5.1.4", objectCount = 2), parsed)
+        assertEquals("5.1.4", parsed!!.badgeLayoutLabel)
+        assertEquals("5.1.4 + 2对象", parsed.detailLayoutLabel)
     }
 
     @Test fun parsesObjectOnlyAndHoa() {
-        assertEquals(128000, Av3aHeader.parse(header(profile = 1, bedType = 0))!!.bitrate)
-        assertEquals(9, Av3aHeader.parse(header(profile = 2, order = 2))!!.channelCount)
+        val objectOnly = Av3aHeader.parse(header(profile = 1, bedType = 0))!!
+        assertEquals(128000, objectOnly.bitrate)
+        assertEquals("2对象", objectOnly.badgeLayoutLabel)
+        assertEquals("2对象", objectOnly.detailLayoutLabel)
+
+        val hoa = Av3aHeader.parse(header(profile = 2, order = 2))!!
+        assertEquals(9, hoa.channelCount)
+        assertEquals("HOA 2阶", hoa.badgeLayoutLabel)
+        assertEquals("HOA 2阶", hoa.detailLayoutLabel)
     }
 
     @Test fun rejectsTruncatedAndReservedFields() {

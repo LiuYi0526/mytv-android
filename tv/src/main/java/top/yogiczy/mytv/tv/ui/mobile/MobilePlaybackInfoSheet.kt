@@ -43,6 +43,7 @@ import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerState
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.components.playbackMetadataDetails
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.playbackLabels
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -74,13 +75,9 @@ internal fun MobilePlaybackInfoSheet(
         val colors = MiuixTheme.colorScheme
         val metadata = player.metadata
         val details = playbackMetadataDetails(metadata, player.instance::realtimeStats)
-        val headerValues = listOfNotNull(
-            metadata.video?.let { video ->
-                if (video.width != null && video.height != null) "${video.width} × ${video.height}" else null
-            },
-            details.video.firstOrNull { it.first == "帧率" }?.second?.takeUnless { it == "未知" },
-            metadata.audio?.channels?.let { "$it 声道" },
-        )
+        val hidden = settings.uiHiddenPlaybackLabels
+        val headerValues = metadata.video?.playbackLabels(details.stats, hidden).orEmpty() +
+            metadata.audio?.playbackLabels(hidden).orEmpty()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -106,8 +103,8 @@ internal fun MobilePlaybackInfoSheet(
                     color = colors.onSurface)
                 if (headerValues.isNotEmpty()) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        headerValues.forEach { value -> MobileMiniBadge(value) }
+                        verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        headerValues.forEach { value -> PlaybackInfoBadge(value) }
                     }
                 }
             }
@@ -129,6 +126,22 @@ internal fun MobilePlaybackInfoSheet(
                     color = colors.onSurfaceVariantSummary)
             }
         }
+    }
+}
+
+@Composable
+private fun PlaybackInfoBadge(text: String) {
+    GlassCard(
+        cornerRadius = 6.dp,
+        insideMargin = PaddingValues(horizontal = 7.dp, vertical = 2.5.dp),
+    ) {
+        Text(
+            text = text,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.86f),
+            maxLines = 1,
+        )
     }
 }
 
