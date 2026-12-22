@@ -23,7 +23,7 @@ internal object SubtitleTranslationHttp {
             try {
                 client.newCall(request).await().use { response ->
                     if (!response.isSuccessful) return@use null
-                    val source = response.body?.source() ?: return@use null
+                    val source = response.body.source()
                     if (source.request(64 * 1024L + 1)) return@use null
                     decode(source.readUtf8())?.trim()?.takeIf { it.isNotEmpty() && it.length <= 4_000 }
                 }

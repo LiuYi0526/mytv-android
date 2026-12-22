@@ -18,7 +18,7 @@ class ClearKeyLicenseFetcher(
         }.post(challenge.toRequestBody("application/json".toMediaType())).build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("ClearKey license HTTP ${response.code}")
-            val source = response.body?.source() ?: throw IOException("Empty ClearKey license response")
+            val source = response.body.source()
             source.request(65537)
             if (source.buffer.size > 65536) throw IOException("ClearKey license response too large")
             return try {

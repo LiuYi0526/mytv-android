@@ -39,7 +39,7 @@ class ChannelLineProbe internal constructor(private val client: OkHttpClient) {
                         val elapsed = response.use {
                             try {
                                 if (!it.isSuccessful) throw HttpError(it.code)
-                                val body = it.body ?: throw EmptyResponse()
+                                val body = it.body
                                 if (body.byteStream().read() == -1) throw EmptyResponse()
                                 TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
                                     .coerceAtLeast(1)

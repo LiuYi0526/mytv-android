@@ -47,7 +47,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -139,11 +138,8 @@ internal fun MobilePlaybackScreen(
     val colors = MiuixTheme.colorScheme
     val pageColor = if (inline) colors.surface else Color.Black
     val playbackBackdrop = if (!inPictureInPicture && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        rememberLayerBackdrop(onDraw = {
-            drawContent()
-            // SurfaceView cuts a hole for its separate video layer. Fill that hole only in the glass capture.
-            drawRect(pageColor, blendMode = BlendMode.DstOver)
-        })
+        // Fill the SurfaceView hole only in the sampled layer, keeping live video visible.
+        rememberLayerBackdrop(onDrawUnderlay = { drawRect(pageColor) })
     } else {
         null
     }

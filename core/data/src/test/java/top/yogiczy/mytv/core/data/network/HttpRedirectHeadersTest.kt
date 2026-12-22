@@ -11,7 +11,7 @@ import java.util.concurrent.TimeUnit
 
 class HttpRedirectHeadersTest {
     private fun request(client: OkHttpClient, url: String) = client.newCall(Request.Builder().url(url)
-        .header("User-Agent", "Original").header("Referer", "original").build()).execute().use { it.body!!.string() }
+        .header("User-Agent", "Original").header("Referer", "original").build()).execute().use { it.body.string() }
 
     @Test fun relativeAndAbsoluteRedirectsOverrideHeadersWithoutChangingSignedQueries() {
         MockWebServer().use { server ->

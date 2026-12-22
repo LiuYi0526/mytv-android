@@ -2,7 +2,6 @@ package top.yogiczy.mytv.core.data.network
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.Call
@@ -11,20 +10,14 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody
-import okhttp3.internal.closeQuietly
 import java.io.IOException
 import kotlin.coroutines.resumeWithException
 
-@OptIn(ExperimentalCoroutinesApi::class)
 suspend fun Call.await(): Response = suspendCancellableCoroutine { continuation ->
     enqueue(
         object : Callback {
             override fun onResponse(call: Call, response: Response) {
-                continuation.resume(response) {
-                    if (response.body != null) {
-                        response.closeQuietly()
-                    }
-                }
+                continuation.resume(response) { _, undelivered, _ -> undelivered.close() }
             }
 
             override fun onFailure(call: Call, e: IOException) {
@@ -45,7 +38,7 @@ suspend fun Call.await(): Response = suspendCancellableCoroutine { continuation 
 suspend fun <T> String.request(
     builder: (Request.Builder) -> Request.Builder = { it -> it },
     action: suspend CoroutineScope.(ResponseBody) -> T,
-) = request(builder) { response, _ -> response.body?.let { action(it) } }
+) = request(builder) { response, _ -> action(response.body) }
 
 suspend fun <T> String.request(
     builder: (Request.Builder) -> Request.Builder = { it -> it },

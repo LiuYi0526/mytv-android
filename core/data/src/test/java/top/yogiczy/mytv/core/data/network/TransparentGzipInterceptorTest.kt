@@ -34,13 +34,13 @@ class TransparentGzipInterceptorTest {
                 assertNull(response.header("Content-Length"))
                 assertNotNull(response.header("Content-Range"))
                 assertTrue(response.header("Content-Range")!!.substringAfterLast('/').toLong() < text.length)
-                assertEquals(text, response.body!!.string())
+                assertEquals(text, response.body.string())
             }
             OkHttpClient.Builder().addInterceptor(TransparentGzipInterceptor()).build()
                 .newCall(request).execute().use { response ->
                     assertNull(response.header("Content-Range"))
                     assertNull(response.header("Content-Encoding"))
-                    assertEquals(text, response.body!!.string())
+                    assertEquals(text, response.body.string())
                 }
         }
     }
@@ -58,7 +58,7 @@ class TransparentGzipInterceptorTest {
                 .addNetworkInterceptor(PlaybackCookieInterceptor(PlaybackCookieJar())).build()
             client.newCall(Request.Builder().url(server.url("/entry"))
                 .header("User-Agent", "replay-player").build()).execute().use {
-                assertEquals(text, it.body!!.string())
+                assertEquals(text, it.body.string())
                 assertNull(it.header("Content-Range"))
             }
             server.takeRequest()
@@ -81,7 +81,7 @@ class TransparentGzipInterceptorTest {
                 client.newCall(request).execute().use {
                     assertEquals("bytes 0-3/10", it.header("Content-Range"))
                     assertEquals("4", it.header("Content-Length"))
-                    assertEquals("test", it.body!!.string())
+                    assertEquals("test", it.body.string())
                 }
             }
         }

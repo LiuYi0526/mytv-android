@@ -101,7 +101,7 @@ class HttpBasicAuthTest {
         val result = "$authenticatedBaseUrl/protected".request { response, request ->
             assertTrue(request.url.username.isEmpty())
             assertTrue(request.url.password.isEmpty())
-            response.body!!.string()
+            response.body.string()
         }
         assertEquals("authenticated", result)
         assertEquals(listOf("/protected" to authorization), requests)
