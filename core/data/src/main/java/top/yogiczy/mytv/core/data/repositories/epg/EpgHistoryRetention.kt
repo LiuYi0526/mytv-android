@@ -11,11 +11,28 @@ import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeList
 class EpgHistoryRetention(
     days: Int,
     private val now: Long = System.currentTimeMillis(),
-    zone: ZoneId = ZoneId.systemDefault(),
+    private val zone: ZoneId = ZoneId.systemDefault(),
 ) {
-    private val dayCount = days.coerceIn(DAYS)
+    internal val dayCount = days.coerceIn(DAYS)
     private val cutoff = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         .minusDays(dayCount.toLong()).atStartOfDay(zone).toInstant().toEpochMilli()
+
+    // Schedules are sorted. Report local start dates without traversing every programme again.
+    internal fun summary(channels: List<Epg>): String {
+        var first = Long.MAX_VALUE
+        var last = Long.MIN_VALUE
+        var count = 0
+        for (epg in channels) {
+            val programmes = epg.programmeList
+            if (programmes.isEmpty()) continue
+            count += programmes.size
+            first = minOf(first, programmes.first().startAt)
+            last = maxOf(last, programmes.last().startAt)
+        }
+        if (count == 0) return "0 条"
+        fun date(time: Long) = Instant.ofEpochMilli(time).atZone(zone).toLocalDate()
+        return "$count 条 (${date(first)} 至 ${date(last)})"
+    }
 
     fun trim(guide: EpgList): EpgList {
         var changed = false

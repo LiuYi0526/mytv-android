@@ -21,15 +21,20 @@ import kotlin.time.measureTime
 /**
  * 节目单获取
  */
-class EpgRepository(
+class EpgRepository private constructor(
     private val source: EpgSource,
-    private val pastDays: Int = EpgHistoryRetention.DEFAULT_DAYS,
-) :
-    FileCacheRepository(source.cacheFileName(PARSED_CACHE_EXTENSION)) {
+    private val pastDays: Int,
+    guideFile: File,
+) : FileCacheRepository(guideFile.absolutePath, isFullPath = true) {
+    constructor(source: EpgSource, pastDays: Int = EpgHistoryRetention.DEFAULT_DAYS) :
+        this(source, pastDays, EpgGuideStorage.resolve(source))
 
     private val log = Logger.create("EpgRepository")
     private val xmlCache = File(Globals.cacheDir, source.cacheFileName("xml"))
-    private val cache = EpgCacheStore(File(Globals.cacheDir, source.cacheFileName(PARSED_CACHE_EXTENSION)))
+    private val cache = EpgCacheStore(
+        guideFile,
+        projectionPath = File(Globals.cacheDir, source.cacheFileName("$PARSED_CACHE_EXTENSION.projection")),
+    )
 
     suspend fun getCachedGuide(
         refreshHour: Int,
@@ -48,7 +53,10 @@ class EpgRepository(
         logParseStages: Boolean,
     ): EpgRefreshResult {
         onProgress(EpgUpdateProgress())
-        val pendingXml = lazy { File.createTempFile("epg-", ".xml.tmp", xmlCache.parentFile) }
+        val pendingXml = lazy {
+            xmlCache.parentFile?.mkdirs()
+            File.createTempFile("epg-", ".xml.tmp", xmlCache.parentFile)
+        }
         try {
             val result = download(previous, pendingXml, onProgress)
                 ?: (if (previous != null) download(null, pendingXml, onProgress) else null)
@@ -161,13 +169,16 @@ class EpgRepository(
     }
 
     override suspend fun clearCache() {
-        cache.clear { xmlCache.delete() }
+        cache.clear {
+            EpgGuideStorage.clearLegacy(source)
+            xmlCache.delete()
+        }
     }
 
     companion object {
         // v2 discarded XMLTV descriptions. Reparse once rather than showing a
         // description-less cache until the next scheduled refresh.
         internal const val PARSED_CACHE_EXTENSION = "v3.json"
-        suspend fun clearAllCache() = EpgCacheStore.clearDirectory(EpgSource.cacheDir)
+        suspend fun clearAllCache() = EpgCacheStore.clearDirectories(EpgSource.cacheDir, EpgSource.guideDir)
     }
 }

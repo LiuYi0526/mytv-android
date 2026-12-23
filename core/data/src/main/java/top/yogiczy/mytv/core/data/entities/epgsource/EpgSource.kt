@@ -24,7 +24,8 @@ data class EpgSource(
         "${cacheDir.name}/epg_source_${hashCode().toUInt().toString(16)}.$ext"
 
     companion object {
-        val cacheDir by lazy { File(Globals.cacheDir, "epg_source_cache") }
+        val cacheDir get() = File(Globals.cacheDir, "epg_source_cache")
+        val guideDir get() = File(Globals.noBackupDir, cacheDir.name)
 
         val EXAMPLE = EpgSource(
             name = "测试节目单1",

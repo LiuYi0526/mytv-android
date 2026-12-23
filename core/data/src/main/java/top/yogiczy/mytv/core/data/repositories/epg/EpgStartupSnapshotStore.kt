@@ -127,7 +127,7 @@ object EpgStartupSnapshotStore {
     ): EpgList? = mutex.withLock {
         withContext(Dispatchers.IO) {
             if (iptvSourceUrl.isBlank() || sources.isEmpty()) return@withContext null
-            val currentStamps = sources.map { sourceStamp(cacheDir, it) }
+            val currentStamps = sources.map { sourceStamp(it) }
             if (currentStamps.none { it.exists }) return@withContext null
             val snapshotFile = AtomicFile(File(File(cacheDir, "epg_source_cache"), SNAPSHOT_FILE_NAME))
             val snapshot = try {
@@ -159,7 +159,7 @@ object EpgStartupSnapshotStore {
     ) = mutex.withLock {
         withContext(Dispatchers.IO) {
             if (iptvSourceUrl.isBlank() || sources.isEmpty()) return@withContext
-            val stamps = sources.map { sourceStamp(cacheDir, it) }
+            val stamps = sources.map { sourceStamp(it) }
             if (stamps.none { it.exists }) return@withContext
             val hot = buildHotGuide(guide, priorityChannels, now)
             val dir = File(cacheDir, "epg_source_cache")
@@ -191,9 +191,9 @@ object EpgStartupSnapshotStore {
         }
     }
 
-    private fun sourceStamp(cacheDir: File, source: EpgSource): SourceStamp {
+    private fun sourceStamp(source: EpgSource): SourceStamp {
         val relative = source.cacheFileName(EpgRepository.PARSED_CACHE_EXTENSION)
-        val file = File(cacheDir, relative)
+        val file = EpgGuideStorage.resolve(source)
         val atomic = AtomicFile(file)
         return try {
             atomic.openRead().use {

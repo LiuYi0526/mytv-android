@@ -67,6 +67,7 @@ import top.yogiczy.mytv.core.data.repositories.epg.EpgStartupSnapshotStore
 import top.yogiczy.mytv.core.data.repositories.epg.EpgUpdateProgress
 import top.yogiczy.mytv.core.data.repositories.iptv.IptvRepository
 import top.yogiczy.mytv.core.data.utils.Globals
+import top.yogiczy.mytv.core.data.utils.Logger
 import top.yogiczy.mytv.core.data.utils.SP
 import top.yogiczy.mytv.tv.ui.material.SnackbarData
 import top.yogiczy.mytv.tv.ui.material.SnackbarUIState
@@ -129,6 +130,105 @@ class EpgStartupCacheTest {
                     }
                 }
             }
+        }
+    }
+
+    @Test fun legacyGuideAndValidationMigrateWithoutRewritingOrDownloading() = runBlocking {
+        withValidatedGuide { server, repository, cache, raw ->
+            server.setReply(xml("Legacy").toByteArray(), headers = mapOf("ETag" to "\"legacy\""))
+            repository.refreshGuide()
+            val bytes = cache.readBytes()
+            val modified = cache.lastModified()
+            val legacy = File(EpgSource.cacheDir, cache.name)
+            assertTrue(cache.renameTo(legacy))
+            assertTrue(validationFile(cache).renameTo(validationFile(legacy)))
+
+            val reopened = EpgRepository(server.source)
+            val cached = requireNotNull(reopened.getCachedGuide(0) { it })
+            assertEquals("Legacy", cached.guide.title())
+            assertTrue(cached.hasHttpValidator)
+            assertFalse(legacy.exists())
+            assertFalse(validationFile(legacy).exists())
+            assertEquals(modified, cache.lastModified())
+            assertArrayEquals(bytes, cache.readBytes())
+            assertEquals(1, server.requests.get())
+            assertTrue(raw.isFile)
+            server.setReply(status = 304)
+            assertEquals("Legacy", reopened.getEpgList(displayed = cached, checkHttpOnStartup = true).title())
+            assertEquals("\"legacy\"", server.lastRequest["if-none-match"])
+        }
+    }
+
+    @Test fun legacyAtomicBackupSurvivesTemporaryFileEvictionAndMergesHistory() = runBlocking {
+        withValidatedGuide { server, repository, cache, raw ->
+            val history = programmeXml("Previous", today.minusDays(2))
+            server.setReply(xml("Old", history).toByteArray())
+            repository.refreshGuide()
+            val legacy = File(EpgSource.cacheDir, cache.name)
+            assertTrue(cache.renameTo(File(legacy.path + ".bak")))
+            legacy.writeText("{")
+            val migrated = EpgRepository(server.source)
+            val before = requireNotNull(migrated.getCachedGuide(0, selectionKey = "test") { it })
+            assertEquals(2, before.guide.single().programmeList.size)
+            withTimeout(5_000) { while (!projectionFile(cache).isFile) delay(10) }
+            assertTrue(projectionFile(cache).delete())
+            assertTrue(raw.delete())
+            assertFalse(legacy.exists())
+            assertFalse(File(legacy.path + ".bak").exists())
+            val reopened = EpgRepository(server.source)
+            assertEquals(before.guide, requireNotNull(reopened.getCachedGuide(0) { it }).guide)
+            server.setReply(xml("New").toByteArray())
+            val merged = reopened.refreshGuide().guide.single()
+            assertEquals(listOf("Previous", "New"), merged.programmeList.map { it.title })
+            val diagnostic = Logger.history.last { it.message.startsWith("历史节目合并 [${cache.name}]") }.message
+            assertTrue(diagnostic, diagnostic.contains("旧缓存 2 条"))
+            assertTrue(diagnostic, diagnostic.contains("新下载 1 条"))
+            assertTrue(diagnostic, diagnostic.contains("已写入 2 条 (${today.minusDays(2)} 至 $today)"))
+            assertFalse(diagnostic.contains(server.url))
+            legacy.writeText("stale")
+            reopened.clearCache()
+            assertFalse(cache.exists())
+            assertFalse(legacy.exists())
+            assertNull(EpgRepository(server.source).getCachedGuide(0) { it })
+        }
+    }
+
+    @Test fun corruptHistoryLogsFailureWithoutExposingContentAndRecovers() = runBlocking {
+        withValidatedGuide { server, repository, cache, _ ->
+            cache.writeText("broken-private-content")
+            server.setReply(xml("Repaired").toByteArray())
+            assertEquals("Repaired", repository.refreshGuide().guide.title())
+            val failure = Logger.history.last { it.message.startsWith("节目单主缓存解析失败 [${cache.name}]") }
+            assertFalse(failure.message.contains("broken-private-content"))
+            assertNull(failure.cause)
+            assertEquals("Repaired", requireNotNull(repository.getCachedGuide(0) { it }).guide.title())
+        }
+    }
+
+    @Test fun rollingThreeDayXmlRetainsSevenPreviousDaysAfterReopening() = runBlocking {
+        withValidatedGuide { server, repository, _, _ ->
+            fun guide(day: LocalDate) = buildString {
+                append("""<tv><channel id="i-cable_110"><display-name>110 直播新聞台 *</display-name></channel>""")
+                for (offset in -1L..1L) {
+                    val date = day.plusDays(offset)
+                    for (hour in 0..20 step 4) {
+                        val start = xmlTime(date, hour)
+                        val stop = if (hour == 20) xmlTime(date.plusDays(1), 0) else xmlTime(date, hour + 4)
+                        append("""<programme channel="i-cable_110" start="$start" stop="$stop"><title>$date-$hour</title></programme>""")
+                    }
+                }
+                append("</tv>")
+            }
+            for (daysAgo in 7L downTo 0L) {
+                server.setReply(guide(today.minusDays(daysAgo)).toByteArray())
+                repository.refreshGuide()
+            }
+            val reopened = EpgRepository(server.source)
+            val cached = requireNotNull(reopened.getCachedGuide(0) { it }).guide.single()
+            val expected = (-7L..1L).flatMap { day ->
+                (0..20 step 4).map { hour -> "${today.plusDays(day)}-$hour" }
+            }
+            assertEquals(expected, cached.programmeList.map { it.title })
         }
     }
 
@@ -722,7 +822,7 @@ class EpgStartupCacheTest {
         GuideServer("").use { server ->
             val source = server.source
             val repository = EpgRepository(source)
-            val cache = File(Globals.cacheDir, source.cacheFileName("v3.json"))
+            val cache = File(Globals.noBackupDir, source.cacheFileName("v3.json"))
             val raw = File(Globals.cacheDir, source.cacheFileName("xml"))
             server.respond()
             try {
@@ -739,7 +839,7 @@ class EpgStartupCacheTest {
 
     private fun validationFile(cache: File) = File(cache.path + ".validation")
 
-    private fun projectionFile(cache: File) = File(cache.path + ".projection")
+    private fun projectionFile(cache: File) = File(EpgSource.cacheDir, cache.name + ".projection")
 
     private fun expireValidation(cache: File, downloadedDaysAgo: Long? = null) {
         val file = validationFile(cache)
@@ -821,7 +921,7 @@ class EpgStartupCacheTest {
         val fallbackSource = fallback?.let { EpgSource("EPG fallback $suffix", it.url) }
         val sources = listOfNotNull(source, fallbackSource)
         val repositories = sources.map { EpgRepository(it) }
-        val cache = File(Globals.cacheDir, source.cacheFileName("v3.json"))
+        val cache = File(Globals.noBackupDir, source.cacheFileName("v3.json"))
         val playlist = File.createTempFile("epg-startup-", ".m3u", Globals.fileDir).apply {
             writeText("#EXTM3U\n#EXTINF:-1 tvg-id=\"test\",Test channel\nhttps://example.test/live.m3u8\n")
         }
@@ -837,7 +937,7 @@ class EpgStartupCacheTest {
                 }
             }
             if (fallbackSource != null) {
-                val fallbackCache = File(Globals.cacheDir, fallbackSource.cacheFileName("v3.json"))
+                val fallbackCache = File(Globals.noBackupDir, fallbackSource.cacheFileName("v3.json"))
                 EpgCacheStore(fallbackCache).getOrRefresh { EpgParser.fromXml(xml("Fallback guide").byteInputStream()) }
             }
             val (viewModel, jobs) = withContext(Dispatchers.Main) {

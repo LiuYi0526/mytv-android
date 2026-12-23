@@ -2,6 +2,7 @@ package top.yogiczy.mytv.core.data.repositories.epg
 
 import android.util.AtomicFile
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
@@ -32,10 +33,14 @@ import top.yogiczy.mytv.core.data.utils.Logger
 
 /** Stream the existing v3 cache format without allocating a whole-guide string. */
 @OptIn(ExperimentalSerializationApi::class)
-class EpgCacheStore(private val file: File, private val json: Json = Globals.json) {
+class EpgCacheStore(
+    private val file: File,
+    private val json: Json = Globals.json,
+    projectionPath: File = File(file.path + ".projection"),
+) {
     private val atomicFile = AtomicFile(file)
     private val validationFile = AtomicFile(File(file.path + ".validation"))
-    private val projectionFile = AtomicFile(File(file.path + ".projection"))
+    private val projectionFile = AtomicFile(projectionPath)
     private val access = synchronized(caches) { caches.getOrPut(file.absolutePath) { Access() } }
 
     class CachedGuide internal constructor(
@@ -134,8 +139,12 @@ class EpgCacheStore(private val file: File, private val json: Json = Globals.jso
             }
 
             var history = emptyList<Epg>()
+            var previousSummary = "无"
             fun collectHistory() {
-                if (retention != null) history = readGuide()?.let(retention::historyFrom).orEmpty()
+                if (retention == null) return
+                val previous = readGuide(forMerge = true) ?: return
+                previousSummary = retention.summary(previous)
+                history = retention.historyFrom(previous)
             }
 
             var result = refresh(validators, ::collectHistory)
@@ -180,6 +189,13 @@ class EpgCacheStore(private val file: File, private val json: Json = Globals.jso
             val updatedStamp = checkNotNull(guideStamp()) { "保存节目单缓存失败" }
             if (result.validators?.canValidate == true) {
                 writeValidation(Validation(updatedStamp, System.currentTimeMillis(), result.validators))
+            }
+            if (retention != null) {
+                log.i(
+                    "历史节目合并 [${file.name}] 保留 ${retention.dayCount} 天，旧缓存 $previousSummary，" +
+                        "可参与合并 ${retention.summary(history)}，新下载 ${retention.summary(result.guide)}，" +
+                        "已写入 ${retention.summary(fresh)}",
+                )
             }
             val selected = checkNotNull(readSelection(updatedStamp, selectionKey, select, fresh))
             cachedGuide(selected, updatedStamp, result.validators)
@@ -278,7 +294,9 @@ class EpgCacheStore(private val file: File, private val json: Json = Globals.jso
         access.projectionJob = projectionScope.launch {
             try {
                 // Encode and sync a separate file without holding up cache readers.
-                val pending = File.createTempFile("epg-projection-", ".tmp", file.parentFile)
+                val directory = checkNotNull(projectionFile.baseFile.parentFile)
+                directory.mkdirs()
+                val pending = File.createTempFile("epg-projection-", ".tmp", directory)
                 try {
                     val writing = measureTime {
                         pending.outputStream().use { output ->
@@ -316,12 +334,24 @@ class EpgCacheStore(private val file: File, private val json: Json = Globals.jso
         }
     }
 
-    private fun readGuide(): EpgList? = try {
-        atomicFile.openRead().buffered().use { json.decodeFromStream<EpgList>(it) }
-            .takeIf { it.hasProgrammes() }
-    } catch (_: IOException) {
+    private fun readGuide(forMerge: Boolean = false): EpgList? = try {
+        val guide = atomicFile.openRead().buffered().use { json.decodeFromStream<EpgList>(it) }
+        if (guide.hasProgrammes()) guide else {
+            log.w("节目单主缓存没有节目 [${file.name}]")
+            null
+        }
+    } catch (e: IOException) {
+        if (e is FileNotFoundException && !file.exists() && !File(file.path + ".bak").exists()) {
+            if (forMerge) log.i("未找到旧节目单主缓存 [${file.name}]")
+        } else {
+            log.w("读取节目单主缓存失败 [${file.name}] ${e.javaClass.simpleName}")
+            // Do not overwrite possibly recoverable history on transient storage failures.
+            if (forMerge) throw e
+        }
         null
-    } catch (_: SerializationException) {
+    } catch (e: SerializationException) {
+        // Decoder messages can contain guide content. A fresh valid guide can repair a corrupt cache.
+        log.w("节目单主缓存解析失败 [${file.name}] ${e.javaClass.simpleName}，${file.length()} 字节")
         null
     }
 
@@ -335,8 +365,8 @@ class EpgCacheStore(private val file: File, private val json: Json = Globals.jso
         private val projectionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
         private val projectionCommitLock = Any()
 
-        internal suspend fun clearDirectory(directory: File) = withContext(Dispatchers.IO) {
-            synchronized(projectionCommitLock) { directory.deleteRecursively() }
+        internal suspend fun clearDirectories(vararg directories: File) = withContext(Dispatchers.IO) {
+            synchronized(projectionCommitLock) { directories.forEach { it.deleteRecursively() } }
         }
     }
 }

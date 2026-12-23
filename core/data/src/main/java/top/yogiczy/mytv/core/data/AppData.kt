@@ -11,6 +11,7 @@ object AppData {
     fun init(context: Context) {
         Globals.cacheDir = context.cacheDir
         Globals.fileDir = context.filesDir
+        Globals.noBackupDir = context.noBackupFilesDir
         Globals.nativeLibraryDir = File(context.applicationInfo.nativeLibraryDir)
         Globals.resources = context.resources
         Globals.deviceName = runCatching {
