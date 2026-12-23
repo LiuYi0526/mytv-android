@@ -50,9 +50,10 @@ class PlaybackReloadSourceTest {
         val source = InstrumentationRegistry.getArguments().getString("reloadLiveUrl")
         assumeTrue("Pass reloadLiveUrl", !source.isNullOrBlank())
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        val start = (System.currentTimeMillis() - 30_000) / 1_000 * 1_000
-        val first = EpgProgramme(start, start + 10_000, "第一档")
-        val next = EpgProgramme(start + 10_000, start + 3_600_000, "后续节目")
+        val boundary = InstrumentationRegistry.getArguments().getString("reloadBoundaryAt")?.toLong()
+        val start = boundary?.minus(20_000) ?: ((System.currentTimeMillis() - 30_000) / 1_000 * 1_000)
+        val first = EpgProgramme(start, boundary ?: (start + 10_000), "第一档")
+        val next = EpgProgramme(first.endAt, start + 3_600_000, "后续节目")
         val line = ChannelLine(requireNotNull(source))
         val channel = Channel(name = "连续时移测试", groupName = "临时测试", index = 0,
             lineList = ChannelLineList(listOf(line)))
@@ -95,13 +96,17 @@ class PlaybackReloadSourceTest {
             }
             assertTrue("Initial near-live recording timed out", ready.await(30, TimeUnit.SECONDS))
             assertNull(error.get())
-            repeat(14) { step ->
+            repeat(if (boundary == null) 14 else 7) { step ->
                 Thread.sleep(5_000)
                 assertNull("Continuous recording failed at ${(step + 1) * 5}s", error.get())
                 Log.i("PlaybackContinuationTest", "seconds=${(step + 1) * 5}, offset=${position.get() - start}, windows=${requestStarts.size}")
             }
             assertTrue("The source never completed its finite window", firstEnd.get() != Long.MIN_VALUE)
             assertTrue("No automatic request for the next window", requestStarts.size >= 2)
+            if (boundary != null) {
+                assertEquals(boundary, firstEnd.get())
+                assertTrue(requestStarts.contains(SimpleDateFormat("yyyyMMddHHmmss", Locale.ROOT).format(java.util.Date(boundary))))
+            }
             assertTrue("Playback did not progress beyond the first window", position.get() >= firstEnd.get() + 5_000)
             main {
                 assertEquals(next, state.currentPlaybackEpgProgramme)
@@ -189,7 +194,7 @@ class PlaybackReloadSourceTest {
                 assertNotNull("No new manifest request for the requested position", actual)
                 val actualEnd = Uri.parse(actual!!).getQueryParameter("playseek")!!.substringAfter('-')
                 val requestEnd = SimpleDateFormat("yyyyMMddHHmmss", Locale.ROOT).parse(actualEnd)!!.time
-                assertTrue("Request must end at invocation time instead of EPG end", requestEnd in issuedAt - 1_000..System.currentTimeMillis())
+                assertEquals("A seek in the archive must preserve the programme end", programme.endAt, requestEnd)
                 assertTrue("Playback clock is not at the requested time: ${position.get() - target}",
                     position.get() in target - 5_000..target + 15_000)
                 main {

@@ -42,6 +42,7 @@ import androidx.media3.exoplayer.drm.MediaDrmCallback
 import androidx.media3.exoplayer.drm.ExoMediaDrm
 import java.util.UUID
 import androidx.media3.exoplayer.drm.LocalMediaDrmCallback
+import androidx.media3.exoplayer.hls.HlsManifest
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
@@ -478,7 +479,7 @@ class Media3VideoPlayer(
                 }
             }
         }?.let {
-            SampleStatsMediaSource(it, ::subtitlePreviewFor)
+            SampleStatsMediaSource(it, ::subtitlePreviewFor, playbackRange)
         }
         statsSource = mediaSource
 
@@ -534,7 +535,7 @@ class Media3VideoPlayer(
         }
         pendingPlaybackPositionAt = null
         playbackPositionAt = range.absolutePosition(position, window.startAtOrNull())
-        videoPlayer.seekTo(position)
+        if (videoPlayer.currentPosition != position) videoPlayer.seekTo(position)
         videoPlayer.playWhenReady = playbackShouldPlay
     }
 
@@ -594,9 +595,6 @@ class Media3VideoPlayer(
             }
         }
 
-        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
-            applyPendingPlaybackPosition()
-        }
         override fun onVideoSizeChanged(videoSize: VideoSize) {
             triggerResolution(videoSize.width, videoSize.height)
         }
@@ -681,6 +679,8 @@ class Media3VideoPlayer(
                 triggerError(null)
                 triggerBuffering(true)
             } else if (playbackState == Player.STATE_READY) {
+                // Wait for the first prepared period. A seek during placeholder resolution
+                // can still be overridden by Media3 before the tracks are selected.
                 applyPendingPlaybackPosition()
                 if (playbackUnavailable || pendingPlaybackPositionAt != null) return
                 triggerReady()
@@ -717,11 +717,18 @@ class Media3VideoPlayer(
                     val window = playbackWindow()
                     val endPosition = window?.durationMs?.takeIf { it != C.TIME_UNSET && it >= 0 }
                         ?: videoPlayer.currentPosition
-                    playbackPositionAt = playbackRange!!.absolutePosition(endPosition, window?.startAtOrNull())
-                    if (playbackRange!!.continuous) {
+                    val range = playbackRange!!
+                    val actualEnd = range.absolutePosition(endPosition, window?.startAtOrNull())
+                    playbackPositionAt = actualEnd
+                    if (range.continuous) {
                         playbackEnded = true
                         cancelPlaybackMonitoring()
-                        val position = playbackPositionAt ?: playbackRange!!.sourceStartAt
+                        val playlist = (videoPlayer.currentManifest as? HlsManifest)?.mediaPlaylist
+                        val position = if (playlist != null && playlist.hasEndTag) {
+                            range.continuationAt(actualEnd, playlist.tags, playlist.segments.size,
+                                (playlist.segments.lastOrNull()?.durationUs ?: 0L) / 1_000L)
+                        } else actualEnd
+                        playbackPositionAt = position
                         triggerCurrentPosition(position)
                         triggerPlaybackWindowEnded(position)
                     } else finishPlayback(playbackPositionAt)

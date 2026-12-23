@@ -247,7 +247,14 @@ class PlaybackContinuationTest {
                 f.state.playProgrammeFromStart(target)
                 assertEquals(yesterday, f.state.currentPlaybackEpgProgramme)
                 assertEquals(yesterday.startAt, f.engine.range!!.sourceStartAt)
-                assertTrue(f.engine.line.url.contains("playseek=20261110230000-20261111003000"))
+                assertTrue(f.engine.line.url.contains("playseek=20261110230000-20261111000000"))
+            }
+            val count = f.engine.prepares
+            main { f.engine.end(midnight) }
+            awaitPrepare(f, count + 1)
+            main {
+                assertEquals(today, f.state.currentPlaybackEpgProgramme)
+                assertTrue(f.engine.line.url.contains("playseek=20261111000000-20261111003000"))
             }
         }
     }

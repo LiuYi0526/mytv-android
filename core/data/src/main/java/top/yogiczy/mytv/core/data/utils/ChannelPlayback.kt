@@ -32,7 +32,7 @@ object ChannelPlayback {
 
     data class ReloadRequest(val line: ChannelLine, val range: PlaybackRange)
 
-    /** Request recorded content up to now using the M3U rule, retaining the programme timeline separately. */
+    /** Finished programmes have a finite archive. An in-progress programme can only run up to now. */
     fun reloadRequest(
         originalLine: ChannelLine,
         programme: PlaybackRange,
@@ -40,11 +40,14 @@ object ChannelPlayback {
         now: Long = System.currentTimeMillis(),
         timeZone: TimeZone = TimeZone.getDefault(),
         continuous: Boolean = false,
+        hasProgrammeEnd: Boolean = true,
     ): ReloadRequest? {
         if (now < programme.startAt) return null
         val target = targetAt.coerceIn(programme.startAt, if (continuous) now else minOf(programme.endAt, now))
         if ((!continuous && target >= programme.endAt) || target >= now) return null
-        val url = playbackUrl(originalLine, target, now, now, timeZone) ?: return null
+        // A continuous seek may already be beyond the supplied programme.
+        val requestEnd = if (hasProgrammeEnd && target < programme.endAt) minOf(programme.endAt, now) else now
+        val url = playbackUrl(originalLine, target, requestEnd, now, timeZone) ?: return null
         return ReloadRequest(originalLine.resolveHttpOptions().copy(url = url), PlaybackRange(programme.startAt, programme.endAt, target, continuous))
     }
 

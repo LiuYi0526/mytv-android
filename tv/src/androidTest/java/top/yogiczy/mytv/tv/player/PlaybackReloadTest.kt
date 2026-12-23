@@ -137,12 +137,11 @@ class PlaybackReloadTest {
         assertEquals(line.url, engine.line.url)
     }
 
-    @Test fun initialReplayRequestsUntilNowWhileKeepingTheSelectedProgrammeEnd() = isolated { state, _, engine, _ ->
-        val before = System.currentTimeMillis()
+    @Test fun initialReplayRequestsOnlyTheSelectedFinishedProgramme() = isolated(programme.endAt + 60_000) { state, _, engine, _ ->
         state.changeCurrentChannel(channel, 0, programme)
         val encodedEnd = engine.line.url.substringAfter("playseek=").substringAfter('-')
         val requestEnd = SimpleDateFormat("yyyyMMddHHmmss", Locale.ROOT).parse(encodedEnd)!!.time
-        assertTrue(requestEnd in before - 1_000..System.currentTimeMillis())
+        assertEquals(programme.endAt, requestEnd)
         assertEquals(programme.endAt, engine.range!!.endAt)
     }
 

@@ -36,6 +36,7 @@ import top.yogiczy.mytv.core.data.media.PlaybackRange
 import top.yogiczy.mytv.core.data.utils.ChannelPlayback
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.Media3VideoPlayer
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.continuationAt
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
@@ -60,7 +61,8 @@ class ReplayMedia3Test {
         val end = requireNotNull(args.getString("replayEndAt")).toLong()
         val seconds = (args.getString("replayObserveSeconds")?.toInt() ?: 45).coerceIn(15, 90)
         val line = ChannelLine(requireNotNull(source))
-        val replayLine = line.copy(url = requireNotNull(ChannelPlayback.playbackUrl(line, start, end)))
+        val request = requireNotNull(ChannelPlayback.reloadRequest(
+            line, PlaybackRange(start, end), start, continuous = true))
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val ready = CountDownLatch(1)
         val error = AtomicReference<VideoPlayer.PlaybackException>()
@@ -88,7 +90,7 @@ class ReplayMedia3Test {
             player.onIsPlayingChanged { playing.set(it) }
             player.onCurrentPositionChanged { firstPosition.compareAndSet(Long.MAX_VALUE, it); position.set(it) }
             player.onError { if (it != null) { error.set(it); ready.countDown() } }
-            player.prepare(replayLine, PlaybackRange(start, end))
+            player.prepare(request.line, request.range)
         }
         try {
             assertTrue("Replay preparation timed out", ready.await(30, TimeUnit.SECONDS))
@@ -105,6 +107,9 @@ class ReplayMedia3Test {
                 }
                 assertNull("Replay failed after ${(step + 1) * 5}s: ${error.get()}", error.get())
             }
+            instrumentation.sendStatus(0, android.os.Bundle().apply {
+                putString("stream", "firstChunkMs=${firstChunk.get()}, startDeltaMs=${firstPosition.get() - start}, advancedMs=${position.get() - start}\n")
+            })
             assertTrue("First HLS request skipped the beginning: ${firstChunk.get()}", firstChunk.get() in 0..10_000)
             assertTrue("Replay started late: ${firstPosition.get() - start}", firstPosition.get() in start..start + 15_000)
             assertTrue("Replay stopped early", playing.get() && position.get() - previousPosition >= 3_000)
@@ -148,6 +153,32 @@ class ReplayMedia3Test {
         }
         Thread.sleep(650)
         assertTrue(position.get() in start + 240_000..start + 242_000)
+    }
+
+    @Test fun datedSegmentsReachProgrammeEndDespiteRoundedDurationsButPartialWindowsStayPartial() {
+        val start = 1_767_225_600_000L
+        val end = start + 5_400_000
+        val range = PlaybackRange(start, end, continuous = true)
+        val actual = start + 5_128_000
+        val tag = "#EXT-X-PROGRAM-DATE-TIME:2026-01-01T01:29:50Z"
+        assertEquals(end, range.continuationAt(actual, listOf(tag), 1, 9_000))
+        assertEquals(actual, range.continuationAt(actual, listOf(tag), 2, 9_000))
+        assertEquals(actual, range.continuationAt(actual, listOf(tag.replace("29:50", "25:50")), 1, 9_000))
+        assertEquals(actual, range.continuationAt(actual, emptyList(), 0, 0))
+    }
+
+    @Test fun timeshiftAtWindowZeroDoesNotInheritTheLiveDefault() = withPlayer { player, windowStart ->
+        val ready = CountDownLatch(1)
+        val position = AtomicLong()
+        main {
+            player.onReady { ready.countDown() }
+            player.onCurrentPositionChanged { position.set(it) }
+            player.prepare(ChannelLine("https://example.test/archive.m3u8"),
+                PlaybackRange(windowStart - 600_000, windowStart + 7_200_000, windowStart, continuous = true))
+        }
+        assertTrue(ready.await(8, TimeUnit.SECONDS))
+        Thread.sleep(650)
+        assertTrue("Started at live edge: ${position.get() - windowStart}", position.get() in windowStart..windowStart + 3_000)
     }
 
     @Test fun dynamicReplayUsesProgrammeStartAndAbsoluteSeekWhileLiveKeepsDefaultPosition() = withPlayer { player, windowStart ->

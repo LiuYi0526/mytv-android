@@ -26,6 +26,7 @@ import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLineList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelSubtitleSelection
+import top.yogiczy.mytv.core.data.entities.epg.EpgDisplaySchedule
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.displayGuide
@@ -314,9 +315,7 @@ class MainContentState(
         val selectedLineIdx = getLineIdx(channel.lineList, lineIdx)
         val selectedLine = channel.lineList.getOrNull(selectedLineIdx) ?: return
         val playbackRequest = if (playbackEpgProgramme != null) {
-            ChannelPlayback.reloadRequest(selectedLine,
-                PlaybackRange(playbackEpgProgramme.startAt, playbackEpgProgramme.endAt), playbackEpgProgramme.startAt,
-                now = nowProvider(), continuous = true)
+            playbackEpgProgramme.archiveRequest(selectedLine, playbackEpgProgramme.startAt)
                 ?: run {
                     Snackbar.show("无法生成回看地址，请检查直播源的回看配置")
                     return
@@ -459,10 +458,14 @@ class MainContentState(
         return EpgProgramme(start, maxOf(start + 1, position + 1, nowProvider()), "时移播放")
     }
 
+    private fun EpgProgramme.archiveRequest(line: ChannelLine, position: Long) =
+        ChannelPlayback.reloadRequest(line, PlaybackRange(startAt, endAt), position,
+            now = nowProvider(), continuous = true,
+            hasProgrammeEnd = title != "时移播放" && !EpgDisplaySchedule.isPlaceholderTitle(title))
+
     private fun reloadPlaybackAt(position: Long, shouldPlay: Boolean, fallback: EpgProgramme? = currentPlaybackEpgProgramme): Boolean {
         val programme = programmeAt(position, fallback)
-        val request = ChannelPlayback.reloadRequest(currentChannelLine,
-            PlaybackRange(programme.startAt, programme.endAt), position, now = nowProvider(), continuous = true) ?: return false
+        val request = programme.archiveRequest(currentChannelLine, position) ?: return false
         val displayMode = videoPlayerState.displayMode
         if (playbackSessionStartAt == null) playbackSessionStartAt = programme.startAt
         _currentPlaybackEpgProgramme = programme

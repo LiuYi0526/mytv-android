@@ -20,7 +20,7 @@ class ChannelPlaybackTest {
             httpUserAgent = "custom-UA", manifestType = "hls", licenseType = "clearkey", licenseKey = "key")
         val now = end + 600_000
         val request = requireNotNull(ChannelPlayback.reloadRequest(line, PlaybackRange(start, end), start + 600_000, now, zone))
-        assertEquals("http://example.test/TVOD/1.m3u8?token=a%2Bb==&playseek=20260101081000-20260101084000", request.line.url)
+        assertEquals("http://example.test/TVOD/1.m3u8?token=a%2Bb==&playseek=20260101081000-20260101083000", request.line.url)
         assertEquals(line.copy(url = request.line.url), request.line)
         assertEquals(start, request.range.startAt)
         assertEquals(start + 600_000, request.range.sourceStartAt)
@@ -28,7 +28,7 @@ class ChannelPlaybackTest {
         assertEquals(end - start, request.range.durationMs)
         val again = requireNotNull(ChannelPlayback.reloadRequest(line, request.range, start + 300_000, now + 60_000, zone))
         assertEquals(1, Regex("playseek=").findAll(again.line.url).count())
-        assertTrue(again.line.url.contains("playseek=20260101080500-20260101084100"))
+        assertTrue(again.line.url.contains("playseek=20260101080500-20260101083000"))
     }
 
     @Test fun reloadUsesExplicitTemplateAndRejectsUnavailableHistory() {
@@ -41,19 +41,31 @@ class ChannelPlaybackTest {
         assertNull(ChannelPlayback.reloadRequest(line, range, start + 120_000, start + 60_000, zone))
     }
 
-    @Test fun reloadHonoursM3uFullUrlAndAppendTemplatesWithCurrentRequestEnd() {
+    @Test fun reloadHonoursProgrammeEndAndKeepsWallClockSeparate() {
         val now = end + 600_000
         val range = PlaybackRange(start, end)
         val target = start + 600_000
         val full = ChannelLine("http://example.test/PLTV/live", catchup = "default", pltv2tvod = false,
-            catchupSource = "https://archive.test/{b:10}/{e:10}?duration={duration}&fixed=keep")
+            catchupSource = "https://archive.test/{b:10}/{e:10}?duration={duration}&now={now:10}")
         val request = requireNotNull(ChannelPlayback.reloadRequest(full, range, target, now, zone))
-        assertEquals("https://archive.test/1767226200/1767228000?duration=1800&fixed=keep", request.line.url)
+        assertEquals("https://archive.test/1767226200/1767227400?duration=1200&now=1767228000", request.line.url)
         assertEquals(end, request.range.endAt)
         val append = full.copy(catchup = "append", catchupSource = "?startTime={b:10}&stopTime={e:10}&fixed=keep")
-        assertEquals("http://example.test/PLTV/live?startTime=1767226200&stopTime=1767228000&fixed=keep",
+        assertEquals("http://example.test/PLTV/live?startTime=1767226200&stopTime=1767227400&fixed=keep",
             ChannelPlayback.reloadRequest(append, range, target, now, zone)!!.line.url)
         assertFalse(request.line.url.contains("playseek"))
+    }
+
+    @Test fun continuousRequestsBoundFinishedProgrammesButNeverRequestFutureVideo() {
+        val line = ChannelLine("https://example.test/PLTV/1.m3u8")
+        fun request(now: Long) = requireNotNull(ChannelPlayback.reloadRequest(
+            line, PlaybackRange(start, end), start, now, zone, continuous = true))
+        assertTrue(request(end + 600_000).line.url.endsWith("20260101080000-20260101083000"))
+        assertTrue(request(end - 600_000).line.url.endsWith("20260101080000-20260101082000"))
+        assertTrue(request(end).range.continuous)
+        val withoutGuide = requireNotNull(ChannelPlayback.reloadRequest(line, PlaybackRange(start, end),
+            start, end + 600_000, zone, continuous = true, hasProgrammeEnd = false))
+        assertTrue(withoutGuide.line.url.endsWith("20260101080000-20260101084000"))
     }
 
     @Test fun continuousRequestsCanStartAfterTheOriginalProgrammeAndUseTheSameM3uTemplate() {

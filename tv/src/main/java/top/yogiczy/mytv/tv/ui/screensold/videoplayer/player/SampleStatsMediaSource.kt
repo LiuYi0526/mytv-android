@@ -5,6 +5,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.decoder.DecoderInputBuffer
 import androidx.media3.exoplayer.FormatHolder
@@ -15,12 +16,18 @@ import androidx.media3.exoplayer.source.WrappingMediaSource
 import androidx.media3.exoplayer.trackselection.ExoTrackSelection
 import androidx.media3.exoplayer.upstream.Allocator
 import androidx.media3.extractor.text.CueDecoder
+import top.yogiczy.mytv.core.data.media.PlaybackRange
 
 @OptIn(UnstableApi::class)
 internal class SampleStatsMediaSource(
     source: MediaSource,
     private val subtitlePreview: (SampleStatsMediaSource) -> ((List<String>) -> Unit)? = { null },
+    private val replay: PlaybackRange? = null,
 ) : WrappingMediaSource(source) {
+    override fun onChildSourceInfoRefreshed(newTimeline: Timeline) {
+        refreshSourceInfo(if (replay == null) newTimeline else ReplayTimeline(newTimeline, replay))
+    }
+
     @Volatile private var video: MeasuringStream? = null
     @Volatile private var audio: MeasuringStream? = null
 
