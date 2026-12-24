@@ -3,6 +3,8 @@ package top.yogiczy.mytv.tv.ui.screensold.epg.components
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
@@ -17,6 +19,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -31,6 +34,7 @@ import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import top.yogiczy.mytv.core.data.entities.epg.EpgMatchDetails
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.tv.ui.material.Drawer
 import top.yogiczy.mytv.tv.ui.material.DrawerPosition
@@ -46,6 +50,7 @@ internal fun EpgProgrammeDetailsPopup(
     programme: EpgProgramme?,
     onDismissRequest: () -> Unit,
     onUserAction: () -> Unit,
+    matchDetailsProvider: (() -> EpgMatchDetails)? = null,
 ) {
     val currentOnUserAction = rememberUpdatedState(onUserAction)
     LaunchedEffect(programme) {
@@ -68,14 +73,14 @@ internal fun EpgProgrammeDetailsPopup(
                 header = { Text("节目详情") },
                 onDismissRequest = onDismissRequest,
             ) {
-                EpgProgrammeDetailsContent(it, onDismissRequest)
+                EpgProgrammeDetailsContent(it, onDismissRequest, matchDetailsProvider?.invoke())
             }
         }
     }
 }
 
 @Composable
-private fun EpgProgrammeDetailsContent(programme: EpgProgramme, onClose: () -> Unit) {
+private fun EpgProgrammeDetailsContent(programme: EpgProgramme, onClose: () -> Unit, matchDetails: EpgMatchDetails?) {
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     val closeFocus = remember { FocusRequester() }
@@ -119,6 +124,19 @@ private fun EpgProgrammeDetailsContent(programme: EpgProgramme, onClose: () -> U
                 style = MaterialTheme.typography.labelLarge)
             if (description != null) {
                 Text(description, style = MaterialTheme.typography.bodyLarge)
+            }
+            if (matchDetails != null) {
+                Text("节目单匹配详情", style = MaterialTheme.typography.titleMedium)
+                Text(matchDetails.summary, style = MaterialTheme.typography.bodyMedium)
+                matchDetails.rows.forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(row.label, modifier = Modifier.width(104.dp), style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            row.value, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                            color = if (row.missed) Color(0xFFFFAB40) else Color.Unspecified,
+                        )
+                    }
+                }
             }
         }
         OutlinedButton(

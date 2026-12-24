@@ -17,6 +17,7 @@ import androidx.tv.material3.Text
 import kotlinx.collections.immutable.toPersistentList
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.epg.Epg
+import top.yogiczy.mytv.core.data.entities.epg.EpgMatchDetails
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeList
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeReserveList
@@ -46,6 +47,7 @@ fun EpgScreen(
     onEpgProgrammeReserve: (EpgProgramme) -> Unit = {},
     onClose: () -> Unit = {},
     focusOptimize: Boolean = true,
+    matchDetailsProvider: (() -> EpgMatchDetails)? = null,
 ) {
     val inputModeManager = LocalInputModeManager.current
     val focusOnEntry = remember { focusOptimize || inputModeManager.inputMode == InputMode.Keyboard }
@@ -73,6 +75,7 @@ fun EpgScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             EpgProgrammeItemList(
+                matchDetailsProvider = matchDetailsProvider,
                 modifier = Modifier.width(6.gridColumns()),
                 epgProgrammeListProvider = {
                     EpgProgrammeList(programDayGroup[displayedDay].orEmpty())

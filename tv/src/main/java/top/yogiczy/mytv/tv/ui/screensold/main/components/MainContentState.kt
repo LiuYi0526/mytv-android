@@ -25,7 +25,9 @@ import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList.Companion.ch
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLineList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelList
+import top.yogiczy.mytv.core.data.entities.channel.ChannelMediaTracks
 import top.yogiczy.mytv.core.data.entities.channel.ChannelSubtitleSelection
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.Media3VideoPlayer
 import top.yogiczy.mytv.core.data.entities.epg.EpgDisplaySchedule
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
@@ -340,7 +342,9 @@ class MainContentState(
             _currentChannel = channel
             restoreDisplayMode()
             if (positionChanged) {
-                videoPlayerState.restoreSubtitleSelection(currentSubtitleSelection())
+                val entry = currentTrackEntry()
+                (videoPlayerState.instance as? Media3VideoPlayer)?.restoreMediaTracks(entry?.media ?: ChannelMediaTracks())
+                videoPlayerState.restoreSubtitleSelection(entry?.selection)
                 settingsViewModel.recordChannelWatch(channel)
             }
             return
@@ -383,12 +387,38 @@ class MainContentState(
     }
 
     private fun prepareCurrentChannel(line: ChannelLine, playbackRange: PlaybackRange?) {
-        videoPlayerState.prepare(line, playbackRange, currentSubtitleSelection(), ChannelSubtitleSelection.lineId(currentChannelLine.url))
+        val entry = currentTrackEntry()
+        videoPlayerState.prepare(
+            line, playbackRange, entry?.selection, ChannelSubtitleSelection.lineId(currentChannelLine.url),
+            entry?.media ?: ChannelMediaTracks(),
+        )
     }
 
-    private fun currentSubtitleSelection() = Configs.channelSubtitleSelections.selection(
+    private fun currentTrackEntry() = Configs.channelSubtitleSelections.find(
         settingsViewModel.iptvSourceCurrent, currentChannel, channelGroupListProvider().channelList,
     )
+
+    private fun rememberMediaTracks() {
+        val player = videoPlayerState.instance as? Media3VideoPlayer ?: return
+        Configs.channelSubtitleSelections = Configs.channelSubtitleSelections.rememberMedia(
+            settingsViewModel.iptvSourceCurrent, currentChannel, channelGroupListProvider().channelList, player.mediaTracks,
+        )
+    }
+
+    internal fun selectAudioTrack(track: VideoPlayer.Metadata.Audio?) {
+        videoPlayerState.selectAudioTrack(track)
+        rememberMediaTracks()
+    }
+
+    internal fun selectVideoTrack(track: VideoPlayer.Metadata.Video?) {
+        videoPlayerState.selectVideoTrack(track)
+        rememberMediaTracks()
+    }
+
+    internal fun selectAdaptiveVideo() {
+        videoPlayerState.setAdaptiveVideoTrackSelection(true)
+        rememberMediaTracks()
+    }
 
     internal fun selectSubtitleTrack(track: VideoPlayer.Metadata.Subtitle?) {
         val selection = videoPlayerState.selectSubtitleTrack(track) ?: return

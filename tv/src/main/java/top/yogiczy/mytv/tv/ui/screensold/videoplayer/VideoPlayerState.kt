@@ -18,6 +18,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
+import top.yogiczy.mytv.core.data.entities.channel.ChannelMediaTracks
 import top.yogiczy.mytv.core.data.entities.channel.ChannelSubtitleSelection
 import top.yogiczy.mytv.core.data.media.PlaybackRange
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
@@ -92,6 +93,7 @@ class VideoPlayerState(
         playbackRange: PlaybackRange? = null,
         subtitleSelection: ChannelSubtitleSelection? = null,
         subtitleLineId: String? = null,
+        mediaTracks: ChannelMediaTracks = ChannelMediaTracks(),
     ) {
         hasRenderedFirstFrame = false
         playRequested = true
@@ -103,7 +105,7 @@ class VideoPlayerState(
         metadata = VideoPlayer.Metadata()
         tracksReady = false
         val player = instance
-        if (player is Media3VideoPlayer) player.prepare(line, playbackRange, subtitleSelection, subtitleLineId)
+        if (player is Media3VideoPlayer) player.prepare(line, playbackRange, subtitleSelection, subtitleLineId, mediaTracks)
         else player.prepare(line, playbackRange)
         currentPosition = if (positionIsAbsolute) playbackRange?.sourceStartAt ?: 0L else 0L
     }

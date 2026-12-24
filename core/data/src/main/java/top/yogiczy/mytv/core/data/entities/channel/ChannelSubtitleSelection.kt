@@ -49,13 +49,6 @@ data class SubtitleTrackKey(
             ?.index
     }
 
-    private fun String?.normalizedLanguage(): String? {
-        val tag = this?.trim()?.replace('_', '-')?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() && it != "und" }
-            ?: return null
-        val base = tag.substringBefore('-')
-        val language = runCatching { Locale.forLanguageTag(base).isO3Language }.getOrDefault(base)
-        return language.ifEmpty { base } + tag.removePrefix(base)
-    }
 }
 
 /** A stored entry with no track represents an explicit choice to turn subtitles off. */
@@ -76,21 +69,32 @@ data class ChannelSubtitleSelectionList(private val value: List<Entry> = emptyLi
         val channelName: String,
         val groupName: String,
         val lineIds: List<String>,
-        val selection: ChannelSubtitleSelection,
+        val selection: ChannelSubtitleSelection? = null,
+        val media: ChannelMediaTracks = ChannelMediaTracks(),
     )
 
     fun selection(source: IptvSource, channel: Channel, available: ChannelList): ChannelSubtitleSelection? =
         find(source, channel, available)?.selection
 
     fun remember(source: IptvSource, channel: Channel, available: ChannelList, selection: ChannelSubtitleSelection?)
-        : ChannelSubtitleSelectionList {
+        : ChannelSubtitleSelectionList = update(source, channel, available) { it.copy(selection = selection) }
+
+    fun rememberMedia(source: IptvSource, channel: Channel, available: ChannelList, media: ChannelMediaTracks) =
+        update(source, channel, available) { it.copy(media = media) }
+
+    private fun update(
+        source: IptvSource, channel: Channel, available: ChannelList, transform: (Entry) -> Entry,
+    ): ChannelSubtitleSelectionList {
         if (channel.name.isBlank() || channel.lineList.none { it.url.isNotBlank() }) return this
         val previous = find(source, channel, available)
         val remaining = value.filterNot { it == previous }
-        if (selection == null) return ChannelSubtitleSelectionList(remaining)
-        return ChannelSubtitleSelectionList(remaining + Entry(
-            source.name, source.identity(), channel.name, channel.groupName, channel.lineIds(), selection,
+        val next = transform(Entry(
+            source.name, source.identity(), channel.name, channel.groupName, channel.lineIds(),
+            previous?.selection, previous?.media ?: ChannelMediaTracks(),
         ))
+        return ChannelSubtitleSelectionList(
+            if (next.selection == null && next.media == ChannelMediaTracks()) remaining else remaining + next
+        )
     }
 
     fun updateSource(old: IptvSource, updated: IptvSource): ChannelSubtitleSelectionList {
@@ -103,7 +107,7 @@ data class ChannelSubtitleSelectionList(private val value: List<Entry> = emptyLi
         })
     }
 
-    private fun find(source: IptvSource, channel: Channel, available: ChannelList): Entry? {
+    fun find(source: IptvSource, channel: Channel, available: ChannelList): Entry? {
         val sourceId = source.identity()
         val candidates = value.filter {
             it.sourceName == source.name && it.sourceId == sourceId &&

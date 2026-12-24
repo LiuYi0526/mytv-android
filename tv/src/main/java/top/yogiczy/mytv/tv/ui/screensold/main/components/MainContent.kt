@@ -36,6 +36,7 @@ import top.yogiczy.mytv.core.data.entities.control.ControlKey
 import top.yogiczy.mytv.core.data.entities.control.ControlKeyActions
 import top.yogiczy.mytv.core.data.entities.epg.EpgDisplaySchedule
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
+import top.yogiczy.mytv.core.data.entities.epg.matchDetails
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.displayGuide
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.displayGuideOrLoading
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.recentProgramme
@@ -348,6 +349,9 @@ fun MainContent(
         onDismissRequest = { closeToolbarChild("epg") { mainContentState.isEpgScreenVisible = false } },
     ) {
         EpgScreen(
+            matchDetailsProvider = {
+                epgListProvider().matchDetails(mainContentState.currentChannel, settingsViewModel.epgEnable)
+            },
             focusOptimize = settingsViewModel.uiFocusOptimize,
             epgProvider = {
                 epgListProvider().displayGuideOrLoading(mainContentState.currentChannel)
@@ -495,11 +499,11 @@ fun MainContent(
         VideoTracksScreen(
             metadataProvider = { videoPlayerState.metadata },
             onAdaptiveSelected = {
-                videoPlayerState.setAdaptiveVideoTrackSelection(true)
+                mainContentState.selectAdaptiveVideo()
                 closeToolbarChild("video") { mainContentState.isVideoTracksScreenVisible = false }
             },
             onTrackChanged = {
-                videoPlayerState.selectVideoTrack(it)
+                mainContentState.selectVideoTrack(it)
                 closeToolbarChild("video") { mainContentState.isVideoTracksScreenVisible = false }
             },
             onClose = { closeToolbarChild("video") { mainContentState.isVideoTracksScreenVisible = false } },
@@ -513,7 +517,7 @@ fun MainContent(
         AudioTracksScreen(
             trackListProvider = { videoPlayerState.metadata.audioTracks },
             onTrackChanged = {
-                videoPlayerState.selectAudioTrack(it)
+                mainContentState.selectAudioTrack(it)
                 closeToolbarChild("audio") { mainContentState.isAudioTracksScreenVisible = false }
             },
             onClose = { closeToolbarChild("audio") { mainContentState.isAudioTracksScreenVisible = false } },

@@ -156,27 +156,27 @@ internal fun BoxScope.MobilePlaybackTrackMenus(
             val options = when (menu) {
                 MobileTrackMenu.Video -> buildList {
                     val mode = metadata.videoTrackMode
-                    add(TrackOption("关闭", mode == VideoTrackMode.DISABLED) { videoPlayerState.selectVideoTrack(null) })
+                    add(TrackOption("关闭", mode == VideoTrackMode.DISABLED) { mainContentState.selectVideoTrack(null) })
                     if (metadata.supportsAdaptiveVideo || mode == VideoTrackMode.ADAPTIVE) {
                         add(TrackOption("自动（随网速）", mode == VideoTrackMode.ADAPTIVE) {
-                            videoPlayerState.setAdaptiveVideoTrackSelection(true)
+                            mainContentState.selectAdaptiveVideo()
                         })
                     }
                     metadata.videoTracks.forEachIndexed { index, track ->
                         add(TrackOption(track.shortLabel.ifBlank { "视轨 ${index + 1}" },
                             track.isSelected == true && mode != VideoTrackMode.ADAPTIVE && mode != VideoTrackMode.DISABLED) {
-                            videoPlayerState.selectVideoTrack(track)
+                            mainContentState.selectVideoTrack(track)
                         })
                     }
                 }
 
                 MobileTrackMenu.Audio -> buildList {
                     add(TrackOption("关闭", metadata.audioTracks.none { it.isSelected == true }) {
-                        videoPlayerState.selectAudioTrack(null)
+                        mainContentState.selectAudioTrack(null)
                     })
                     metadata.audioTracks.forEachIndexed { index, track ->
                         add(TrackOption(track.shortLabel.ifBlank { "音轨 ${index + 1}" }, track.isSelected == true) {
-                            videoPlayerState.selectAudioTrack(track)
+                            mainContentState.selectAudioTrack(track)
                         })
                     }
                 }

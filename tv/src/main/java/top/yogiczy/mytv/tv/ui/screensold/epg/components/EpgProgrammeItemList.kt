@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.first
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.epg.Epg
 import top.yogiczy.mytv.core.data.entities.epg.EpgDisplaySchedule
+import top.yogiczy.mytv.core.data.entities.epg.EpgMatchDetails
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme.Companion.isLive
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeList
@@ -68,6 +69,7 @@ fun EpgProgrammeItemList(
     awaitDirection: Boolean = false,
     onUserAction: () -> Unit = {},
     focusRequestKey: Int = 0,
+    matchDetailsProvider: (() -> EpgMatchDetails)? = null,
 ) {
     val epgProgrammeList = epgProgrammeListProvider()
     var handledFocusRequest by remember { mutableIntStateOf(0) }
@@ -192,7 +194,7 @@ fun EpgProgrammeItemList(
             }
         }
         Text(
-            "长按确认 / 触摸长按查看节目详情",
+            if (matchDetailsProvider == null) "长按确认 / 触摸长按查看节目详情" else "长按确认查看节目与匹配详情",
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
             style = MaterialTheme.typography.bodySmall,
             color = LocalContentColor.current.copy(alpha = 0.6f),
@@ -201,6 +203,7 @@ fun EpgProgrammeItemList(
     }
     EpgProgrammeDetailsPopup(
         programme = detailsProgramme,
+        matchDetailsProvider = matchDetailsProvider,
         onDismissRequest = {
             detailsProgramme = null
             onUserAction()

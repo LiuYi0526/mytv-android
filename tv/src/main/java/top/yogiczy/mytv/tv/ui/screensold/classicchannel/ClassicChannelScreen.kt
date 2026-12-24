@@ -50,6 +50,8 @@ import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList.Companion.ch
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList.Companion.channelList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelList
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
+import top.yogiczy.mytv.core.data.entities.epg.matchDetails
+import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.displayGuideOrLoading
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeReserveList
@@ -279,6 +281,9 @@ fun ClassicChannelScreen(
                 // Returning and reopening before the exit finishes still focuses the initial programme.
                 key(epgOpenCount) {
                     ClassicEpgItemList(
+                        matchDetailsProvider = {
+                            epgListProvider().matchDetails(focusedChannel, Configs.epgEnable)
+                        },
                         modifier = Modifier
                             .classicPanelSwipes(onSwipeRight = { returnToChannels() })
                             .focusGroup(),

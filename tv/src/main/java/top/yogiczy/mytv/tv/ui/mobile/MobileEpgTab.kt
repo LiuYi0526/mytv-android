@@ -60,6 +60,7 @@ import top.yogiczy.mytv.core.data.entities.channel.ChannelList
 import top.yogiczy.mytv.core.data.entities.epg.EpgDisplaySchedule
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.displayGuide
+import top.yogiczy.mytv.core.data.entities.epg.matchDetails
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeReserveList
 import top.yogiczy.mytv.core.data.media.PlaybackProgrammeNavigation
@@ -110,6 +111,7 @@ internal fun MobileEpgTab(
     val showChannelPicker = remember { mutableStateOf(false) }
     var detailProgramme by remember { mutableStateOf<EpgProgramme?>(null) }
     val showDetailSheet = remember { mutableStateOf(false) }
+    var showMatch by remember(selectedChannel) { mutableStateOf(false) }
 
     if (selectedChannel == Channel.EMPTY) {
         Box(
@@ -242,6 +244,33 @@ internal fun MobileEpgTab(
             }
         }
 
+        val count = remember(dayProgrammes) {
+            dayProgrammes.count { !EpgDisplaySchedule.isPlaceholderTitle(it.title) && it.endAt > it.startAt }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                when {
+                    !settingsViewModel.epgEnable -> "节目单已关闭"
+                    epgList.isInitializing && count == 0 -> "节目单加载中…"
+                    count == 0 -> "当天暂无节目"
+                    else -> "${selectedDate.monthValue}月${selectedDate.dayOfMonth}日 · $count 个节目"
+                },
+                modifier = Modifier.weight(1f),
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                fontSize = 13.sp,
+            )
+            Text(
+                "匹配详情",
+                modifier = Modifier.clip(RoundedCornerShape(14.dp))
+                    .clickable { showMatch = true }.padding(horizontal = 12.dp, vertical = 10.dp),
+                fontSize = 14.sp,
+                color = MiuixTheme.colorScheme.primary,
+            )
+        }
+
         if (dayProgrammes.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxSize().padding(24.dp),
@@ -300,6 +329,53 @@ internal fun MobileEpgTab(
                             detailProgramme = prog
                             showDetailSheet.value = true
                         },
+                    )
+                }
+            }
+        }
+    }
+
+    val matchListState = rememberLazyListState()
+    val matchSheetMaxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.72f
+    MobileGlassBottomSheet(
+        show = showMatch,
+        title = "节目单匹配详情",
+        scrollOffset = matchListState::sheetScrollOffset,
+        onDismissRequest = { showMatch = false },
+    ) { headerPadding ->
+        val enabled = settingsViewModel.epgEnable
+        val details = remember(epgList, selectedChannel, enabled, nowMillis / 60_000L) {
+            epgList.matchDetails(selectedChannel, enabled, nowMillis, zoneId)
+        }
+        val basePadding = mobileSheetContentPadding(headerPadding)
+        LazyColumn(
+            state = matchListState,
+            modifier = Modifier.fillMaxWidth().heightIn(max = matchSheetMaxHeight),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = basePadding.calculateTopPadding() + 4.dp,
+                bottom = basePadding.calculateBottomPadding(),
+            ),
+        ) {
+            item {
+                Text(
+                    details.summary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                    color = MiuixTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 16.dp),
+                )
+            }
+            items(details.rows) { (name, value, missed) ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Text(
+                        name, modifier = Modifier.width(90.dp), fontSize = 14.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                    Text(
+                        value, modifier = Modifier.weight(1f), fontSize = 15.sp,
+                        color = if (missed) Color(0xFFE08824) else Color.Unspecified,
                     )
                 }
             }

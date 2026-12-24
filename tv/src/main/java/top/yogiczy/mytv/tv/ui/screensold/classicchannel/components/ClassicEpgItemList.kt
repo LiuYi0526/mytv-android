@@ -22,6 +22,7 @@ import androidx.tv.material3.Text
 import kotlinx.collections.immutable.toPersistentList
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.epg.Epg
+import top.yogiczy.mytv.core.data.entities.epg.EpgMatchDetails
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme.Companion.isLive
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeList
@@ -50,6 +51,7 @@ fun ClassicEpgItemList(
     onUserAction: () -> Unit = {},
     focusOnEntry: Boolean = true,
     awaitDirection: Boolean = false,
+    matchDetailsProvider: (() -> EpgMatchDetails)? = null,
 ) {
     val epg = epgProvider()
     val programmes = epg?.programmeList ?: EpgProgrammeList()
@@ -88,6 +90,7 @@ fun ClassicEpgItemList(
         )
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             EpgProgrammeItemList(
+                matchDetailsProvider = matchDetailsProvider,
                 modifier = Modifier.width(programmeListWidth).then(programmeListModifier),
                 epgProgrammeListProvider = {
                     EpgProgrammeList(programDayGroup[displayedDay].orEmpty())

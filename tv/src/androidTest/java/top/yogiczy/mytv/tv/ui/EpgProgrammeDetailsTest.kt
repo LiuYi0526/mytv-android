@@ -27,11 +27,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import top.yogiczy.mytv.core.data.entities.channel.Channel
+import top.yogiczy.mytv.core.data.entities.epg.EpgMatchDetails
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeList
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeRecent
 import top.yogiczy.mytv.core.data.entities.epg.Epg
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
+import top.yogiczy.mytv.core.data.entities.epg.matchDetails
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.recentProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.displayGuide
 import top.yogiczy.mytv.core.data.entities.epg.EpgDisplaySchedule
@@ -60,6 +62,7 @@ class EpgProgrammeDetailsTest {
         programmes: List<EpgProgramme> = listOf(past, live, next),
         playback: EpgProgramme? = null,
         supportPlayback: Boolean = true,
+        matchDetailsProvider: (() -> EpgMatchDetails)? = null,
     ) {
         currentPlayback = playback
         compose.setContent {
@@ -70,6 +73,7 @@ class EpgProgrammeDetailsTest {
                             Box(Modifier.width(600.dp).height(400.dp)) {
                                 EpgProgrammeItemList(
                                     epgProgrammeListProvider = { EpgProgrammeList(programmes) },
+                                    matchDetailsProvider = matchDetailsProvider,
                                     supportPlaybackProvider = { supportPlayback },
                                     currentPlaybackProvider = { currentPlayback },
                                     onPlayback = { replayCount++ },
@@ -134,6 +138,35 @@ class EpgProgrammeDetailsTest {
             compose.onNodeWithText("关闭详情").performTouchInput { click() }
             compose.onNodeWithText("节目详情").assertDoesNotExist()
         }
+    }
+
+    @Test fun remoteDetailsShowTheMatchedXmltvEntryAndMissedFields() {
+        val guide = EpgList(listOf(Epg(channelId = "tv1", channelList = listOf("tv1", "News"))))
+        showGuide(listOf(live.copy(description = null))) {
+            guide.matchDetails(Channel(name = "News", epgId = "old", epgName = "missing"), true)
+        }
+        press(Key.L)
+        compose.onNodeWithText("已通过频道名匹配").assertIsDisplayed()
+        for (text in listOf("未命中 ID", "old", "未命中名称", "missing", "匹配 ID", "tv1", "匹配名称", "News")) {
+            compose.onNodeWithText(text).assertExists()
+        }
+        compose.onNodeWithText("覆盖时间").assertDoesNotExist()
+        compose.onNodeWithText("正在播出").assertDoesNotExist()
+    }
+
+    @Test fun remoteLongPressExplainsUnmatchedChannelsWithoutPlayingAPlaceholder() {
+        var requests = 0
+        showGuide(listOf(live.copy(title = "无信息", description = null))) {
+            requests++
+            EpgList(listOf(Epg(channelList = listOf("Other")))).matchDetails(Channel(name = "News"), true)
+        }
+        assertEquals(0, requests)
+        press(Key.L)
+        compose.onNodeWithText("节目单匹配详情").assertIsDisplayed()
+        compose.onNodeWithText("未匹配").assertIsDisplayed()
+        press(Key.Back)
+        compose.onNodeWithText("节目单匹配详情").assertDoesNotExist()
+        assertEquals(0, liveCount)
     }
 
     @Test fun remoteDetailsScrollsAndBackRestoresTheProgrammeRow() {

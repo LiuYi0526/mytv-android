@@ -136,7 +136,30 @@ class HlsAdaptiveVideoPlaybackTest {
                 player.setAdaptiveVideoTrackSelection(false)
                 assertTrue(exo.trackSelectionParameters.forceHighestSupportedBitrate)
                 assertEquals(VideoTrackMode.HIGHEST, metadata.get().videoTrackMode)
+                player.selectVideoTrack(metadata.get().videoTracks.single { it.width == 320 })
+                val fixed = player.mediaTracks
+                player.setAdaptiveVideoTrackSelection(true)
+                val adaptive = player.mediaTracks
+                assertTrue(adaptive.adaptive)
+                assertNull(adaptive.video)
+                decodedWidth.set(0)
+                player.prepare(ChannelLine(url), null, null, null, fixed)
             }
+            awaitDecoded(320, "remembered fixed track", 15_000)
+            assertEquals(VideoTrackMode.FIXED, metadata.get().videoTrackMode)
+            instrumentation.runOnMainSync {
+                player.setAdaptiveVideoTrackSelection(true)
+                decodedWidth.set(0)
+                player.prepare(ChannelLine(url), null, null, null, player.mediaTracks)
+            }
+            awaitDecoded(854, "remembered adaptive policy", 15_000)
+            assertEquals(VideoTrackMode.ADAPTIVE, metadata.get().videoTrackMode)
+            instrumentation.runOnMainSync {
+                decodedWidth.set(0)
+                player.prepare(ChannelLine(url))
+            }
+            awaitDecoded(854, "unrelated channel", 15_000)
+            assertEquals(VideoTrackMode.HIGHEST, metadata.get().videoTrackMode)
         } finally {
             instrumentation.runOnMainSync {
                 playerToRelease?.release()

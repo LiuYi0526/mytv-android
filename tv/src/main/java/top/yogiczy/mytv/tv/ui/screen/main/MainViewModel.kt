@@ -33,6 +33,8 @@ import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList.Companion.ch
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLineList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelList
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
+import top.yogiczy.mytv.core.data.entities.epg.GuideSource
+import top.yogiczy.mytv.core.data.entities.epg.GuideStatus
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.match
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.selectChannels
 import top.yogiczy.mytv.core.data.entities.epgsource.EpgSource
@@ -318,7 +320,7 @@ class MainViewModel : ViewModel() {
     ) {
         if (!Configs.epgEnable) {
             val ready = _uiState.value as? MainUiState.Ready
-            if (ready != null && (ready.epgList.isNotEmpty() || ready.epgList.isInitializing)) {
+            if (ready != null && (ready.epgList.isNotEmpty() || ready.epgList.isInitializing || ready.epgList.sources.isNotEmpty())) {
                 _uiState.value = ready.copy(epgList = EpgList())
             }
             return
@@ -354,9 +356,14 @@ class MainViewModel : ViewModel() {
         }
 
         val guides = MutableList<EpgList?>(repositories.size) { null }
+        val statuses = MutableList(repositories.size) { GuideStatus.LOADING }
         suspend fun publish(initializing: Boolean) {
             val guide = withContext(Dispatchers.Default) {
-                select(EpgList(guides.filterNotNull().flatMap { it.value })).copy(isInitializing = initializing)
+                val origins = sources.mapIndexed { index, source ->
+                    GuideSource.from(source, guides[index]?.size ?: 0, statuses[index])
+                }
+                select(EpgList(guides.filterNotNull().flatMap { it.value }, sources = origins))
+                    .copy(isInitializing = initializing)
             }
             val current = _uiState.value as? MainUiState.Ready ?: return
             if (current.channelGroupList === channelGroupList && Configs.epgPastDays == pastDays) {
@@ -381,6 +388,11 @@ class MainViewModel : ViewModel() {
         }.toMutableList()
         cachedGuides.forEachIndexed { index, cached ->
             guides[index] = cached?.guide
+            statuses[index] = when {
+                cached != null -> GuideStatus.CACHE
+                cachedOnly -> GuideStatus.MISSING
+                else -> GuideStatus.LOADING
+            }
         }
         val pending = if (cachedOnly) emptyList() else repositories.indices.filter { index ->
             val source = sources[index]
@@ -459,13 +471,14 @@ class MainViewModel : ViewModel() {
                     } else {
                         loadGuide()
                     }
+                    statuses[index] = GuideStatus.READY
                     remainingUncached.remove(index)
                 } catch (ex: CancellationException) {
                     throw ex
                 } catch (ex: Exception) {
                     remainingUncached.remove(index)
+                    statuses[index] = if (displayed == null) GuideStatus.FAILED else GuideStatus.FALLBACK
                     failure = ex
-                    continue
                 }
                 emit(remainingUncached.isNotEmpty())
             }

@@ -60,6 +60,9 @@ import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
+import top.yogiczy.mytv.core.data.entities.channel.AudioTrackKey
+import top.yogiczy.mytv.core.data.entities.channel.ChannelMediaTracks
+import top.yogiczy.mytv.core.data.entities.channel.VideoTrackKey
 import top.yogiczy.mytv.core.data.entities.channel.ChannelSubtitleSelection
 import top.yogiczy.mytv.core.data.entities.channel.SubtitleTrackKey
 import top.yogiczy.mytv.core.data.media.ClearKeyLicense
@@ -124,6 +127,9 @@ class Media3VideoPlayer(
     @Volatile private var subtitlePreviewListener: ((List<String>) -> Unit)? = null
     private val subtitlePreviewHandler by lazy { Handler(Looper.getMainLooper()) }
     private var aribCaptions: AribCaptionController? = null
+    internal var mediaTracks = ChannelMediaTracks()
+        private set
+    private var mediaCatalog: List<TrackGroup>? = null
     private var subtitleSelection: ChannelSubtitleSelection? = null
     private var subtitleLineId: String? = null
     private var subtitleTracksReady = false
@@ -448,6 +454,7 @@ class Media3VideoPlayer(
 
     private fun prepare(contentType: Int? = null) {
         subtitleTracksReady = false
+        mediaCatalog = null
         manualSubtitleTrack = null
         aribCaptions?.reset()
         applySubtitleTrack(null, disabled = subtitleSelection?.let { it.track == null } == true)
@@ -749,6 +756,7 @@ class Media3VideoPlayer(
         }
 
         override fun onTracksChanged(tracks: Tracks) {
+            if (subtitleTracksReady) applyMediaTracks(tracks)
             metadata = metadata.copy(
                 videoTracks = emptyList(),
                 audioTracks = emptyList(),
@@ -772,11 +780,7 @@ class Media3VideoPlayer(
 
             metadata = metadata.copy(
                 videoTracks = videoFormats,
-                supportsAdaptiveVideo = videoGroups.any { group ->
-                    group.isAdaptiveSupported && (0 until group.length).count { index ->
-                        group.isTrackSupported(index) && group.getTrackFormat(index).bitrate > 0
-                    } >= 2
-                },
+                supportsAdaptiveVideo = videoGroups.any { it.canAdaptVideo() },
             )
 
             val audioFormats = videoPlayer.currentTracks.groups
@@ -993,7 +997,10 @@ class Media3VideoPlayer(
         prepare(line, playbackRange, null, null)
     }
 
-    internal fun prepare(line: ChannelLine, playbackRange: PlaybackRange?, selection: ChannelSubtitleSelection?, lineId: String?) {
+    internal fun prepare(
+        line: ChannelLine, playbackRange: PlaybackRange?, selection: ChannelSubtitleSelection?, lineId: String?,
+        media: ChannelMediaTracks = ChannelMediaTracks(),
+    ) {
         subtitleTracksReady = false
         subtitleSelection = selection
         subtitleLineId = lineId
@@ -1004,9 +1011,7 @@ class Media3VideoPlayer(
         contentTypeAttempts.clear()
         resetInitialHlsResponse()
         val nextLine = line.resolveHttpOptions()
-        if (nextLine.playableUrl != currentChannelLine.playableUrl && metadata.videoTrackMode != VideoTrackMode.HIGHEST) {
-            setAdaptiveVideoTrackSelection(false)
-        }
+        restoreMediaTracks(media)
         currentChannelLine = nextLine
         // A new channel/programme must not inherit another playback's authenticated session.
         // Internal reconnects and decoder fallback reuse the current jar.
@@ -1105,17 +1110,92 @@ class Media3VideoPlayer(
         initialHlsResponse = HlsInitialResponse()
     }
 
+    private fun Tracks.Group.canAdaptVideo() = type == C.TRACK_TYPE_VIDEO && isAdaptiveSupported &&
+        (0 until length).count { isTrackSupported(it) && getTrackFormat(it).bitrate > 0 } >= 2
+
+    private fun Format.audioKey() = AudioTrackKey(
+        language, label, sampleMimeType, roleFlags, channelCount, sampleRate, bitrate, subtitleLineId,
+    )
+
+    private fun Format.videoKey() = VideoTrackKey(
+        width, height, sampleMimeType, roleFlags, frameRate, colorInfo?.colorTransfer, bitrate,
+    )
+
+    // Reset explicit overrides even when two channels reuse the same URL or track IDs.
+    internal fun restoreMediaTracks(selection: ChannelMediaTracks) {
+        mediaTracks = selection
+        mediaCatalog = null
+        val params = videoPlayer.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
+            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+            .setForceHighestSupportedBitrate(!selection.adaptive)
+            .build()
+        metadata = metadata.copy(videoTrackMode = VideoTrackMode.HIGHEST)
+        videoPlayer.trackSelectionParameters = params
+        if (subtitleTracksReady) {
+            applyMediaTracks(videoPlayer.currentTracks)
+            triggerMetadata(metadata)
+        }
+    }
+
+    private fun applyMediaTracks(tracks: Tracks) {
+        // ABR and manual selections also emit onTracksChanged. Only restore on a new catalogue.
+        val groups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO || it.type == C.TRACK_TYPE_VIDEO }
+        val catalog = groups.map { it.mediaTrackGroup }
+        if (catalog == mediaCatalog || catalog.isEmpty()) return
+        mediaCatalog = catalog
+        if (mediaTracks == ChannelMediaTracks()) return
+        fun supported(type: Int) = groups.filter { it.type == type }.flatMap { group ->
+            (0 until group.length).filter { group.isTrackSupported(it) }
+                .map { group.mediaTrackGroup to it }
+        }
+        val current = videoPlayer.trackSelectionParameters
+        val builder = current.buildUpon()
+        mediaTracks.audio?.let { key ->
+            val options = supported(C.TRACK_TYPE_AUDIO)
+            builder.clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            key.findIn(options.map { (group, index) -> group.getFormat(index).audioKey() })?.let {
+                val (group, index) = options[it]
+                builder.setOverrideForType(TrackSelectionOverride(group, index))
+            }
+        }
+        if (mediaTracks.video != null || mediaTracks.adaptive) {
+            val options = supported(C.TRACK_TYPE_VIDEO)
+            val index = mediaTracks.video?.findIn(options.map { (group, i) -> group.getFormat(i).videoKey() })
+            val mode = when {
+                mediaTracks.adaptive && groups.any { it.canAdaptVideo() } ->
+                    VideoTrackMode.ADAPTIVE
+                index != null -> VideoTrackMode.FIXED
+                else -> VideoTrackMode.HIGHEST
+            }
+            builder.clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                .setForceHighestSupportedBitrate(mode != VideoTrackMode.ADAPTIVE)
+            if (index != null && mode == VideoTrackMode.FIXED) {
+                val (group, i) = options[index]
+                builder.setOverrideForType(TrackSelectionOverride(group, i))
+            }
+            metadata = metadata.copy(videoTrackMode = mode)
+        }
+        val updated = builder.build()
+        if (updated != current) videoPlayer.trackSelectionParameters = updated
+    }
+
     override fun selectVideoTrack(track: Metadata.Video?) {
         if (track?.index == null) {
+            mediaTracks = mediaTracks.copy(video = null, adaptive = false)
             updateVideoTrackSelection(VideoTrackMode.DISABLED)
             return
         }
 
         val (group, trackIndex) = track.index.fromIndexFindTrack(C.TRACK_TYPE_VIDEO)
+        mediaTracks = mediaTracks.copy(video = group.getFormat(trackIndex).videoKey(), adaptive = false)
         updateVideoTrackSelection(VideoTrackMode.FIXED, TrackSelectionOverride(group, trackIndex))
     }
 
     override fun setAdaptiveVideoTrackSelection(adaptive: Boolean) {
+        mediaTracks = mediaTracks.copy(video = null, adaptive = adaptive)
         updateVideoTrackSelection(if (adaptive) VideoTrackMode.ADAPTIVE else VideoTrackMode.HIGHEST)
     }
 
@@ -1133,6 +1213,7 @@ class Media3VideoPlayer(
 
     override fun selectAudioTrack(track: Metadata.Audio?) {
         if (track?.index == null) {
+            mediaTracks = mediaTracks.copy(audio = null)
             videoPlayer.trackSelectionParameters = videoPlayer.trackSelectionParameters
                 .buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
@@ -1142,6 +1223,7 @@ class Media3VideoPlayer(
         }
 
         val (group, trackIndex) = track.index.fromIndexFindTrack(C.TRACK_TYPE_AUDIO)
+        mediaTracks = mediaTracks.copy(audio = group.getFormat(trackIndex).audioKey())
 
         videoPlayer.trackSelectionParameters = videoPlayer.trackSelectionParameters
             .buildUpon()

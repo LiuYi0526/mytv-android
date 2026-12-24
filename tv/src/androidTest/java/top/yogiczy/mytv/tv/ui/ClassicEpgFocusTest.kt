@@ -363,7 +363,12 @@ class ClassicEpgFocusTest {
         awaitCurrentPlaceholderFocus()
         compose.onNodeWithText(label(historical)).assertDoesNotExist()
 
-        focusDate(dayLabel(historical.startAt))
+        // Entering the date rail restores today. Navigate within it with the remote
+        // instead of asking Compose to focus a different date during group entry.
+        press(Key.DirectionRight)
+        focusDate(dayLabel(now))
+        press(Key.DirectionUp)
+        awaitFocused(dayLabel(historical.startAt))
         compose.onNodeWithText(label(historical)).assertIsDisplayed()
     }
 

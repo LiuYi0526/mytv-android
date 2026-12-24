@@ -1,0 +1,101 @@
+package top.yogiczy.mytv.tv.ui
+
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import top.yogiczy.mytv.core.data.entities.channel.Channel
+import top.yogiczy.mytv.core.data.entities.channel.ChannelList
+import top.yogiczy.mytv.core.data.entities.epg.*
+import top.yogiczy.mytv.core.data.utils.SP
+import top.yogiczy.mytv.tv.ui.mobile.MobileEpgTab
+import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.lightColorScheme
+
+class MobileEpgMatchTest {
+    @get:Rule val compose = createComposeRule()
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Before fun prepare() {
+        SP.init(object : ContextWrapper(context) {
+            override fun getSharedPreferences(name: String?, mode: Int) =
+                context.getSharedPreferences("epg-match-test", Context.MODE_PRIVATE)
+        })
+        SP.clear()
+    }
+
+    @After fun cleanup() {
+        SP.clear()
+        SP.init(context)
+    }
+
+    private fun show(id: String, epgName: String = "", name: String = "Channel") {
+        val now = System.currentTimeMillis()
+        val channel = Channel(name = name, epgId = id, epgName = epgName)
+        val settings = SettingsViewModel().apply { epgEnable = true }
+        val guide = EpgList(listOf(Epg(channelId = "tv1", channelList = listOf("News"),
+            programmeList = EpgProgrammeList(listOf(EpgProgramme(now - 10000, now + 60000, "Newsroom"))))),
+            sources = listOf(GuideSource("Guide", 1, GuideStatus.CACHE)))
+        compose.setContent {
+            MiuixTheme(colors = lightColorScheme()) {
+                Scaffold {
+                    MobileEpgTab(ChannelList(listOf(channel)), channel, null, guide, EpgProgrammeReserveList(),
+                        settings, now, playerLineIndex = 0, onPlayLiveChannel = {}, onPlayCatchup = { _, _ -> },
+                        onToggleReserve = { _, _ -> })
+                }
+            }
+        }
+        compose.onNodeWithText("匹配详情").assertIsDisplayed().performClick()
+        compose.waitUntil(5000) {
+            compose.onAllNodes(androidx.compose.ui.test.hasText("节目单匹配详情")).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test fun identifiesTheMatchingFieldAndSource() {
+        show("tv1", "unused")
+        compose.onNodeWithText("已通过 tvg-id 匹配").assertIsDisplayed()
+        compose.onNodeWithText("tv1").assertIsDisplayed()
+        compose.onNodeWithText("News").assertIsDisplayed()
+        compose.onNodeWithText("Guide").performScrollTo().assertIsDisplayed()
+        for (text in listOf("未命中 ID", "未命中名称", "覆盖时间", "正在播出", "匹配依据")) {
+            compose.onNodeWithText(text).assertDoesNotExist()
+        }
+    }
+
+    @Test fun fallbackToTvgNameShowsOnlyTheMissedId() {
+        show("wrong", "News")
+        compose.onNodeWithText("已通过 tvg-name 匹配").assertIsDisplayed()
+        compose.onNodeWithText("未命中 ID").assertIsDisplayed()
+        compose.onNodeWithText("wrong").assertIsDisplayed()
+        compose.onNodeWithText("未命中名称").assertDoesNotExist()
+        compose.onNodeWithText("tv1").assertIsDisplayed()
+        compose.onNodeWithText("News").assertIsDisplayed()
+    }
+
+    @Test fun fallbackToChannelNameShowsBothMisses() {
+        show("wrong", "obsolete", "News")
+        compose.onNodeWithText("已通过频道名匹配").assertIsDisplayed()
+        compose.onNodeWithText("wrong").assertIsDisplayed()
+        compose.onNodeWithText("obsolete").assertIsDisplayed()
+        compose.onNodeWithText("tv1").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Guide").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun anUnmatchedChannelStillHasDetails() {
+        show("other")
+        compose.onNodeWithText("未匹配").assertIsDisplayed()
+        compose.onNodeWithText("未设置").assertIsDisplayed()
+        compose.onNodeWithText("匹配 ID").assertDoesNotExist()
+        compose.onNodeWithText("other").assertIsDisplayed()
+    }
+}

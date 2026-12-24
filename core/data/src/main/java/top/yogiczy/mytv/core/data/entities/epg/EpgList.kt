@@ -25,6 +25,8 @@ data class EpgList(
     val knownMissing: Set<String> = emptySet(),
     @Transient
     val awaitingSnapshot: Boolean = false,
+    @Transient
+    val sources: List<GuideSource> = emptyList(),
 ) : List<Epg> by value {
     // Indexes belong to this immutable guide, so a refresh/source switch cannot reuse old matches.
     private val byId by lazy {
@@ -90,22 +92,36 @@ data class EpgList(
         ).joinToString("\u0000")
 
         // Projections must retain all namesakes: the best match can change at midnight.
-        internal fun EpgList.candidates(channel: Channel): List<Epg> {
-            if (isEmpty()) return emptyList()
+        internal fun EpgList.candidates(channel: Channel): List<Epg> =
+            lookup(channel) { _, choices -> choices }
 
-            channel.epgId.trim().takeIf { it.isNotEmpty() }?.let { id ->
-                byId[id]?.let { return listOf(it) }
-                // Older cached EPG data may have ids only in channelList.
-                byName[id.lowercase(Locale.ROOT)]?.let { return it }
+        // Diagnostics and playback must use exactly the same priority and tie breaker.
+        internal inline fun <T> EpgList.lookup(
+            channel: Channel, result: (MatchField?, List<Epg>) -> T,
+        ): T {
+            if (isNotEmpty()) {
+                val id = channel.epgId.trim()
+                if (id.isNotEmpty()) {
+                    byId[id]?.let { return result(MatchField.ID, listOf(it)) }
+                    byName[id.lowercase(Locale.ROOT)]?.let { return result(MatchField.ID_ALIAS, it) }
+                }
+                val epgName = channel.epgName.trim()
+                val standard = channel.standardName.trim()
+                val name = channel.name.trim()
+                byName[epgName.lowercase(Locale.ROOT)]?.let { return result(MatchField.TVG_NAME, it) }
+                byName[standard.lowercase(Locale.ROOT)]?.let {
+                    return result(if (standard == name) MatchField.NAME else MatchField.STANDARD_NAME, it)
+                }
+                byName[name.lowercase(Locale.ROOT)]?.let { return result(MatchField.NAME, it) }
             }
-            for (name in listOf(channel.epgName, channel.standardName, channel.name)) {
-                byName[name.trim().lowercase(Locale.ROOT)]?.let { return it }
-            }
-            return emptyList()
+            return result(null, emptyList())
         }
 
         fun EpgList.match(channel: Channel, at: Long = System.currentTimeMillis()): Epg? {
-            val options = candidates(channel)
+            return choose(candidates(channel), at)
+        }
+
+        internal fun choose(options: List<Epg>, at: Long): Epg? {
             if (options.size <= 1) return options.firstOrNull()
             return options.firstOrNull { guide ->
                 guide.programmeList.any { it.startAt <= at && at < it.endAt }
@@ -115,7 +131,16 @@ data class EpgList(
         fun EpgList.selectChannels(channels: Iterable<Channel>): EpgList {
             val selected = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Epg, Boolean>())
             channels.forEach { selected.addAll(candidates(it)) }
-            return EpgList(filter { it in selected })
+            if (sources.isEmpty()) return EpgList(filter { it in selected })
+            val kept = ArrayList<Epg>(selected.size)
+            var start = 0
+            val projected = sources.map { source ->
+                val before = kept.size
+                value.subList(start, start + source.count).filterTo(kept) { it in selected }
+                start += source.count
+                source.copy(count = kept.size - before)
+            }
+            return EpgList(kept, sources = projected)
         }
 
         fun example(channelList: ChannelList): EpgList {
