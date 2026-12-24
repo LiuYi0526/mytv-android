@@ -21,21 +21,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,19 +46,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import top.yogiczy.mytv.core.data.entities.channel.Channel
-import top.yogiczy.mytv.core.data.entities.channel.ChannelFavoriteList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList
-import top.yogiczy.mytv.core.data.entities.epgsource.EpgSource
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceEdit
-import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
 import top.yogiczy.mytv.core.data.media.PlaybackSeekSteps
 import top.yogiczy.mytv.core.data.repositories.git.GitHubUpdateSource
 import top.yogiczy.mytv.core.data.repositories.iptv.IptvRepository
@@ -88,7 +78,6 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -187,26 +176,18 @@ internal fun MobileSettingsTab(
     channelGroupList: ChannelGroupList,
     settingsViewModel: SettingsViewModel,
     updateViewModel: UpdateViewModel,
-    externalOpenSourceTrigger: Int,
+    onOpenSourceSettings: () -> Unit,
     bottomContentPadding: Dp = 0.dp,
     onReload: () -> Unit,
-    onUpdateEpgSource: (EpgSource) -> Unit,
+    onOpenEpgSources: () -> Unit,
     onCheckUpdate: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val showSourceSheet = remember { mutableStateOf(false) }
     val showGroupSheet = remember { mutableStateOf(false) }
-    val showEpgSourceSheet = remember { mutableStateOf(false) }
     val showLanDialog = remember { mutableStateOf(false) }
     val showUaDialog = remember { mutableStateOf(false) }
     val showHeadersDialog = remember { mutableStateOf(false) }
     val showMirrorSheet = remember { mutableStateOf(false) }
-
-    LaunchedEffect(externalOpenSourceTrigger) {
-        if (externalOpenSourceTrigger > 0) {
-            showSourceSheet.value = true
-        }
-    }
 
     val lanUrl = rememberLanServerUrl()
 
@@ -272,12 +253,12 @@ internal fun MobileSettingsTab(
             ArrowPreference(
                 title = "订阅源管理",
                 endActions = { SettingValue(settingsViewModel.iptvSourceCurrent.name.ifBlank { "未配置" }) },
-                onClick = { showSourceSheet.value = true },
+                onClick = onOpenSourceSettings,
             )
             ArrowPreference(
                 title = "节目单来源管理",
                 endActions = { SettingValue(settingsViewModel.epgSourceCurrent.name.ifBlank { "未配置" }) },
-                onClick = { showEpgSourceSheet.value = true },
+                onClick = onOpenEpgSources,
             )
             ArrowPreference(
                 title = "重新加载订阅与节目单",
@@ -470,23 +451,10 @@ internal fun MobileSettingsTab(
         }
     }
 
-    MobileIptvSourcesSheet(
-        show = showSourceSheet,
-        settingsViewModel = settingsViewModel,
-        onReload = onReload,
-    )
-
     MobileChannelGroupVisibilitySheet(
         show = showGroupSheet,
         channelGroupList = channelGroupList,
         settingsViewModel = settingsViewModel,
-        onReload = onReload,
-    )
-
-    MobileEpgSourcesSheet(
-        show = showEpgSourceSheet,
-        settingsViewModel = settingsViewModel,
-        onUpdateEpgSource = onUpdateEpgSource,
         onReload = onReload,
     )
 
@@ -530,332 +498,111 @@ internal fun MobileSettingsTab(
 }
 
 @Composable
-private fun MobileIptvSourcesSheet(
-    show: androidx.compose.runtime.MutableState<Boolean>,
+internal fun MobileIptvSourceEditor(
+    show: Boolean,
+    editingSource: IptvSource?,
     settingsViewModel: SettingsViewModel,
-    onReload: () -> Unit,
+    onSave: (IptvSource, Boolean) -> Unit,
+    onDismiss: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    var editingSource by remember { mutableStateOf<IptvSource?>(null) }
-    var isEditorOpen by remember { mutableStateOf(false) }
-    var deletingSource by remember { mutableStateOf<IptvSource?>(null) }
-    val showDeleteConfirm = remember { mutableStateOf(false) }
-
-    val editName = remember { TextFieldState() }
-    val editUrl = remember { TextFieldState() }
-    val editEpg = remember { TextFieldState() }
-    var detectingEpg by remember { mutableStateOf(false) }
-
-    fun openEditor(source: IptvSource?) {
-        editingSource = source
-        editName.setTextAndPlaceCursorAtEnd(source?.name.orEmpty())
-        editUrl.setTextAndPlaceCursorAtEnd(source?.url.orEmpty())
-        editEpg.setTextAndPlaceCursorAtEnd(source?.epgUrls?.joinToString("\n").orEmpty())
-        isEditorOpen = true
-    }
-
-    MobileGlassBottomSheet(
-        show = show.value,
-        title = if (isEditorOpen) {
-            if (editingSource == null) "添加订阅源" else "编辑订阅源"
-        } else {
-            "订阅源管理 (${settingsViewModel.iptvSourceList.size})"
-        },
-        onDismissRequest = {
-            if (isEditorOpen) isEditorOpen = false else show.value = false
-        },
-    ) {
-        if (isEditorOpen) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                GlassTextField(
-                    state = editName,
-                    modifier = Modifier.fillMaxWidth(),
-                    label = "订阅源名称（不可重复）",
-                    useLabelAsPlaceholder = true,
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                )
-                GlassTextField(
-                    state = editUrl,
-                    modifier = Modifier.fillMaxWidth(),
-                    label = "订阅源链接 (HTTP/HTTPS 或本地路径)",
-                    useLabelAsPlaceholder = true,
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                )
-                GlassTextField(
-                    state = editEpg,
-                    modifier = Modifier.fillMaxWidth(),
-                    label = "关联节目单链接（可选，多行分隔）",
-                    useLabelAsPlaceholder = true,
-                    lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(
-                        text = if (detectingEpg) "识别中…" else "从 M3U 识别节目单",
-                        enabled = !detectingEpg && editUrl.text.isNotBlank(),
-                        onClick = {
-                            scope.launch {
-                                val probe = runCatching {
-                                    IptvSourceEdit.prepare(
-                                        IptvSource(),
-                                        editName.text.toString().ifBlank { "订阅源" },
-                                        editUrl.text.toString(),
-                                        "",
-                                        emptyList(),
-                                    )
-                                }.getOrNull() ?: run {
-                                    Snackbar.show("请先填写有效的订阅源链接", type = SnackbarType.ERROR)
-                                    return@launch
-                                }
-                                detectingEpg = true
-                                try {
-                                    val detected = IptvRepository(probe)
-                                        .withDetectedEpgUrls(Configs.iptvSourceCacheTime)
-                                        .epgUrls
-                                    if (detected.isNotEmpty()) {
-                                        editEpg.setTextAndPlaceCursorAtEnd(detected.joinToString("\n"))
-                                        Snackbar.show("已识别 ${detected.size} 个节目单链接")
-                                    } else {
-                                        Snackbar.show("未在订阅头中识别到节目单地址")
-                                    }
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    Snackbar.show("识别失败：${e.message ?: "请检查网络"}", type = SnackbarType.ERROR)
-                                } finally {
-                                    detectingEpg = false
-                                }
-                            }
-                        },
-                    )
+    SourceEditorSheet(
+        show = show,
+        title = if (editingSource == null) "添加订阅源" else "编辑订阅源",
+        onDismiss = onDismiss,
+    ) { headerPadding ->
+        val colors = MiuixTheme.colorScheme
+        val scope = rememberCoroutineScope()
+        val editName = remember(editingSource) { TextFieldState(editingSource?.name.orEmpty()) }
+        val editUrl = remember(editingSource) { TextFieldState(editingSource?.url.orEmpty()) }
+        val editEpg = remember(editingSource) { TextFieldState(editingSource?.epgUrls?.joinToString("\n").orEmpty()) }
+        var detectingEpg by remember { mutableStateOf(false) }
+        var validation by remember(editName.text, editUrl.text, editEpg.text) { mutableStateOf<String?>(null) }
+        fun save(refresh: Boolean) {
+            if (!show || detectingEpg) return
+            val updated = try {
+                val sources = settingsViewModel.iptvSourceList
+                require(sources.archived.none { it.name == editName.text.toString().trim() }) {
+                    "同名订阅源已归档，请先恢复或换个名称"
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    TextButton(
-                        text = "返回列表",
-                        onClick = { isEditorOpen = false },
-                        modifier = Modifier.weight(1f),
-                    )
-                    Button(
-                        onClick = {
-                            val old = editingSource
-                            val updated = try {
-                                IptvSourceEdit.prepare(
-                                    original = old ?: IptvSource(),
-                                    name = editName.text.toString(),
-                                    url = editUrl.text.toString(),
-                                    epgText = editEpg.text.toString(),
-                                    others = settingsViewModel.iptvSourceList.filter { it != old },
-                                )
-                            } catch (ex: Exception) {
-                                Snackbar.show(ex.message ?: "请检查输入内容", type = SnackbarType.ERROR)
-                                return@Button
-                            }
-                            Configs.registerEpgUrls(updated.epgUrls, "${updated.name} 节目单")
-                            val wasEmpty = settingsViewModel.iptvSourceList.isEmpty()
-                            settingsViewModel.iptvSourceList = IptvSourceList(
-                                if (old == null) settingsViewModel.iptvSourceList + updated
-                                else settingsViewModel.iptvSourceList.map { if (it == old) updated else it }
-                            )
-                            if (old != null) {
-                                settingsViewModel.iptvChannelFavoriteList = ChannelFavoriteList(
-                                    settingsViewModel.iptvChannelFavoriteList.map {
-                                        if (it.iptvSourceName == old.name) it.copy(iptvSourceName = updated.name) else it
-                                    }
-                                )
-                                settingsViewModel.updateHistorySource(old, updated)
-                            }
-                            if (old == settingsViewModel.iptvSourceCurrent || wasEmpty) {
-                                settingsViewModel.iptvSourceCurrent = updated
-                                if (old?.url != updated.url) {
-                                    settingsViewModel.iptvChannelGroupHiddenList = emptySet()
-                                    settingsViewModel.iptvChannelLastPlay = Channel.EMPTY
-                                }
-                                onReload()
-                            }
-                            settingsViewModel.refresh()
-                            isEditorOpen = false
-                            Snackbar.show("订阅源已保存")
-                        },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("保存")
-                    }
-                }
+                IptvSourceEdit.prepare(
+                    original = editingSource ?: IptvSource(),
+                    name = editName.text.toString(),
+                    url = editUrl.text.toString(),
+                    epgText = editEpg.text.toString(),
+                    others = sources.filter { it != editingSource },
+                )
+            } catch (ex: Exception) {
+                validation = ex.message ?: "请检查输入内容"
+                return
             }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 440.dp)
-                    .padding(bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Button(
-                    onClick = { openEditor(null) },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.size(6.dp))
-                    Text("新增订阅源")
-                }
+            onSave(updated, refresh)
+        }
 
-                if (settingsViewModel.iptvSourceList.isEmpty()) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("暂无已保存的订阅源", color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        fun detectEpg() {
+            scope.launch {
+                val probe = runCatching {
+                    IptvSourceEdit.prepare(
+                        IptvSource(),
+                        editName.text.toString().ifBlank { "订阅源" },
+                        editUrl.text.toString(),
+                        "",
+                        emptyList(),
+                    )
+                }.getOrNull() ?: run {
+                    Snackbar.show("请先填写有效的订阅源链接", type = SnackbarType.ERROR)
+                    return@launch
+                }
+                detectingEpg = true
+                try {
+                    val detected = IptvRepository(probe)
+                        .withDetectedEpgUrls(Configs.iptvSourceCacheTime)
+                        .epgUrls
+                    if (detected.isNotEmpty()) {
+                        editEpg.setTextAndPlaceCursorAtEnd(detected.joinToString("\n"))
+                        Snackbar.show("已识别 ${detected.size} 个节目单链接")
+                    } else {
+                        Snackbar.show("未在订阅头中识别到节目单地址")
                     }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(
-                            items = settingsViewModel.iptvSourceList,
-                            key = { "${it.name}-${it.url}" },
-                        ) { src ->
-                            val isCurrent = src == settingsViewModel.iptvSourceCurrent
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                insideMargin = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                                onClick = {
-                                    if (!isCurrent) {
-                                        settingsViewModel.iptvSourceCurrent = src
-                                        settingsViewModel.iptvChannelGroupHiddenList = emptySet()
-                                        settingsViewModel.iptvChannelLastPlay = Channel.EMPTY
-                                        onReload()
-                                        show.value = false
-                                    }
-                                },
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            Text(
-                                                text = src.name,
-                                                fontSize = 15.sp,
-                                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (isCurrent) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            if (isCurrent) MobileMiniBadge(text = "当前", highlight = true)
-                                        }
-                                        Text(
-                                            text = src.url,
-                                            fontSize = 11.sp,
-                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            scope.launch {
-                                                try {
-                                                    IptvRepository(src).getChannelGroupList(0)
-                                                    if (src == settingsViewModel.iptvSourceCurrent) onReload()
-                                                    Snackbar.show("订阅源已刷新：${src.name}")
-                                                } catch (e: CancellationException) {
-                                                    throw e
-                                                } catch (e: Exception) {
-                                                    Snackbar.show("刷新失败：${e.message ?: "请稍后重试"}", type = SnackbarType.ERROR)
-                                                }
-                                            }
-                                        },
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Refresh,
-                                            contentDescription = "刷新",
-                                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                    IconButton(onClick = { openEditor(src) }) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Edit,
-                                            contentDescription = "编辑",
-                                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            deletingSource = src
-                                            showDeleteConfirm.value = true
-                                        },
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.DeleteOutline,
-                                            contentDescription = "删除",
-                                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Snackbar.show("识别失败：${e.message ?: "请检查网络"}", type = SnackbarType.ERROR)
+                } finally {
+                    detectingEpg = false
                 }
             }
         }
-    }
 
-    MobileGlassDialog(
-        show = showDeleteConfirm.value,
-        title = "删除订阅源",
-        summary = "确定要删除“${deletingSource?.name.orEmpty()}”吗？",
-        onDismissRequest = { showDeleteConfirm.value = false },
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            TextButton(
-                text = "取消",
-                onClick = { showDeleteConfirm.value = false },
-                modifier = Modifier.weight(1f),
-            )
-            Button(
-                onClick = {
-                    val target = deletingSource
-                    showDeleteConfirm.value = false
-                    if (target != null) {
-                        settingsViewModel.iptvSourceList =
-                            IptvSourceList(settingsViewModel.iptvSourceList - target)
-                        if (settingsViewModel.iptvSourceCurrent == target) {
-                            settingsViewModel.iptvSourceCurrent =
-                                settingsViewModel.iptvSourceList.firstOrNull() ?: IptvSource()
-                            settingsViewModel.iptvChannelGroupHiddenList = emptySet()
-                            settingsViewModel.iptvChannelLastPlay = Channel.EMPTY
-                            onReload()
-                        }
-                        Snackbar.show("已删除订阅源：${target.name}")
-                    }
-                },
-                modifier = Modifier.weight(1f),
-            ) {
-                Text("删除")
+        SourceEditorForm(
+            headerPadding = headerPadding, editName = editName, editUrl = editUrl,
+            nameLabel = "订阅源名称", nameHint = "例如 家庭 IPTV",
+            urlLabel = "订阅链接或本地路径", urlHint = "https://example.com/live.m3u",
+            validation = validation, onDismiss = onDismiss, onSave = ::save, enabled = !detectingEpg,
+        ) { group ->
+            Spacer(Modifier.height(14.dp))
+            Column(group) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("关联节目单", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text("可选", modifier = Modifier.weight(1f).padding(start = 6.dp),
+                        color = colors.onSurfaceVariantSummary, fontSize = 12.sp)
+                    val canDetect = !detectingEpg && editUrl.text.isNotBlank()
+                    Text(
+                        if (detectingEpg) "识别中…" else "从 M3U 识别",
+                        color = if (canDetect) colors.primary else colors.onSurfaceVariantSummary,
+                        fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).clickable(enabled = canDetect, onClick = ::detectEpg)
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                    )
+                }
+                SourceEditorField(
+                    state = editEpg, label = null, hint = "输入节目单链接，每行一个",
+                    lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 4),
+                    keyboardType = KeyboardType.Uri,
+                    enabled = !detectingEpg,
+                )
             }
         }
     }
@@ -924,167 +671,6 @@ private fun MobileChannelGroupVisibilitySheet(
                             state = ToggleableState(visible),
                             onClick = toggleVisibility,
                         )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MobileEpgSourcesSheet(
-    show: androidx.compose.runtime.MutableState<Boolean>,
-    settingsViewModel: SettingsViewModel,
-    onUpdateEpgSource: (EpgSource) -> Unit,
-    onReload: () -> Unit,
-) {
-    var adding by remember { mutableStateOf(false) }
-    val newName = remember { TextFieldState() }
-    val newUrl = remember { TextFieldState() }
-
-    MobileGlassBottomSheet(
-        show = show.value,
-        title = if (adding) "新增节目单来源" else "节目单来源 (${settingsViewModel.epgSourceList.size})",
-        onDismissRequest = {
-            if (adding) adding = false else show.value = false
-        },
-    ) {
-        if (adding) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                GlassTextField(
-                    state = newName,
-                    modifier = Modifier.fillMaxWidth(),
-                    label = "节目单名称",
-                    useLabelAsPlaceholder = true,
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                )
-                GlassTextField(
-                    state = newUrl,
-                    modifier = Modifier.fillMaxWidth(),
-                    label = "XML / XML.GZ 节目单链接",
-                    useLabelAsPlaceholder = true,
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    TextButton(
-                        text = "取消",
-                        onClick = { adding = false },
-                        modifier = Modifier.weight(1f),
-                    )
-                    Button(
-                        onClick = {
-                            try {
-                                Configs.saveEpgSource(null, EpgSource(name = newName.text.toString(), url = newUrl.text.toString()))
-                                settingsViewModel.refresh()
-                                adding = false
-                                newName.clearText()
-                                newUrl.clearText()
-                                onReload()
-                                Snackbar.show("节目单已添加")
-                            } catch (ex: Exception) {
-                                Snackbar.show(ex.message ?: "请检查节目单名称与链接", type = SnackbarType.ERROR)
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("添加")
-                    }
-                }
-            }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 420.dp)
-                    .padding(bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Button(
-                    onClick = { adding = true },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.size(6.dp))
-                    Text("新增节目单")
-                }
-
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(settingsViewModel.epgSourceList, key = { it.url }) { src ->
-                        val isDefault = src.url == settingsViewModel.epgSourceCurrent.url
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            insideMargin = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                            onClick = {
-                                settingsViewModel.epgSourceCurrent = src
-                                Snackbar.show("已设为默认节目单：${src.name}")
-                                onReload()
-                                show.value = false
-                            },
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Text(
-                                            text = src.name,
-                                            fontSize = 14.sp,
-                                            fontWeight = if (isDefault) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isDefault) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        if (isDefault) MobileMiniBadge(text = "默认", highlight = true)
-                                    }
-                                    Text(
-                                        text = src.url,
-                                        fontSize = 11.sp,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { onUpdateEpgSource(src) },
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Refresh,
-                                        contentDescription = "刷新",
-                                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                                IconButton(
-                                    onClick = {
-                                        Configs.deleteEpgSource(src)
-                                        settingsViewModel.refresh()
-                                        onReload()
-                                        Snackbar.show("已删除节目单：${src.name}")
-                                    },
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.DeleteOutline,
-                                        contentDescription = "删除",
-                                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
             }

@@ -228,6 +228,30 @@ class SettingsViewModel : ViewModel() {
     var iptvChannelHistory by mutableStateOf(ChannelHistoryList(), referentialEqualityPolicy())
         private set
 
+    /** Persist the edit without fetching channels. Callers decide when to reload the current source. */
+    fun saveIptvSource(old: IptvSource?, updated: IptvSource): Boolean {
+        Configs.registerEpgUrls(updated.epgUrls, "${updated.name} 节目单")
+        val wasEmpty = iptvSourceList.isEmpty()
+        iptvSourceList = iptvSourceList.save(old, updated)
+        if (old != null) {
+            iptvChannelFavoriteList = ChannelFavoriteList(
+                iptvChannelFavoriteList.map {
+                    if (it.iptvSourceName == old.name) it.copy(iptvSourceName = updated.name) else it
+                }
+            )
+            updateHistorySource(old, updated)
+        }
+        val isCurrent = old == iptvSourceCurrent || wasEmpty
+        if (isCurrent) {
+            iptvSourceCurrent = updated
+            if (old?.url != updated.url) {
+                iptvChannelGroupHiddenList = emptySet()
+                iptvChannelLastPlay = Channel.EMPTY
+            }
+        }
+        return isCurrent
+    }
+
     fun updateHistorySource(old: IptvSource, updated: IptvSource) {
         iptvChannelHistory = Configs.iptvChannelHistory.updateSource(old, updated)
         Configs.iptvChannelHistory = iptvChannelHistory

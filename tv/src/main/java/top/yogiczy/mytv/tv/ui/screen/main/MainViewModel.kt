@@ -93,7 +93,13 @@ class MainViewModel : ViewModel() {
     private fun initialGuide(enabled: Boolean) =
         EpgList(isInitializing = enabled, awaitingSnapshot = enabled)
 
-    fun init(forceSubscriptionRefresh: Boolean = false) {
+    // Never show channels from the previous URL under an edited subscription.
+    fun clearChannelsForSourceChange() {
+        _lastJob?.cancel()
+        _uiState.value = MainUiState.Ready()
+    }
+
+    fun init(forceSubscriptionRefresh: Boolean = false, reuseFreshCache: Boolean = false) {
         _lastJob?.cancel()
         _lastJob = viewModelScope.launch {
             Configs.reconcileEpgCatalog()
@@ -127,7 +133,7 @@ class MainViewModel : ViewModel() {
 
                 ChannelAlias.refresh()
                 var epgJob: Job? = null
-                refreshChannel(forceSubscriptionRefresh, earlyEpgProvider = { earlyEpg }) {
+                refreshChannel(forceSubscriptionRefresh, reuseFreshCache, earlyEpgProvider = { earlyEpg }) {
                     // Load EPG while an expired subscription refreshes in the background.
                     // A new channel list must not receive results filtered for the old list.
                     epgJob?.cancelAndJoin()
@@ -157,6 +163,7 @@ class MainViewModel : ViewModel() {
 
     private suspend fun refreshChannel(
         forceRefresh: Boolean,
+        reuseFreshCache: Boolean,
         earlyEpgProvider: () -> EpgList = { EpgList() },
         onChannelsLoaded: suspend () -> Unit,
     ) {
@@ -173,7 +180,11 @@ class MainViewModel : ViewModel() {
         val refreshMessageId = "subscription-refresh-${UUID.randomUUID()}"
         var showingRefresh = false
         try {
-            val cacheTime = if (forceRefresh) 0L else Configs.iptvSourceCacheTime
+            val cacheTime = when {
+                forceRefresh -> 0L
+                reuseFreshCache -> Long.MAX_VALUE
+                else -> Configs.iptvSourceCacheTime
+            }
             IptvRepository(source).observeChannelGroupList(cacheTime) {
                 if (!source.isLocal || forceRefresh) {
                     showingRefresh = true

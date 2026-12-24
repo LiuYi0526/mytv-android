@@ -119,7 +119,7 @@ fun SettingsIptvSourceScreen(
             key(adding, selectedUrl, selectedName) {
                 SettingsIptvSourceDetailScreen(
                     original = selected,
-                    sources = sources,
+                    sources = sources.all,
                     epgSources = epgSourcesProvider(),
                     defaultEpgSource = defaultEpgSourceProvider(),
                     isCurrent = selected == currentIptvSourceProvider(),

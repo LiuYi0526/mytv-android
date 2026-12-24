@@ -46,7 +46,7 @@ object CloudSync : Loggable("CloudSync") {
             syncAt = System.currentTimeMillis(),
             syncFrom = Globals.deviceName,
             configs = configs.desensitized(),
-            extraLocalIptvSourceList = configs.iptvSourceList
+            extraLocalIptvSourceList = configs.iptvSourceList?.all
                 ?.filter { it.isLocal && it.url.startsWith(Globals.fileDir.path) }
                 ?.associate { it.url to runCatching { File(it.url).readText() }.getOrDefault("") },
             extraChannelNameAlias = runCatching { ChannelAlias.aliasFile.readText() }.getOrDefault(""),

@@ -41,11 +41,9 @@ import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yogiczy.mytv.core.data.entities.channel.Channel
-import top.yogiczy.mytv.core.data.entities.channel.ChannelFavoriteList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList
 import top.yogiczy.mytv.core.data.entities.epgsource.EpgSource
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
-import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
 import top.yogiczy.mytv.core.data.repositories.epg.EpgRepository
 import top.yogiczy.mytv.core.data.repositories.epg.EpgUpdateProgress
 import top.yogiczy.mytv.core.data.repositories.iptv.IptvRepository
@@ -155,28 +153,7 @@ fun SettingsScreen(
     var returningFromSubcategory by rememberSaveable { mutableStateOf(false) }
 
     fun saveIptvSource(old: IptvSource?, updated: IptvSource) {
-        Configs.registerEpgUrls(updated.epgUrls, "${updated.name} 节目单")
-        val wasEmpty = settingsViewModel.iptvSourceList.isEmpty()
-        settingsViewModel.iptvSourceList = IptvSourceList(
-            if (old == null) settingsViewModel.iptvSourceList + updated
-            else settingsViewModel.iptvSourceList.map { if (it == old) updated else it }
-        )
-        if (old != null) {
-            settingsViewModel.iptvChannelFavoriteList = ChannelFavoriteList(
-                settingsViewModel.iptvChannelFavoriteList.map {
-                    if (it.iptvSourceName == old.name) it.copy(iptvSourceName = updated.name) else it
-                }
-            )
-            settingsViewModel.updateHistorySource(old, updated)
-        }
-        if (old == settingsViewModel.iptvSourceCurrent || wasEmpty) {
-            settingsViewModel.iptvSourceCurrent = updated
-            if (old?.url != updated.url) {
-                settingsViewModel.iptvChannelGroupHiddenList = emptySet()
-                settingsViewModel.iptvChannelLastPlay = Channel.EMPTY
-            }
-            onReload()
-        }
+        if (settingsViewModel.saveIptvSource(old, updated)) onReload()
         Snackbar.show("订阅源已保存")
         settingsViewModel.refresh()
     }
@@ -189,7 +166,7 @@ fun SettingsScreen(
     }
 
     fun deleteIptvSource(source: IptvSource) {
-        settingsViewModel.iptvSourceList = IptvSourceList(settingsViewModel.iptvSourceList - source)
+        settingsViewModel.iptvSourceList = settingsViewModel.iptvSourceList.remove(source)
         if (settingsViewModel.iptvSourceCurrent == source) {
             settingsViewModel.iptvSourceCurrent =
                 settingsViewModel.iptvSourceList.firstOrNull() ?: IptvSource()
@@ -256,53 +233,10 @@ fun SettingsScreen(
                             iptvSourceListProvider = { settingsViewModel.iptvSourceList },
                             epgSourcesProvider = { settingsViewModel.epgSourceList },
                             defaultEpgSourceProvider = { settingsViewModel.epgSourceCurrent },
-                            onSave = { old, updated ->
-                                Configs.registerEpgUrls(updated.epgUrls, "${updated.name} 节目单")
-                                val wasEmpty = settingsViewModel.iptvSourceList.isEmpty()
-                                settingsViewModel.iptvSourceList = IptvSourceList(
-                                    if (old == null) settingsViewModel.iptvSourceList + updated
-                                    else settingsViewModel.iptvSourceList.map { if (it == old) updated else it }
-                                )
-                                if (old != null) {
-                                    settingsViewModel.iptvChannelFavoriteList = ChannelFavoriteList(
-                                        settingsViewModel.iptvChannelFavoriteList.map {
-                                            if (it.iptvSourceName == old.name) it.copy(iptvSourceName = updated.name) else it
-                                        }
-                                    )
-                                    settingsViewModel.updateHistorySource(old, updated)
-                                }
-                                if (old == settingsViewModel.iptvSourceCurrent || wasEmpty) {
-                                    settingsViewModel.iptvSourceCurrent = updated
-                                    if (old?.url != updated.url) {
-                                        settingsViewModel.iptvChannelGroupHiddenList = emptySet()
-                                        settingsViewModel.iptvChannelLastPlay = Channel.EMPTY
-                                    }
-                                    onReload()
-                                }
-                                Snackbar.show("订阅源已保存")
-                                settingsViewModel.refresh()
-                            },
-                            onSetCurrent = {
-                                settingsViewModel.iptvSourceCurrent = it
-                                settingsViewModel.iptvChannelGroupHiddenList = emptySet()
-                                settingsViewModel.iptvChannelLastPlay = Channel.EMPTY
-                                onReload()
-                            },
-                            onDelete = {
-                                settingsViewModel.iptvSourceList =
-                                    IptvSourceList(settingsViewModel.iptvSourceList - it)
-                                if (settingsViewModel.iptvSourceCurrent == it) {
-                                    settingsViewModel.iptvSourceCurrent =
-                                        settingsViewModel.iptvSourceList.firstOrNull() ?: IptvSource()
-                                    settingsViewModel.iptvChannelGroupHiddenList = emptySet()
-                                    settingsViewModel.iptvChannelLastPlay = Channel.EMPTY
-                                    onReload()
-                                }
-                            },
-                            onUpdate = {
-                                IptvRepository(it).getChannelGroupList(0)
-                                if (it == settingsViewModel.iptvSourceCurrent) onReload()
-                            },
+                            onSave = ::saveIptvSource,
+                            onSetCurrent = ::setCurrentIptvSource,
+                            onDelete = ::deleteIptvSource,
+                            onUpdate = { updateIptvSource(it) },
                             onBackPressed = { navigateBack() },
                         )
                     }

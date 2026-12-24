@@ -69,8 +69,8 @@ class MobileSettingsTabTest {
                         settingsViewModel = settings,
                         updateViewModel = update,
                         bottomContentPadding = bottomPadding,
-                        externalOpenSourceTrigger = 0,
-                        onUpdateEpgSource = {},
+                        onOpenSourceSettings = { opened = "channels" },
+                        onOpenEpgSources = { opened = "epg" },
                         onCheckUpdate = { opened = "update" },
                         onReload = {},
                     )
@@ -101,8 +101,10 @@ class MobileSettingsTabTest {
         compose.waitForIdle()
         assertEquals(expanded.height, bar.fetchSemanticsNode().boundsInRoot.height, 1f)
         list.performScrollToNode(hasText("节目单来源管理"))
-        compose.onNodeWithText("订阅源管理").assertIsDisplayed()
-        compose.onNodeWithText("节目单来源管理").assertIsDisplayed()
+        compose.onNodeWithText("订阅源管理").assertIsDisplayed().performClick()
+        assertEquals("channels", opened)
+        compose.onNodeWithText("节目单来源管理").assertIsDisplayed().performClick()
+        assertEquals("epg", opened)
     }
 
     @Test fun lightSettingsLastRowClearsFloatingNavigation() {

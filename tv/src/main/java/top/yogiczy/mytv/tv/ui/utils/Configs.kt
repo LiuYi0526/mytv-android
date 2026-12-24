@@ -494,7 +494,7 @@ object Configs {
         epgSourceList = EpgSourceList(if (old == null) epgSourceList + checked
             else epgSourceList.map { if (it.url == old.url) checked else it })
         if (old != null) {
-            iptvSourceList = IptvSourceList(iptvSourceList.map { EpgSourceCatalog.updateBinding(it, old.url, checked.url) })
+            iptvSourceList = iptvSourceList.mapAll { EpgSourceCatalog.updateBinding(it, old.url, checked.url) }
             iptvSourceCurrent = EpgSourceCatalog.updateBinding(iptvSourceCurrent, old.url, checked.url)
         }
         if (epgSourceCurrent.url == old?.url || epgSourceCurrent.url.isBlank()) epgSourceCurrent = checked
@@ -503,7 +503,7 @@ object Configs {
     @Synchronized
     fun deleteEpgSource(source: EpgSource) {
         epgSourceList = EpgSourceList(epgSourceList.filter { it.url != source.url })
-        iptvSourceList = IptvSourceList(iptvSourceList.map { EpgSourceCatalog.updateBinding(it, source.url, null) })
+        iptvSourceList = iptvSourceList.mapAll { EpgSourceCatalog.updateBinding(it, source.url, null) }
         iptvSourceCurrent = EpgSourceCatalog.updateBinding(iptvSourceCurrent, source.url, null)
         epgSourceCurrent = EpgSourceCatalog.defaultSource(epgSourceList, epgSourceCurrent)
     }

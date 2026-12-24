@@ -20,7 +20,6 @@ import kotlinx.serialization.encodeToString
 import top.yogiczy.mytv.core.data.entities.epgsource.EpgSource
 import top.yogiczy.mytv.core.data.entities.epgsource.EpgSourceList
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
-import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
 import top.yogiczy.mytv.core.data.repositories.epg.EpgRepository
 import top.yogiczy.mytv.core.data.repositories.iptv.IptvRepository
 import top.yogiczy.mytv.core.data.utils.ChannelAlias
@@ -250,8 +249,13 @@ object HttpServer : Loggable("HttpServer") {
         CoroutineScope(Dispatchers.IO).launch {
             val detected = IptvRepository(source).withDetectedEpgUrls(Configs.iptvSourceCacheTime)
             AsyncServer.getDefault().post {
+                val sources = Configs.iptvSourceList
+                if (sources.all.any { it.name == detected.name }) {
+                    wrapResponse(response).code(409).send("订阅源名称已存在")
+                    return@post
+                }
                 Configs.registerEpgUrls(detected.epgUrls, "${detected.name} 节目单")
-                Configs.iptvSourceList = IptvSourceList(Configs.iptvSourceList + detected)
+                Configs.iptvSourceList = sources.save(null, detected)
                 Configs.iptvSourceCurrent = detected
                 responseSuccess(response)
             }

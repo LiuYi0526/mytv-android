@@ -3,6 +3,9 @@ package top.yogiczy.mytv.tv.ui.mobile
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
@@ -157,7 +160,12 @@ fun MobileApp(
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var playerOpen by rememberSaveable { mutableStateOf(false) }
     val browseState = rememberSaveableStateHolder()
-    var openSourceSheetTrigger by remember { mutableIntStateOf(0) }
+    var sourcesOpen by rememberSaveable { mutableStateOf(false) }
+    var epgSourcesOpen by rememberSaveable { mutableStateOf(false) }
+    val epgRefresh = remember(coroutineScope, mainViewModel) {
+        MobileEpgRefresh(coroutineScope, mainViewModel.manualEpgProgress, mainViewModel::updateEpgSource)
+    }
+    val sourceRefresh = remember(coroutineScope) { MobileSourceRefresh(coroutineScope) }
     var startupUpdateChecked by rememberSaveable { mutableStateOf(false) }
     var showUpdateDialog by remember { mutableStateOf(false) }
     var manualUpdateChecking by remember { mutableStateOf(false) }
@@ -300,12 +308,12 @@ fun MobileApp(
     }
 
     val tabBackPreview = rememberMobileBackPreview(
-        enabled = !playerOpen && !inPictureInPicture && selectedTab != 0,
+        enabled = !playerOpen && !sourcesOpen && !epgSourcesOpen && !inPictureInPicture && selectedTab != 0,
         onBack = { selectedTab = 0 },
     )
     NavigationBackHandler(
         state = rememberNavigationEventState(currentInfo = NavigationEventInfo.None),
-        isBackEnabled = !playerOpen && !inPictureInPicture && selectedTab == 0,
+        isBackEnabled = !playerOpen && !sourcesOpen && !epgSourcesOpen && !inPictureInPicture && selectedTab == 0,
         onBackCompleted = {
             if (doubleBackExitState.allowExit) {
                 onBackPressed()
@@ -580,10 +588,7 @@ fun MobileApp(
                                                                 bottomContentPadding = bottomFloatingBarPadding,
                                                                 onSelectChannel = { ch -> openPlayer(ch) },
                                                                 onToggleFavorite = ::toggleFavorite,
-                                                                onOpenSourceSettings = {
-                                                                    selectedTab = 3
-                                                                    openSourceSheetTrigger++
-                                                                },
+                                                                onOpenSourceSettings = { sourcesOpen = true },
                                                                 onReload = ::reloadAll,
                                                             )
 
@@ -627,10 +632,10 @@ fun MobileApp(
                                                                 channelGroupList = channelGroupList,
                                                                 settingsViewModel = settingsViewModel,
                                                                 updateViewModel = updateViewModel,
-                                                                externalOpenSourceTrigger = openSourceSheetTrigger,
+                                                                onOpenSourceSettings = { sourcesOpen = true },
                                                                 bottomContentPadding = bottomFloatingBarPadding,
                                                                 onReload = ::reloadAll,
-                                                                onUpdateEpgSource = mainViewModel::updateEpgSource,
+                                                                onOpenEpgSources = { epgSourcesOpen = true },
                                                                 onCheckUpdate = { checkUpdate(quiet = false) },
                                                             )
                                                         }
@@ -666,6 +671,32 @@ fun MobileApp(
                                             )
                                         }
                                     }
+                                }
+                                AnimatedVisibility(
+                                    visible = epgSourcesOpen && !inPictureInPicture && !playerOpen,
+                                    enter = slideInHorizontally(tween(240)) { it },
+                                    exit = slideOutHorizontally(tween(200)) { it },
+                                ) {
+                                    MobileEpgSourcesPage(
+                                        settings = settingsViewModel,
+                                        refresh = epgRefresh,
+                                        onReload = ::reloadAll,
+                                        onBack = { epgSourcesOpen = false },
+                                    )
+                                }
+                                AnimatedVisibility(
+                                    visible = sourcesOpen && !inPictureInPicture && !playerOpen,
+                                    enter = slideInHorizontally(tween(240)) { it },
+                                    exit = slideOutHorizontally(tween(200)) { it },
+                                ) {
+                                    MobileIptvSourcesPage(
+                                        settingsViewModel = settingsViewModel,
+                                        refresh = sourceRefresh,
+                                        onReload = ::reloadAll,
+                                        onRefreshed = { mainViewModel.init(reuseFreshCache = true) },
+                                        onAddressChanged = mainViewModel::clearChannelsForSourceChange,
+                                        onBack = { sourcesOpen = false },
+                                    )
                                 }
                                 if (playerOpen || inPictureInPicture) {
                                     Box(Modifier.fillMaxSize().mobileBackPreview(playerBackPreview)) {
