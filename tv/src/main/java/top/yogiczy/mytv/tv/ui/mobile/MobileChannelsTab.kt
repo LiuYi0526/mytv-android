@@ -58,6 +58,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,7 +88,7 @@ import top.yogiczy.mytv.tv.ui.screen.channels.components.channelLogoRequest
 import top.yogiczy.mytv.tv.ui.screen.channels.components.resolveLogo
 import top.yogiczy.mytv.tv.ui.screen.main.MainUiState
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
-import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -491,35 +492,25 @@ internal fun MobileChannelsTab(
         summary = "确定要隐藏“${pendingHideGroupName.orEmpty()}”吗？之后可在“设置 → 频道分组显示”中重新开启。",
         onDismissRequest = { showHideGroupConfirm.value = false },
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            TextButton(
-                text = "取消",
-                onClick = { showHideGroupConfirm.value = false },
-                modifier = Modifier.weight(1f),
-            )
-            Button(
-                onClick = {
-                    val target = pendingHideGroupName
-                    showHideGroupConfirm.value = false
-                    if (!target.isNullOrBlank()) {
-                        if (selectedGroupKey == target) {
-                            selectedGroupKey = GROUP_ALL
-                        }
-                        showGroupSheet.value = false
-                        settingsViewModel.iptvChannelGroupHiddenList =
-                            settingsViewModel.iptvChannelGroupHiddenList + target
-                        onReload()
-                        Snackbar.show("已隐藏分组：$target")
+        MobileDialogButtonRow(
+            dismissText = "取消",
+            onDismiss = { showHideGroupConfirm.value = false },
+            confirmText = "隐藏此组",
+            onConfirm = {
+                val target = pendingHideGroupName
+                showHideGroupConfirm.value = false
+                if (!target.isNullOrBlank()) {
+                    if (selectedGroupKey == target) {
+                        selectedGroupKey = GROUP_ALL
                     }
-                },
-                modifier = Modifier.weight(1f),
-            ) {
-                Text("隐藏此组")
-            }
-        }
+                    showGroupSheet.value = false
+                    settingsViewModel.iptvChannelGroupHiddenList =
+                        settingsViewModel.iptvChannelGroupHiddenList + target
+                    onReload()
+                    Snackbar.show("已隐藏分组：$target")
+                }
+            },
+        )
     }
 }
 
@@ -546,129 +537,139 @@ private fun MobileGroupPickerSheet(
         MobileRecentGroups.filterGroups(filteredChannelGroupList, groupQuery)
     }
     val isFiltering = groupQuery.isNotBlank()
+    val gridState = rememberLazyGridState()
+    val maxSheetHeight = LocalConfiguration.current.screenHeightDp.dp * 0.72f
 
     MobileGlassBottomSheet(
         show = show.value,
         title = "选择频道分组 (${filteredChannelGroupList.size})",
-        onDismissRequest = { show.value = false },
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            MobileSearchField(
-                query = groupQuery,
-                onQueryChange = { groupQuery = it },
-                label = "搜索分组名称（长按分组可隐藏）",
-            )
-
-            if (!isFiltering && visibleRecentGroups.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "最近浏览",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                        Text(
-                            text = "清除",
-                            fontSize = 12.sp,
-                            color = MiuixTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(onClick = onClearRecentGroups)
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        visibleRecentGroups.forEach { group ->
-                            MobileFilterChip(
-                                label = "${group.name} (${group.channelList.size})",
-                                selected = selectedGroupKey == group.name,
-                                onClick = {
-                                    onSelectGroup(group.name)
-                                    show.value = false
-                                },
-                            )
-                        }
-                    }
-                }
+        headerBottomContent = {
+            Box(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+                MobileSearchField(
+                    query = groupQuery,
+                    onQueryChange = { groupQuery = it },
+                    label = "搜索分组名称（长按分组可隐藏）",
+                )
             }
-
-            if (isFiltering && matchingGroups.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 28.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "没有匹配的分组",
-                        fontSize = 14.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 380.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (!isFiltering) {
-                        if (recentChannelsCount > 0) {
-                            item(key = "sheet-$GROUP_RECENT") {
-                                MobileGroupGridCard(
-                                    title = "最近观看",
-                                    count = recentChannelsCount,
-                                    selected = selectedGroupKey == GROUP_RECENT,
-                                    onClick = {
-                                        onSelectGroup(GROUP_RECENT)
-                                        show.value = false
-                                    },
+        },
+        scrollOffset = gridState::sheetScrollOffset,
+        onDismissRequest = { show.value = false },
+    ) { headerPadding ->
+        if (isFiltering && matchingGroups.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .mobileSheetScrollPadding(headerPadding)
+                    .padding(vertical = 28.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "没有匹配的分组",
+                    fontSize = 14.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
+        } else {
+            LazyVerticalGrid(
+                state = gridState,
+                columns = GridCells.Fixed(2),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxSheetHeight),
+                contentPadding = mobileSheetContentPadding(headerPadding),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (!isFiltering && visibleRecentGroups.isNotEmpty()) {
+                    item(
+                        key = "sheet-recent-header",
+                        span = { GridItemSpan(maxLineSpan) },
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(bottom = 2.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "最近浏览",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                )
+                                Text(
+                                    text = "清除",
+                                    fontSize = 12.sp,
+                                    color = MiuixTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable(onClick = onClearRecentGroups)
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
                                 )
                             }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                visibleRecentGroups.forEach { group ->
+                                    MobileFilterChip(
+                                        label = "${group.name} (${group.channelList.size})",
+                                        selected = selectedGroupKey == group.name,
+                                        onClick = {
+                                            onSelectGroup(group.name)
+                                            show.value = false
+                                        },
+                                    )
+                                }
+                            }
                         }
-                        item(key = "sheet-$GROUP_ALL") {
+                    }
+                }
+
+                if (!isFiltering) {
+                    if (recentChannelsCount > 0) {
+                        item(key = "sheet-$GROUP_RECENT") {
                             MobileGroupGridCard(
-                                title = "全部频道",
-                                count = filteredChannelGroupList.channelList.size,
-                                selected = selectedGroupKey == GROUP_ALL,
+                                title = "最近观看",
+                                count = recentChannelsCount,
+                                selected = selectedGroupKey == GROUP_RECENT,
                                 onClick = {
-                                    onSelectGroup(GROUP_ALL)
+                                    onSelectGroup(GROUP_RECENT)
                                     show.value = false
                                 },
                             )
                         }
                     }
-
-                    items(matchingGroups, key = { "sheet-grp-${it.name}" }) { group ->
+                    item(key = "sheet-$GROUP_ALL") {
                         MobileGroupGridCard(
-                            title = group.name,
-                            count = group.channelList.size,
-                            selected = selectedGroupKey == group.name,
+                            title = "全部频道",
+                            count = filteredChannelGroupList.channelList.size,
+                            selected = selectedGroupKey == GROUP_ALL,
                             onClick = {
-                                onSelectGroup(group.name)
+                                onSelectGroup(GROUP_ALL)
                                 show.value = false
                             },
-                            onLongClick = { onRequestHideGroup(group.name) },
                         )
                     }
+                }
+
+                items(matchingGroups, key = { "sheet-grp-${it.name}" }) { group ->
+                    MobileGroupGridCard(
+                        title = group.name,
+                        count = group.channelList.size,
+                        selected = selectedGroupKey == group.name,
+                        onClick = {
+                            onSelectGroup(group.name)
+                            show.value = false
+                        },
+                        onLongClick = { onRequestHideGroup(group.name) },
+                    )
                 }
             }
         }
@@ -997,25 +998,15 @@ internal fun MobileFavoritesTab(
         summary = "确定要移除全部已收藏的频道吗？此操作无法撤销。",
         onDismissRequest = { confirmClear.value = false },
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            TextButton(
-                text = "取消",
-                onClick = { confirmClear.value = false },
-                modifier = Modifier.weight(1f),
-            )
-            Button(
-                onClick = {
-                    confirmClear.value = false
-                    onClearFavorites()
-                },
-                modifier = Modifier.weight(1f),
-            ) {
-                Text("确认清空")
-            }
-        }
+        MobileDialogButtonRow(
+            dismissText = "取消",
+            onDismiss = { confirmClear.value = false },
+            confirmText = "确认清空",
+            onConfirm = {
+                confirmClear.value = false
+                onClearFavorites()
+            },
+        )
     }
 }
 
@@ -1692,7 +1683,7 @@ internal fun MobileStateCard(
                 Spacer(modifier = Modifier.height(4.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     if (secondaryText != null && onSecondaryClick != null) {
                         TextButton(
@@ -1701,12 +1692,12 @@ internal fun MobileStateCard(
                             modifier = Modifier.weight(1f),
                         )
                     }
-                    Button(
+                    TextButton(
+                        text = primaryText,
                         onClick = onPrimaryClick,
                         modifier = Modifier.weight(1f),
-                    ) {
-                        Text(primaryText, color = Color.White)
-                    }
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                    )
                 }
             }
         }

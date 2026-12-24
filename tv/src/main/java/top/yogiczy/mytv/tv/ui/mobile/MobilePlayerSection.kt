@@ -33,7 +33,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -81,6 +83,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -110,10 +113,12 @@ import top.yogiczy.mytv.tv.ui.screensold.channelline.components.LineProbeStatus
 import top.yogiczy.mytv.tv.ui.screensold.channelline.components.rememberProbeStatus
 import top.yogiczy.mytv.tv.ui.screensold.main.components.MainContentState
 import top.yogiczy.mytv.tv.ui.screensold.main.components.PlaybackStatus
+import top.yogiczy.mytv.tv.ui.screensold.main.components.PlaybackStatusBadge
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerDisplayMode
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerScreen
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerState
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.playbackLabels
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.translation.SubtitleTranslationMode
 import top.yogiczy.mytv.tv.ui.screensold.webview.WebViewScreen
 import top.yogiczy.mytv.tv.ui.utils.Configs
@@ -260,6 +265,15 @@ internal fun MobilePlayerSection(
                 },
             )
         }
+
+        PlaybackStatusBadge(
+            status = mainContentState.playbackStatus,
+            visible = settingsViewModel.uiShowPlaybackStatus &&
+                !controlsVisible &&
+                videoPlayerState.error == null &&
+                !inPictureInPicture,
+            modifier = Modifier.align(Alignment.BottomStart),
+        )
 
         if (!inPictureInPicture) {
             MobilePlayerTouchOverlay(
@@ -749,10 +763,13 @@ private fun MobilePlayerTouchOverlay(
                         accent = playbackStatus != null,
                     )
 
-                    val videoMeta = videoPlayerState.metadata.video
-                    if (videoMeta?.height != null && videoMeta.height > 0) {
-                        val fpsText = videoMeta.frameRate?.takeIf { it > 0f }?.let { " ${it.roundToInt()}fps" }.orEmpty()
-                        PlayerPillTag(text = "${videoMeta.height}P$fpsText")
+                    val hiddenLabels = settingsViewModel.uiHiddenPlaybackLabels
+                    val mediaBadges = videoPlayerState.metadata.video
+                        ?.playbackLabels(videoPlayerState.instance.realtimeStats(), hiddenLabels)
+                        .orEmpty() +
+                        videoPlayerState.metadata.audio?.playbackLabels(hiddenLabels).orEmpty()
+                    mediaBadges.take(if (isFullscreen) 4 else 2).forEach { badge ->
+                        PlayerPillTag(text = badge)
                     }
 
                     if (channel.lineList.size > 1) {
@@ -1200,18 +1217,23 @@ private fun MobileLineSelectSheet(
     probeEnabled: Boolean,
     onSelectLine: (Int) -> Unit,
 ) {
+    val listState = rememberLazyListState()
+    val maxSheetHeight = LocalConfiguration.current.screenHeightDp.dp * 0.72f
     MobileGlassBottomSheet(
         show = show.value,
         title = "切换线路 (${channel.lineList.size})",
+        scrollOffset = listState::sheetScrollOffset,
         onDismissRequest = { show.value = false },
-    ) {
+    ) { headerPadding ->
         if (show.value) {
             MobilePlaybackLines(
                 channel = channel,
                 currentLineIdx = currentLineIdx,
                 probeEnabled = probeEnabled,
                 onSelectLine = onSelectLine,
-                modifier = Modifier.heightIn(max = 380.dp).padding(bottom = 12.dp),
+                state = listState,
+                modifier = Modifier.heightIn(max = maxSheetHeight),
+                contentPadding = mobileSheetContentPadding(headerPadding),
             )
         }
     }
@@ -1224,9 +1246,11 @@ internal fun MobilePlaybackLines(
     probeEnabled: Boolean,
     onSelectLine: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    state: LazyListState = rememberLazyListState(),
     contentPadding: PaddingValues = PaddingValues(0.dp),
 ) {
     LazyColumn(
+        state = state,
         modifier = modifier.fillMaxWidth(),
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1305,18 +1329,21 @@ private fun MobilePlayerMoreSheet(
 ) {
     val timingCloseViewModel = LocalTimingCloseViewModel.current
     val timingStatus by timingCloseViewModel.status.collectAsState()
+    val scrollState = rememberScrollState()
+    val maxSheetHeight = LocalConfiguration.current.screenHeightDp.dp * 0.72f
 
     MobileGlassBottomSheet(
         show = show.value,
         title = "播放设置",
+        scrollOffset = { scrollState.value.toFloat() },
         onDismissRequest = { show.value = false },
-    ) {
+    ) { headerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 460.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = 16.dp),
+                .heightIn(max = maxSheetHeight)
+                .verticalScroll(scrollState)
+                .mobileSheetScrollPadding(headerPadding),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Card(modifier = Modifier.fillMaxWidth()) {

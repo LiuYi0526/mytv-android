@@ -119,4 +119,21 @@ class MobileSettingsTabTest {
         compose.onNodeWithText("检查更新").assertIsDisplayed().performClick()
         assertEquals("update", opened)
     }
+
+    @Test fun playbackLabelSheetShowsStatusAndBadgeSwitches() {
+        show(dark = true)
+        val list = compose.onNode(hasScrollToIndexAction())
+        list.performScrollToNode(hasText("播放标签与状态"))
+        compose.onNodeWithText("播放标签与状态").assertIsDisplayed().performClick()
+        compose.onNodeWithText("显示回看与时移标识").assertIsDisplayed()
+    }
+
+    @Test fun cloudSyncSubPageOpensWithProviderAndAutoPull() {
+        show(dark = true)
+        val list = compose.onNode(hasScrollToIndexAction())
+        list.performScrollToNode(hasText("云同步"))
+        compose.onNodeWithText("云同步").assertIsDisplayed().performClick()
+        compose.onNodeWithText("云同步服务商").assertIsDisplayed()
+        compose.onNodeWithText("启动时自动拉取").assertIsDisplayed()
+    }
 }

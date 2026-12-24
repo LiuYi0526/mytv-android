@@ -25,8 +25,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -42,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -61,12 +64,10 @@ import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeReserveList
 import top.yogiczy.mytv.core.data.media.PlaybackProgrammeNavigation
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
-import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.time.Instant
 import java.time.LocalDate
@@ -315,11 +316,13 @@ internal fun MobileEpgTab(
         },
     )
 
+    val detailScrollState = rememberScrollState()
     MobileGlassBottomSheet(
         show = showDetailSheet.value,
         title = "节目详情",
+        scrollOffset = { detailScrollState.value.toFloat() },
         onDismissRequest = { showDetailSheet.value = false },
-    ) {
+    ) { headerPadding ->
         val prog = detailProgramme
         if (prog != null) {
             val isLiveNow = nowMillis >= prog.startAt && nowMillis < prog.endAt
@@ -328,8 +331,39 @@ internal fun MobileEpgTab(
             val isFuture = prog.startAt > nowMillis && prog.title != EpgDisplaySchedule.UNKNOWN_TITLE
             val isReserved = isFuture && reserveList.any { it.test(selectedChannel, prog) }
 
+            val primaryActionLabel = when {
+                isLiveNow -> "观看直播"
+                canCatchup -> "回看此节目"
+                isFuture -> if (isReserved) "取消预约" else "预约节目"
+                else -> null
+            }
+            val primaryAction: (() -> Unit)? = when {
+                isLiveNow -> {
+                    {
+                        showDetailSheet.value = false
+                        onPlayLiveChannel(selectedChannel)
+                    }
+                }
+                canCatchup -> {
+                    {
+                        showDetailSheet.value = false
+                        onPlayCatchup(selectedChannel, prog)
+                    }
+                }
+                isFuture -> {
+                    {
+                        onToggleReserve(selectedChannel, prog)
+                        showDetailSheet.value = false
+                    }
+                }
+                else -> null
+            }
+
             Column(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(detailScrollState)
+                    .mobileSheetScrollPadding(headerPadding),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
@@ -349,41 +383,12 @@ internal fun MobileEpgTab(
                     color = MiuixTheme.colorScheme.onSurface,
                 )
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    TextButton(
-                        text = "关闭",
-                        onClick = { showDetailSheet.value = false },
-                        modifier = Modifier.weight(1f),
-                    )
-                    when {
-                        isLiveNow -> Button(
-                            onClick = {
-                                showDetailSheet.value = false
-                                onPlayLiveChannel(selectedChannel)
-                            },
-                            modifier = Modifier.weight(1f),
-                        ) { Text("观看直播") }
-
-                        canCatchup -> Button(
-                            onClick = {
-                                showDetailSheet.value = false
-                                onPlayCatchup(selectedChannel, prog)
-                            },
-                            modifier = Modifier.weight(1f),
-                        ) { Text("回看此节目") }
-
-                        isFuture -> Button(
-                            onClick = {
-                                onToggleReserve(selectedChannel, prog)
-                                showDetailSheet.value = false
-                            },
-                            modifier = Modifier.weight(1f),
-                        ) { Text(if (isReserved) "取消预约" else "预约节目") }
-                    }
-                }
+                MobileDialogButtonRow(
+                    dismissText = "关闭",
+                    onDismiss = { showDetailSheet.value = false },
+                    confirmText = primaryActionLabel,
+                    onConfirm = primaryAction,
+                )
             }
         }
     }
@@ -580,61 +585,65 @@ internal fun MobileChannelPickerSheet(
     onSelect: (Channel) -> Unit,
 ) {
     var filter by remember { mutableStateOf("") }
+    val listState = rememberLazyListState()
+    val maxSheetHeight = LocalConfiguration.current.screenHeightDp.dp * 0.72f
+    val filtered = remember(allChannels, filter) {
+        val q = filter.trim()
+        if (q.isEmpty()) allChannels
+        else allChannels.filter { it.name.contains(q, ignoreCase = true) }
+    }
     MobileGlassBottomSheet(
         show = show.value,
         title = "选择频道",
+        headerBottomContent = {
+            Box(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+                MobileSearchField(
+                    query = filter,
+                    onQueryChange = { filter = it },
+                    label = "搜索频道名称",
+                )
+            }
+        },
+        scrollOffset = listState::sheetScrollOffset,
         onDismissRequest = { show.value = false },
-    ) {
-        Column(
+    ) { headerPadding ->
+        LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 420.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .heightIn(max = maxSheetHeight),
+            contentPadding = mobileSheetContentPadding(headerPadding),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            MobileSearchField(
-                query = filter,
-                onQueryChange = { filter = it },
-                label = "搜索频道名称",
-            )
-            val filtered = remember(allChannels, filter) {
-                val q = filter.trim()
-                if (q.isEmpty()) allChannels
-                else allChannels.filter { it.name.contains(q, ignoreCase = true) }
-            }
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                items(
-                    items = filtered,
-                    key = { "${it.groupName}-${it.index}-${it.name}-${it.lineList.firstOrNull()?.url.orEmpty()}" },
-                ) { ch ->
-                    val isCurrent = ch == selectedChannel
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(
-                                if (isCurrent) MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)
-                                else MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                            )
-                            .clickable { onSelect(ch) }
-                            .padding(horizontal = 14.dp, vertical = 11.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = if (ch.groupName.isNotBlank()) "${ch.name} · ${ch.groupName}" else ch.name,
-                            fontSize = 14.sp,
-                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                            color = if (isCurrent) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
+            items(
+                items = filtered,
+                key = { "${it.groupName}-${it.index}-${it.name}-${it.lineList.firstOrNull()?.url.orEmpty()}" },
+            ) { ch ->
+                val isCurrent = ch == selectedChannel
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (isCurrent) MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)
+                            else MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
                         )
-                        if (isCurrent) {
-                            MobileMiniBadge(text = "已选", highlight = true)
-                        }
+                        .clickable { onSelect(ch) }
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (ch.groupName.isNotBlank()) "${ch.name} · ${ch.groupName}" else ch.name,
+                        fontSize = 14.sp,
+                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                        color = if (isCurrent) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (isCurrent) {
+                        MobileMiniBadge(text = "已选", highlight = true)
                     }
                 }
             }

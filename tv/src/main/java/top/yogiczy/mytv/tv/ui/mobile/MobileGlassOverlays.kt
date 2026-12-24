@@ -2,11 +2,19 @@ package top.yogiczy.mytv.tv.ui.mobile
 
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -26,10 +34,13 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.DropdownArrowEndAction
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.glass.GlassDialog
@@ -47,12 +58,82 @@ internal class MobileGlassScene(val backdrop: Backdrop) {
 
 internal val LocalMobileGlassScene = staticCompositionLocalOf<MobileGlassScene?> { null }
 
+internal fun LazyListState.sheetScrollOffset(): Float =
+    if (firstVisibleItemIndex > 0) 1000f else firstVisibleItemScrollOffset.toFloat()
+
+internal fun LazyGridState.sheetScrollOffset(): Float =
+    if (firstVisibleItemIndex > 0) 1000f else firstVisibleItemScrollOffset.toFloat()
+
+@Composable
+internal fun mobileSheetContentPadding(
+    headerPadding: PaddingValues,
+    extraTop: Dp = 0.dp,
+    extraBottom: Dp = 16.dp,
+): PaddingValues {
+    val hasBackdrop = LocalMobileGlassScene.current != null
+    val navBottom = if (hasBackdrop) {
+        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    } else {
+        0.dp
+    }
+    return PaddingValues(
+        top = headerPadding.calculateTopPadding() + extraTop,
+        bottom = navBottom + extraBottom,
+    )
+}
+
+@Composable
+internal fun Modifier.mobileSheetScrollPadding(
+    headerPadding: PaddingValues,
+    extraBottom: Dp = 16.dp,
+): Modifier {
+    val hasBackdrop = LocalMobileGlassScene.current != null
+    return this
+        .padding(headerPadding)
+        .then(if (hasBackdrop) Modifier.navigationBarsPadding() else Modifier)
+        .padding(bottom = extraBottom)
+}
+
+@Composable
+internal fun MobileDialogButtonRow(
+    dismissText: String,
+    onDismiss: () -> Unit,
+    confirmText: String? = null,
+    onConfirm: (() -> Unit)? = null,
+    dismissEnabled: Boolean = true,
+    confirmEnabled: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        TextButton(
+            text = dismissText,
+            enabled = dismissEnabled,
+            onClick = onDismiss,
+            modifier = Modifier.weight(1f),
+        )
+        if (confirmText != null && onConfirm != null) {
+            TextButton(
+                text = confirmText,
+                enabled = confirmEnabled,
+                onClick = onConfirm,
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+            )
+        }
+    }
+}
+
 @Composable
 internal fun MobileGlassBottomSheet(
     show: Boolean,
     title: String,
     onDismissRequest: () -> Unit,
-    progressiveBlur: Boolean = false,
+    progressiveBlur: Boolean = true,
+    headerBottomContent: @Composable () -> Unit = {},
+    scrollOffset: (() -> Float)? = null,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val scene = LocalMobileGlassScene.current
@@ -71,6 +152,8 @@ internal fun MobileGlassBottomSheet(
         title = title,
         backdrop = scene?.backdrop,
         progressiveBlur = progressiveBlur && scene != null,
+        headerBottomContent = headerBottomContent,
+        scrollOffset = scrollOffset,
         onDismissRequest = onDismissRequest,
         onDismissFinished = { keepBackdrop = false },
     ) { padding ->

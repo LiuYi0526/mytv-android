@@ -162,6 +162,7 @@ fun MobileApp(
     val browseState = rememberSaveableStateHolder()
     var sourcesOpen by rememberSaveable { mutableStateOf(false) }
     var epgSourcesOpen by rememberSaveable { mutableStateOf(false) }
+    var settingsSubPage by rememberSaveable { mutableStateOf<MobileSettingsSubPage?>(null) }
     val epgRefresh = remember(coroutineScope, mainViewModel) {
         MobileEpgRefresh(coroutineScope, mainViewModel.manualEpgProgress, mainViewModel::updateEpgSource)
     }
@@ -308,12 +309,12 @@ fun MobileApp(
     }
 
     val tabBackPreview = rememberMobileBackPreview(
-        enabled = !playerOpen && !sourcesOpen && !epgSourcesOpen && !inPictureInPicture && selectedTab != 0,
+        enabled = !playerOpen && !sourcesOpen && !epgSourcesOpen && settingsSubPage == null && !inPictureInPicture && selectedTab != 0,
         onBack = { selectedTab = 0 },
     )
     NavigationBackHandler(
         state = rememberNavigationEventState(currentInfo = NavigationEventInfo.None),
-        isBackEnabled = !playerOpen && !sourcesOpen && !epgSourcesOpen && !inPictureInPicture && selectedTab == 0,
+        isBackEnabled = !playerOpen && !sourcesOpen && !epgSourcesOpen && settingsSubPage == null && !inPictureInPicture && selectedTab == 0,
         onBackCompleted = {
             if (doubleBackExitState.allowExit) {
                 onBackPressed()
@@ -637,6 +638,7 @@ fun MobileApp(
                                                                 onReload = ::reloadAll,
                                                                 onOpenEpgSources = { epgSourcesOpen = true },
                                                                 onCheckUpdate = { checkUpdate(quiet = false) },
+                                                                onOpenSubPage = { settingsSubPage = it },
                                                             )
                                                         }
                                                     }
@@ -670,6 +672,22 @@ fun MobileApp(
                                                 modifier = Modifier.align(Alignment.BottomCenter),
                                             )
                                         }
+                                    }
+                                }
+                                AnimatedVisibility(
+                                    visible = settingsSubPage != null && !inPictureInPicture && !playerOpen,
+                                    enter = slideInHorizontally(tween(240)) { it },
+                                    exit = slideOutHorizontally(tween(200)) { it },
+                                ) {
+                                    var retainedSubPage by remember { mutableStateOf(settingsSubPage) }
+                                    if (settingsSubPage != null) retainedSubPage = settingsSubPage
+                                    retainedSubPage?.let { activeSubPage ->
+                                        MobileSettingsSubPageHost(
+                                            page = activeSubPage,
+                                            settingsViewModel = settingsViewModel,
+                                            onReload = ::reloadAll,
+                                            onBack = { settingsSubPage = null },
+                                        )
                                     }
                                 }
                                 AnimatedVisibility(
@@ -760,22 +778,12 @@ private fun MobileRemoteEscapeDialog(
         summary = "当前为手机竖屏触控界面。再按遥控器【确定】键可立即切换为电视横屏界面，按【返回】键保持竖屏。",
         onDismissRequest = onDismiss,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            TextButton(
-                text = "保持竖屏",
-                onClick = onDismiss,
-                modifier = Modifier.weight(1f),
-            )
-            Button(
-                onClick = onConfirmSwitchToTv,
-                modifier = Modifier.weight(1f),
-            ) {
-                Text("切换电视横屏", color = Color.White)
-            }
-        }
+        MobileDialogButtonRow(
+            dismissText = "保持竖屏",
+            onDismiss = onDismiss,
+            confirmText = "切换电视横屏",
+            onConfirm = onConfirmSwitchToTv,
+        )
     }
 }
 
@@ -878,42 +886,32 @@ private fun MobileUpdateAvailableDialog(
                     }
                 }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                TextButton(
-                    text = "稍后",
-                    enabled = !busy,
-                    onClick = { if (!busy) onDismiss() },
-                    modifier = Modifier.weight(1f),
-                )
-                Button(
-                    enabled = !busy,
-                    onClick = {
-                        scope.launch {
-                            if (busy) return@launch
-                            downloadFailed = false
-                            val file = updateViewModel.downloadVerifiedUpdate(context)
-                            if (file == null) {
-                                downloadFailed = true
-                            } else {
-                                pendingInstall = file
-                                requestPermission()
-                            }
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    val btnLabel = when {
-                        !busy -> "立即更新"
-                        verifying -> "正在校验…"
-                        progress != null -> "下载中 ${progress.coerceIn(0, 100)}%"
-                        else -> "下载校验中…"
-                    }
-                    Text(btnLabel, color = Color.White)
-                }
+            val btnLabel = when {
+                !busy -> "立即更新"
+                verifying -> "正在校验…"
+                progress != null -> "下载中 ${progress.coerceIn(0, 100)}%"
+                else -> "下载校验中…"
             }
+            MobileDialogButtonRow(
+                dismissText = "稍后",
+                onDismiss = { if (!busy) onDismiss() },
+                dismissEnabled = !busy,
+                confirmText = btnLabel,
+                confirmEnabled = !busy,
+                onConfirm = {
+                    scope.launch {
+                        if (busy) return@launch
+                        downloadFailed = false
+                        val file = updateViewModel.downloadVerifiedUpdate(context)
+                        if (file == null) {
+                            downloadFailed = true
+                        } else {
+                            pendingInstall = file
+                            requestPermission()
+                        }
+                    }
+                },
+            )
         }
     }
 }
@@ -968,24 +966,14 @@ private fun MobileAgreementContent(
                 }
             }
         }
-        Row(
+        MobileDialogButtonRow(
+            dismissText = "退出应用",
+            onDismiss = onDisagree,
+            confirmText = "同意并继续",
+            onConfirm = onAgree,
             modifier = Modifier
-                .fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(bottom = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            TextButton(
-                text = "退出应用",
-                onClick = onDisagree,
-                modifier = Modifier.weight(1f),
-            )
-            Button(
-                onClick = onAgree,
-                modifier = Modifier.weight(1f),
-            ) {
-                Text("同意并继续", color = Color.White)
-            }
-        }
+        )
     }
 }

@@ -47,7 +47,7 @@ import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.material.SnackbarType
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.utils.label
-import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
@@ -149,7 +149,13 @@ internal fun MobileEpgSourcesPage(
             else -> onBack()
         }
     }
-    fun item(source: EpgSource) = SourceItem(source, source.name, source.url, "默认".takeIf { source.url == current.url })
+    fun item(source: EpgSource, validatorLabel: String? = null) = SourceItem(
+        data = source,
+        name = source.name,
+        url = source.url,
+        badge = "默认".takeIf { source.url == current.url },
+        secondaryBadge = validatorLabel,
+    )
     fun select(source: EpgSource) {
         settings.epgSourceCurrent = source
         Snackbar.show("已设为默认节目单：${source.name}")
@@ -209,7 +215,13 @@ internal fun MobileEpgSourcesPage(
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(if (linkedOnly) "暂无关联的节目单" else "还没有节目单来源", color = colors.onSurfaceVariantSummary)
-                            if (!linkedOnly) Button(onClick = { target = null; editing = true }) { Text("添加节目单来源") }
+                            if (!linkedOnly) {
+                                TextButton(
+                                    text = "添加节目单来源",
+                                    onClick = { target = null; editing = true },
+                                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                                )
+                            }
                         }
                     } else {
                         LazyColumn(
@@ -244,7 +256,7 @@ internal fun MobileEpgSourcesPage(
                                 }
                                 SourceRow(
                                     modifier = Modifier.animateItem().sourceGroupRow(index, visible.size),
-                                    source = item(source), enabled = !busy,
+                                    source = item(source, info?.httpValidator?.label), enabled = !busy,
                                     description = if (count == 0) summary else "$summary · 关联 $count 个订阅源",
                                     updatedAt = info?.updatedAt,
                                     activity = updating?.label() ?: if (refresh.active == source) "处理中…" else null,
@@ -261,10 +273,14 @@ internal fun MobileEpgSourcesPage(
             target?.let { source ->
                 val info = statistics[source]?.info
                 val count = bindings[source.url] ?: 0
+                val extraDetails = buildList {
+                    add("关联订阅源" to "$count 个")
+                    info?.httpValidator?.let { add("校验方式" to it.label) }
+                }
                 SourceActionsSheet(
-                    show = menuOpen, source = item(source),
+                    show = menuOpen, source = item(source, info?.httpValidator?.label),
                     addressLabel = "节目单链接", cacheBytes = info?.cacheBytes, updatedAt = info?.updatedAt,
-                    extraDetails = listOf("关联订阅源" to "$count 个"),
+                    extraDetails = extraDetails,
                     actions = GuideAction.entries.filterNot { it == GuideAction.Default && source.url == current.url },
                     actionLabel = { it.label }, destructive = GuideAction.Delete,
                     onDismiss = { menuOpen = false },
@@ -295,23 +311,22 @@ internal fun MobileEpgSourcesPage(
                     } else "清除“${source.name}”的节目单缓存？来源和订阅关联将保留。",
                     onDismissRequest = { confirm = null },
                 ) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        TextButton(text = "取消", onClick = { confirm = null }, modifier = Modifier.weight(1f))
-                        Button(
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                if (confirm == null || busy || source !in sources) return@Button
-                                confirm = null
-                                if (deleting) {
-                                    settings.deleteEpgSource(source)
-                                    statistics.remove(source)
-                                    if (linked.size == 1) linkedOnly = false
-                                    onReload()
-                                    Snackbar.show("已删除节目单：${source.name}")
-                                } else refresh.clear(source)
-                            },
-                        ) { Text(if (deleting) "删除" else "清除") }
-                    }
+                    MobileDialogButtonRow(
+                        dismissText = "取消",
+                        onDismiss = { confirm = null },
+                        confirmText = if (deleting) "删除" else "清除",
+                        onConfirm = {
+                            if (confirm == null || busy || source !in sources) return@MobileDialogButtonRow
+                            confirm = null
+                            if (deleting) {
+                                settings.deleteEpgSource(source)
+                                statistics.remove(source)
+                                if (linked.size == 1) linkedOnly = false
+                                onReload()
+                                Snackbar.show("已删除节目单：${source.name}")
+                            } else refresh.clear(source)
+                        },
+                    )
                 }
             }
             SourceEditorSheet(

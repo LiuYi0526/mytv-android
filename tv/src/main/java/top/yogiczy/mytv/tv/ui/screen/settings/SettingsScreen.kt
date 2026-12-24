@@ -75,6 +75,7 @@ import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsEpgSourceScr
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsIptvHybridModeScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsIptvSourceCacheTimeScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsIptvSourceScreen
+import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsSubtitleTranslationScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsUiDensityScaleRatioScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsUiFontScaleRatioScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.subcategories.SettingsUiScreenAutoCloseScreen
@@ -122,6 +123,7 @@ fun SettingsScreen(
             SettingsSubCategories.EPG_SOURCE.name -> SettingsSubCategories.EPG_SOURCE
             SettingsSubCategories.UI_TIME_SHOW_MODE.name -> SettingsSubCategories.UI_TIME_SHOW_MODE
             SettingsSubCategories.CONTROL_KEY_ACTIONS.name -> SettingsSubCategories.CONTROL_KEY_ACTIONS
+            SettingsSubCategories.SUBTITLE_TRANSLATION.name -> SettingsSubCategories.SUBTITLE_TRANSLATION
             else -> null
         }
     }
@@ -135,7 +137,8 @@ fun SettingsScreen(
             initialInlineSubCategory == SettingsSubCategories.EPG_SOURCE -> SettingsCategories.EPG
             initialInlineSubCategory == SettingsSubCategories.UI_TIME_SHOW_MODE -> SettingsCategories.UI
             initialInlineSubCategory == SettingsSubCategories.CONTROL_KEY_ACTIONS -> SettingsCategories.CONTROL
-            initialAutoOpenCorePicker -> SettingsCategories.VIDEO_PLAYER
+            initialInlineSubCategory == SettingsSubCategories.SUBTITLE_TRANSLATION ||
+                initialAutoOpenCorePicker -> SettingsCategories.VIDEO_PLAYER
             else -> SettingsCategories.fromRoute(rawStartDestination)
         }
     }
@@ -163,6 +166,31 @@ fun SettingsScreen(
         settingsViewModel.iptvChannelGroupHiddenList = emptySet()
         settingsViewModel.iptvChannelLastPlay = Channel.EMPTY
         onReload()
+    }
+
+    fun archiveIptvSource(source: IptvSource) {
+        val remaining = settingsViewModel.iptvSourceList.archive(source)
+        settingsViewModel.iptvSourceList = remaining
+        if (settingsViewModel.iptvSourceCurrent == source) {
+            settingsViewModel.iptvSourceCurrent = remaining.firstOrNull() ?: IptvSource()
+            settingsViewModel.iptvChannelGroupHiddenList = emptySet()
+            settingsViewModel.iptvChannelLastPlay = Channel.EMPTY
+            onReload()
+        }
+        Snackbar.show("已归档订阅源：${source.name}")
+    }
+
+    fun restoreIptvSource(source: IptvSource) {
+        val wasEmpty = settingsViewModel.iptvSourceList.isEmpty()
+        settingsViewModel.iptvSourceList = settingsViewModel.iptvSourceList.restore(source)
+        if (wasEmpty) {
+            setCurrentIptvSource(source)
+        }
+        Snackbar.show("已恢复订阅源：${source.name}")
+    }
+
+    suspend fun clearIptvSourceCache(source: IptvSource) {
+        IptvRepository(source).clearCache()
     }
 
     fun deleteIptvSource(source: IptvSource) {
@@ -209,6 +237,9 @@ fun SettingsScreen(
                             settingsViewModel = settingsViewModel,
                             onSaveIptvSource = ::saveIptvSource,
                             onSetCurrentIptvSource = ::setCurrentIptvSource,
+                            onArchiveIptvSource = ::archiveIptvSource,
+                            onRestoreIptvSource = ::restoreIptvSource,
+                            onClearIptvSourceCache = ::clearIptvSourceCache,
                             onDeleteIptvSource = ::deleteIptvSource,
                             onUpdateIptvSource = ::updateIptvSource,
                             epgUpdateProgressProvider = epgUpdateProgressProvider,
@@ -235,6 +266,9 @@ fun SettingsScreen(
                             defaultEpgSourceProvider = { settingsViewModel.epgSourceCurrent },
                             onSave = ::saveIptvSource,
                             onSetCurrent = ::setCurrentIptvSource,
+                            onArchive = ::archiveIptvSource,
+                            onRestore = ::restoreIptvSource,
+                            onClearCache = ::clearIptvSourceCache,
                             onDelete = ::deleteIptvSource,
                             onUpdate = { updateIptvSource(it) },
                             onBackPressed = { navigateBack() },
@@ -404,6 +438,12 @@ fun SettingsScreen(
                         )
                     }
 
+                    composable(SettingsSubCategories.SUBTITLE_TRANSLATION.name) {
+                        SettingsSubtitleTranslationScreen(
+                            onBackPressed = { navigateBack() },
+                        )
+                    }
+
                     composable(SettingsSubCategories.CLOUD_SYNC_PROVIDER.name) {
                         SettingsCloudSyncProviderScreen(
                             providerProvider = { settingsViewModel.cloudSyncProvider },
@@ -434,6 +474,9 @@ internal fun SettingsSplitScreen(
     settingsViewModel: SettingsViewModel = settingsVM,
     onSaveIptvSource: (IptvSource?, IptvSource) -> Unit = { _, _ -> },
     onSetCurrentIptvSource: (IptvSource) -> Unit = {},
+    onArchiveIptvSource: (IptvSource) -> Unit = {},
+    onRestoreIptvSource: (IptvSource) -> Unit = {},
+    onClearIptvSourceCache: suspend (IptvSource) -> Unit = {},
     onDeleteIptvSource: (IptvSource) -> Unit = {},
     onUpdateIptvSource: suspend (IptvSource) -> Unit = {},
     epgUpdateProgressProvider: (EpgSource) -> EpgUpdateProgress? = { null },
@@ -609,6 +652,9 @@ internal fun SettingsSplitScreen(
                                 defaultEpgSourceProvider = { settingsViewModel.epgSourceCurrent },
                                 onSave = onSaveIptvSource,
                                 onSetCurrent = onSetCurrentIptvSource,
+                                onArchive = onArchiveIptvSource,
+                                onRestore = onRestoreIptvSource,
+                                onClearCache = onClearIptvSourceCache,
                                 onDelete = onDeleteIptvSource,
                                 onUpdate = onUpdateIptvSource,
                                 onBackPressed = exitInlineSubPage,
@@ -677,6 +723,12 @@ internal fun SettingsSplitScreen(
                             )
                         }
 
+                        SettingsSubCategories.SUBTITLE_TRANSLATION -> {
+                            SettingsSubtitleTranslationScreen(
+                                onBackPressed = exitInlineSubPage,
+                            )
+                        }
+
                         else -> {
                             rootCategoryStateHolder.SaveableStateProvider("root/${selectedCategory.name}") {
                                 key(selectedCategory) {
@@ -729,9 +781,16 @@ internal fun SettingsSplitScreen(
                                             settingsViewModel = settingsViewModel,
                                             autoOpenCorePicker = autoOpenCorePicker,
                                             onAutoOpenCorePickerConsumed = { autoOpenCorePicker = false },
+                                            toSubtitleTranslationScreen = {
+                                                exitSettingsOnInlineBack = false
+                                                inlineSubCategoryName =
+                                                    SettingsSubCategories.SUBTITLE_TRANSLATION.name
+                                            },
                                         )
 
-                                        SettingsCategories.NETWORK -> SettingsNetworkScreen()
+                                        SettingsCategories.NETWORK -> SettingsNetworkScreen(
+                                            settingsViewModel = settingsViewModel,
+                                        )
 
                                         SettingsCategories.THEME -> SettingsThemeScreen(
                                             settingsViewModel = settingsViewModel,

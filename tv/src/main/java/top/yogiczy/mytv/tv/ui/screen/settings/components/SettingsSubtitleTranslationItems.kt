@@ -3,6 +3,9 @@ package top.yogiczy.mytv.tv.ui.screen.settings.components
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
 import com.google.mlkit.nl.translate.TranslateLanguage
@@ -41,6 +44,7 @@ private fun subtitleLanguageName(tag: String): String =
 internal fun LazyListScope.subtitleTranslationItems(
     settings: SubtitleTranslationSettings,
     offlineModel: OfflineSubtitleModel?,
+    firstItemFocusRequester: FocusRequester? = null,
 ) {
     fun save(config: SubtitleTranslationConfig) {
         runCatching { settings.save(config) }.onFailure { Snackbar.show("无法保存字幕翻译设置") }
@@ -49,6 +53,7 @@ internal fun LazyListScope.subtitleTranslationItems(
     item {
         val provider = settings.config.provider
         SettingsOptionPickerItem(
+            modifier = if (firstItemFocusRequester != null) Modifier.focusRequester(firstItemFocusRequester) else Modifier,
             title = "字幕翻译服务",
             supportingContent = if (provider == SubtitleTranslationProvider.ML_KIT) {
                 "语言模型就绪后，字幕在本机翻译。"

@@ -9,19 +9,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
-import top.yogiczy.mytv.core.util.utils.humanizeMs
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
-import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsHeadersItem
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsOptionPickerItem
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsPickerOption
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsSeekStepItem
-import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsUserAgentItem
-import top.yogiczy.mytv.tv.ui.screen.settings.components.subtitleTranslationItems
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerDisplayMode
-import top.yogiczy.mytv.tv.ui.screensold.videoplayer.translation.OfflineSubtitleModel
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.translation.SubtitleTranslationSettings
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import top.yogiczy.mytv.tv.ui.utils.Configs
@@ -32,11 +27,11 @@ fun SettingsVideoPlayerScreen(
     settingsViewModel: SettingsViewModel = settingsVM,
     autoOpenCorePicker: Boolean = false,
     onAutoOpenCorePickerConsumed: () -> Unit = {},
+    toSubtitleTranslationScreen: () -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val subtitleTranslation = remember(context) { SubtitleTranslationSettings.get(context) }
-    val offlineSubtitleModel = remember(context) { OfflineSubtitleModel.get(context) }
     val coreOptions = remember {
         Configs.VideoPlayerCore.entries.map { core ->
             SettingsPickerOption(
@@ -57,12 +52,6 @@ fun SettingsVideoPlayerScreen(
     val displayModeOptions = remember {
         VideoPlayerDisplayMode.entries.map { mode ->
             SettingsPickerOption(value = mode, label = mode.label)
-        }
-    }
-    val timeoutOptions = remember {
-        listOf(3, 5, 10, 15, 20, 25, 30, 60).map { sec ->
-            val ms = sec.toLong() * 1000
-            SettingsPickerOption(value = ms, label = ms.humanizeMs())
         }
     }
 
@@ -137,45 +126,6 @@ fun SettingsVideoPlayerScreen(
         }
 
         item {
-            val currentTimeout = settingsViewModel.videoPlayerLoadTimeout
-            SettingsOptionPickerItem(
-                title = "加载超时",
-                supportingContent = "影响超时换源、断线重连",
-                valueText = currentTimeout.humanizeMs(),
-                options = timeoutOptions,
-                isSelected = { it == currentTimeout },
-                onSelected = { settingsViewModel.videoPlayerLoadTimeout = it },
-            )
-        }
-
-        item {
-            SettingsListItem(
-                headlineContent = "线路测速",
-                supportingContent = "打开线路列表时自动探测各线路的响应延迟。",
-                trailingContent = { Switch(settingsViewModel.videoPlayerLineProbeEnabled, null) },
-                onSelect = {
-                    settingsViewModel.videoPlayerLineProbeEnabled = !settingsViewModel.videoPlayerLineProbeEnabled
-                },
-            )
-        }
-
-        item {
-            SettingsUserAgentItem(
-                value = settingsViewModel.videoPlayerUserAgent,
-                onChange = { settingsViewModel.videoPlayerUserAgent = it },
-            )
-        }
-
-        item {
-            SettingsListItem(
-                headlineContent = "RTSP 强制 TCP",
-                supportingContent = "Media3 内核：关闭时优先使用 UDP，无数据时尝试 TCP；下次播放生效。",
-                trailingContent = { Switch(settingsViewModel.videoPlayerRtspTcp, null) },
-                onSelect = { settingsViewModel.videoPlayerRtspTcp = !settingsViewModel.videoPlayerRtspTcp },
-            )
-        }
-
-        item {
             SettingsListItem(
                 headlineContent = "回放重载 URL 优先",
                 supportingContent = "开启后，跳转回看进度时重新请求回看地址；关闭时优先在当前视频内跳转，超出可定位范围时尝试重载。",
@@ -206,12 +156,14 @@ fun SettingsVideoPlayerScreen(
         }
 
         item {
-            SettingsHeadersItem(
-                value = settingsViewModel.videoPlayerHeaders,
-                onChange = { settingsViewModel.videoPlayerHeaders = it },
+            SettingsListItem(
+                headlineContent = "字幕翻译",
+                supportingContent = "配置离线或大模型字幕翻译引擎、语言与模型",
+                trailingContent = subtitleTranslation.config.provider.title,
+                link = true,
+                onSelect = toSubtitleTranslationScreen,
             )
         }
-        subtitleTranslationItems(subtitleTranslation, offlineSubtitleModel)
     }
 }
 
@@ -219,12 +171,6 @@ fun SettingsVideoPlayerScreen(
 @Composable
 private fun SettingsVideoPlayerScreenPreview() {
     MyTvTheme {
-        SettingsVideoPlayerScreen(
-            settingsViewModel = SettingsViewModel().apply {
-                videoPlayerUserAgent =
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36"
-                videoPlayerHeaders = "Accept: "
-            }
-        )
+        SettingsVideoPlayerScreen()
     }
 }

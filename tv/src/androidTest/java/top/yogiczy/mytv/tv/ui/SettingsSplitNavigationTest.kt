@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
@@ -29,6 +30,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
@@ -695,5 +697,72 @@ class SettingsSplitNavigationTest {
         assertFocused("主题")
         press(Key.DirectionRight)
         assertFocused("龙行绚烂")
+    }
+
+    @Test fun subtitleTranslationSubPageNetworkSettingsAndArchivedIptvSourcesWorkInSplitPane() {
+        val activeSource = IptvSource("启用源", "https://example.test/active.m3u")
+        val archivedSource = IptvSource("历史归档源", "https://example.test/archived.m3u")
+        val vm = SettingsViewModel().apply {
+            uiFocusOptimize = true
+            iptvSourceList = IptvSourceList(value = listOf(activeSource), archived = listOf(archivedSource))
+            iptvSourceCurrent = activeSource
+        }
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(1f),
+                LocalPopupManager provides remember { PopupManager() },
+                LocalPopupState provides remember { mutableStateListOf() },
+            ) {
+                MyTvTheme {
+                    PopupHandleableApplication {
+                        Box(Modifier.width(960.dp).height(540.dp)) {
+                            SettingsSplitScreen(
+                                settingsViewModel = vm,
+                                onRestoreIptvSource = { src ->
+                                    vm.iptvSourceList = vm.iptvSourceList.restore(src)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Archived IPTV source is visible and restorable in TV IPTV source list
+        press(Key.DirectionDown) // 订阅源
+        assertFocused("订阅源")
+        press(Key.DirectionRight)
+        press(Key.DirectionCenter)
+        compose.onNodeWithText("历史归档源").assertIsDisplayed()
+        compose.onNodeWithText("已归档").assertIsDisplayed()
+        press(Key.DirectionDown)
+        assertFocused("历史归档源")
+        press(Key.DirectionCenter)
+        assertFocused("订阅源名称")
+        compose.onNodeWithText("恢复订阅源").performTouchInput { click() }
+        compose.runOnIdle {
+            assertTrue(vm.iptvSourceList.archived.isEmpty())
+            assertEquals(2, vm.iptvSourceList.size)
+        }
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+
+        // Network category now hosts Load Timeout & Line Probe
+        compose.onNodeWithText("网络").performTouchInput { click() }
+        assertFocused("网络")
+        compose.onNodeWithText("加载超时").assertIsDisplayed()
+        compose.onNodeWithText("线路测速").assertIsDisplayed()
+
+        // Video Player opens Subtitle Translation inline in right pane and returns on Back
+        compose.onNodeWithText("播放器").performTouchInput { click() }
+        assertFocused("播放器")
+        press(Key.DirectionRight)
+        assertFocused("内核")
+        repeat(10) { press(Key.DirectionDown) }
+        assertFocused("字幕翻译")
+        press(Key.DirectionCenter)
+        compose.onNodeWithText("播放器 / 字幕翻译").assertIsDisplayed()
+        assertFocused("字幕翻译服务")
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        assertFocused("字幕翻译")
     }
 }

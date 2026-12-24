@@ -55,9 +55,13 @@ fun SettingsIptvSourceDetailScreen(
     epgSources: List<EpgSource>,
     defaultEpgSource: EpgSource,
     isCurrent: Boolean,
+    isArchived: Boolean = false,
     onSave: (IptvSource) -> Unit,
     onSetCurrent: () -> Unit,
     onUpdate: suspend () -> Unit,
+    onArchive: () -> Unit = {},
+    onRestore: () -> Unit = {},
+    onClearCache: suspend () -> Unit = {},
     onDelete: () -> Unit,
     onBackPressed: () -> Unit,
 ) {
@@ -69,6 +73,7 @@ fun SettingsIptvSourceDetailScreen(
     var detectionMessage by remember { mutableStateOf("填写订阅链接后自动识别节目单") }
     var deleting by remember { mutableStateOf(false) }
     var updating by remember { mutableStateOf(false) }
+    var clearingCache by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val popupManager = LocalPopupManager.current
     val deleteFocus = remember { FocusRequester() }
@@ -149,31 +154,67 @@ fun SettingsIptvSourceDetailScreen(
         item { Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(1.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))) }
         item { SettingsListItem(headlineContent = if (original == null) "添加订阅源" else "编辑订阅源", supportingContent = "保存以上修改", onSelect = ::save) }
         if (original != null) {
+            if (isArchived) {
+                item {
+                    SettingsListItem(
+                        headlineContent = "恢复订阅源",
+                        supportingContent = "重新启用此订阅源并参与刷新",
+                        onSelect = onRestore,
+                    )
+                }
+            } else {
+                item {
+                    SettingsListItem(
+                        headlineContent = if (updating) "更新中…" else "更新订阅源",
+                        supportingContent = "重新获取已保存订阅源的频道列表",
+                        onSelect = {
+                            if (!updating) {
+                                updating = true
+                                scope.launch {
+                                    try {
+                                        onUpdate()
+                                        Snackbar.show("订阅源已更新")
+                                    } catch (ex: CancellationException) {
+                                        throw ex
+                                    } catch (ex: Exception) {
+                                        Snackbar.show("更新失败：${ex.message ?: "请稍后重试"}", type = SnackbarType.ERROR)
+                                    } finally {
+                                        updating = false
+                                    }
+                                }
+                            }
+                        },
+                    )
+                }
+                if (!isCurrent) item {
+                    SettingsListItem(headlineContent = "设为当前订阅源", onSelect = onSetCurrent)
+                }
+                item {
+                    SettingsListItem(
+                        headlineContent = "归档订阅源",
+                        supportingContent = "保留订阅配置与缓存，暂停自动刷新",
+                        onSelect = onArchive,
+                    )
+                }
+            }
             item {
                 SettingsListItem(
-                    headlineContent = if (updating) "更新中…" else "更新订阅源",
-                    supportingContent = "重新获取已保存订阅源的频道列表",
+                    headlineContent = if (clearingCache) "清除缓存中…" else "清除订阅源缓存",
+                    supportingContent = "清除本地频道列表缓存，保留订阅源配置",
                     onSelect = {
-                        if (!updating) {
-                            updating = true
+                        if (!clearingCache) {
+                            clearingCache = true
                             scope.launch {
                                 try {
-                                    onUpdate()
-                                    Snackbar.show("订阅源已更新")
-                                } catch (ex: CancellationException) {
-                                    throw ex
-                                } catch (ex: Exception) {
-                                    Snackbar.show("更新失败：${ex.message ?: "请稍后重试"}", type = SnackbarType.ERROR)
+                                    onClearCache()
+                                    Snackbar.show("订阅源缓存已清除")
                                 } finally {
-                                    updating = false
+                                    clearingCache = false
                                 }
                             }
                         }
                     },
                 )
-            }
-            if (!isCurrent) item {
-                SettingsListItem(headlineContent = "设为当前订阅源", onSelect = onSetCurrent)
             }
             item {
                 SettingsListItem(

@@ -181,7 +181,13 @@ internal fun SourceFilters(
     }
 }
 
-internal data class SourceItem<T>(val data: T, val name: String, val url: String, val badge: String? = null)
+internal data class SourceItem<T>(
+    val data: T,
+    val name: String,
+    val url: String,
+    val badge: String? = null,
+    val secondaryBadge: String? = null,
+)
 
 @Composable
 internal fun sourceListContentPadding(): PaddingValues {
@@ -323,6 +329,14 @@ private fun SourceName(source: SourceItem<*>) {
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
+        if (source.secondaryBadge != null) {
+            Text(
+                source.secondaryBadge, fontSize = 11.sp, fontWeight = FontWeight.Medium,
+                color = colors.onSurfaceVariantSummary,
+                modifier = Modifier.background(colors.onSurface.copy(alpha = 0.08f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
     }
 }
 
@@ -436,13 +450,18 @@ internal fun <A> SourceActionsSheet(
     onDismiss: () -> Unit,
     onAction: (A) -> Unit,
 ) {
+    val scrollState = rememberScrollState()
     MobileGlassBottomSheet(
-        show = show, title = source.name, onDismissRequest = onDismiss, progressiveBlur = true,
+        show = show,
+        title = source.name,
+        onDismissRequest = onDismiss,
+        progressiveBlur = true,
+        scrollOffset = { scrollState.value.toFloat() },
     ) { headerPadding ->
         val colors = MiuixTheme.colorScheme
         Column(
             Modifier.fillMaxWidth().heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.85f)
-                .verticalScroll(rememberScrollState()).padding(headerPadding)
+                .verticalScroll(scrollState).padding(headerPadding)
                 .then(if (LocalMobileGlassScene.current != null) Modifier.navigationBarsPadding() else Modifier)
                 .padding(bottom = 16.dp),
         ) {

@@ -47,7 +47,7 @@ import top.yogiczy.mytv.core.data.repositories.iptv.IptvRepository
 import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.material.SnackbarType
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
-import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
@@ -293,7 +293,13 @@ internal fun MobileIptvSourcesPage(
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(if (archived) "暂无归档" else "还没有启用的订阅源", color = colors.onSurfaceVariantSummary)
-                            if (!archived) Button(onClick = { target = null; editing = true }) { Text("添加订阅源") }
+                            if (!archived) {
+                                TextButton(
+                                    text = "添加订阅源",
+                                    onClick = { target = null; editing = true },
+                                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                                )
+                            }
                         }
                     } else {
                         LazyColumn(
@@ -405,29 +411,26 @@ internal fun MobileIptvSourcesPage(
                 },
                 onDismissRequest = { confirm = null },
             ) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TextButton(text = "取消", onClick = { confirm = null }, modifier = Modifier.weight(1f))
-                    Button(
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            val source = target
-                            val action = confirm ?: return@Button
-                            confirm = null
-                            if (source == null || source !in sources.all || busy) return@Button
-                            if (action == SourceAction.Clear) {
-                                refresh.clear(source)
-                            } else {
-                                val remaining = if (action == SourceAction.Archive) sources.archive(source) else sources.remove(source)
-                                settingsViewModel.iptvSourceList = remaining
-                                if (source == current) select(remaining.firstOrNull() ?: IptvSource())
-                                if (remaining.archived.isEmpty()) archived = false
-                                Snackbar.show("已${action.label}订阅源：${source.name}")
-                            }
-                        },
-                    ) {
-                        Text(if (confirm == SourceAction.Clear) "清除" else confirm?.label.orEmpty())
-                    }
-                }
+                MobileDialogButtonRow(
+                    dismissText = "取消",
+                    onDismiss = { confirm = null },
+                    confirmText = if (confirm == SourceAction.Clear) "清除" else confirm?.label.orEmpty(),
+                    onConfirm = {
+                        val source = target
+                        val action = confirm ?: return@MobileDialogButtonRow
+                        confirm = null
+                        if (source == null || source !in sources.all || busy) return@MobileDialogButtonRow
+                        if (action == SourceAction.Clear) {
+                            refresh.clear(source)
+                        } else {
+                            val remaining = if (action == SourceAction.Archive) sources.archive(source) else sources.remove(source)
+                            settingsViewModel.iptvSourceList = remaining
+                            if (source == current) select(remaining.firstOrNull() ?: IptvSource())
+                            if (remaining.archived.isEmpty()) archived = false
+                            Snackbar.show("已${action.label}订阅源：${source.name}")
+                        }
+                    },
+                )
             }
         }
     }

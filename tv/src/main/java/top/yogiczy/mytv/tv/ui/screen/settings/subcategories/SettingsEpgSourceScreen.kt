@@ -9,6 +9,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -134,12 +135,26 @@ fun SettingsEpgSourceScreen(
     val addBtnFocusRequester = remember { FocusRequester() }
 
     val headerAction: @Composable () -> Unit = {
-        AppScaffoldHeaderBtn(
-            modifier = Modifier.ifElse(sources.isEmpty(), Modifier.focusRequester(addBtnFocusRequester)),
-            title = "添加节目单",
-            imageVector = Icons.Outlined.Add,
-            onSelect = { adding = true },
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (sources.isNotEmpty()) {
+                val refreshingAll = updatingSources.isNotEmpty()
+                AppScaffoldHeaderBtn(
+                    title = if (refreshingAll) "刷新中" else "刷新全部",
+                    imageVector = Icons.Outlined.Refresh,
+                    onSelect = {
+                        if (!refreshingAll) {
+                            sources.forEach(onUpdate)
+                        }
+                    },
+                )
+            }
+            AppScaffoldHeaderBtn(
+                modifier = Modifier.ifElse(sources.isEmpty(), Modifier.focusRequester(addBtnFocusRequester)),
+                title = "添加节目单",
+                imageVector = Icons.Outlined.Add,
+                onSelect = { adding = true },
+            )
+        }
     }
 
     val listContent: LazyListScope.() -> Unit = {

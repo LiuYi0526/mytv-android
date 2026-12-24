@@ -1,6 +1,10 @@
 package top.yogiczy.mytv.tv.ui.mobile
 
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,25 +25,32 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -52,19 +63,22 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList
+import top.yogiczy.mytv.core.data.entities.epgsource.EpgSource
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceEdit
 import top.yogiczy.mytv.core.data.media.PlaybackSeekSteps
+import top.yogiczy.mytv.core.data.repositories.epg.EpgRepository
 import top.yogiczy.mytv.core.data.repositories.git.GitHubUpdateSource
 import top.yogiczy.mytv.core.data.repositories.iptv.IptvRepository
-import top.yogiczy.mytv.core.data.utils.Constants
+import top.yogiczy.mytv.core.data.utils.Globals
+import top.yogiczy.mytv.core.data.utils.Logger
 import top.yogiczy.mytv.core.data.utils.UiLayoutMode
-import top.yogiczy.mytv.core.util.utils.headersValid
+import top.yogiczy.mytv.core.util.utils.FsUtil
+import top.yogiczy.mytv.core.util.utils.humanizeBytes
 import top.yogiczy.mytv.tv.BuildConfig
-import top.yogiczy.mytv.tv.sync.CloudSync
-import top.yogiczy.mytv.tv.sync.CloudSyncData
 import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.material.SnackbarType
 import top.yogiczy.mytv.tv.ui.screen.components.LAN_SERVER_UNAVAILABLE
@@ -73,11 +87,12 @@ import top.yogiczy.mytv.tv.ui.screen.components.rememberLanServerUrl
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screen.update.UpdateViewModel
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerDisplayMode
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.PlaybackLabelKind
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.translation.SubtitleTranslationSettings
 import top.yogiczy.mytv.tv.ui.utils.Configs
-import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Checkbox
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -111,7 +126,7 @@ private fun LazyListScope.settingsGroup(
 }
 
 @Composable
-private fun SettingValue(value: String) {
+internal fun MobileSettingValue(value: String) {
     Text(
         value,
         modifier = Modifier.widthIn(max = 144.dp),
@@ -181,275 +196,302 @@ internal fun MobileSettingsTab(
     onReload: () -> Unit,
     onOpenEpgSources: () -> Unit,
     onCheckUpdate: () -> Unit,
+    onOpenSubPage: ((MobileSettingsSubPage) -> Unit)? = null,
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val parentScene = LocalMobileGlassScene.current
+    val fallbackBackdrop = if (parentScene == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
+    } else null
+    val effectiveScene = parentScene ?: remember(fallbackBackdrop) { fallbackBackdrop?.let(::MobileGlassScene) }
+    var localSubPage by rememberSaveable { mutableStateOf<MobileSettingsSubPage?>(null) }
+    val openSubPage: (MobileSettingsSubPage) -> Unit = { page ->
+        if (onOpenSubPage != null) onOpenSubPage(page) else localSubPage = page
+    }
+
     val showGroupSheet = remember { mutableStateOf(false) }
+    val showPlaybackLabelsSheet = remember { mutableStateOf(false) }
     val showLanDialog = remember { mutableStateOf(false) }
-    val showUaDialog = remember { mutableStateOf(false) }
-    val showHeadersDialog = remember { mutableStateOf(false) }
     val showMirrorSheet = remember { mutableStateOf(false) }
+    val showClearCacheDialog = remember { mutableStateOf(false) }
 
     val lanUrl = rememberLanServerUrl()
+    val translationSettings = remember(context) { SubtitleTranslationSettings.get(context) }
 
-    SettingsScaffold(bottomContentPadding) {
-        settingsGroup {
-            val layoutModes = UiLayoutMode.entries
-            MobileGlassDropdown(
-                title = "界面模式",
-                items = layoutModes.map { it.label },
-                selectedIndex = layoutModes.indexOf(settingsViewModel.uiLayoutMode).coerceAtLeast(0),
-                onSelectedIndexChange = { idx ->
-                    settingsViewModel.uiLayoutMode = layoutModes[idx]
-                },
-            )
-            val supportsPredictiveBack = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
-            SwitchPreference(
-                title = "预测性返回",
-                summary = if (supportsPredictiveBack) null else "需要 Android 14 或更高版本",
-                enabled = supportsPredictiveBack,
-                checked = supportsPredictiveBack && settingsViewModel.uiMobilePredictiveBack,
-                onCheckedChange = { settingsViewModel.uiMobilePredictiveBack = it },
-            )
+    var totalCacheBytes by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(Unit) {
+        runCatching {
+            combine(
+                FsUtil.getDirSizeFlow(Globals.cacheDir),
+                FsUtil.getDirSizeFlow(IptvSource.cacheDir),
+                FsUtil.getDirSizeFlow(EpgSource.guideDir),
+            ) { temporary, channels, guides ->
+                temporary + channels + guides
+            }.collect { totalCacheBytes = it }
         }
+    }
 
-        settingsGroup("频道与节目单") {
-            SwitchPreference(
-                title = "显示频道台标",
-                checked = settingsViewModel.uiShowChannelLogo,
-                onCheckedChange = { settingsViewModel.uiShowChannelLogo = it },
-            )
-            SwitchPreference(
-                title = "显示节目单实时进度条",
-                checked = settingsViewModel.uiShowEpgProgrammeProgress,
-                onCheckedChange = { settingsViewModel.uiShowEpgProgrammeProgress = it },
-            )
-            ArrowPreference(
-                title = "频道分组显示",
-                endActions = {
-                    val hidden = settingsViewModel.iptvChannelGroupHiddenList.size
-                    SettingValue(if (hidden == 0) "全部 ${channelGroupList.size} 个" else "已隐藏 $hidden 个")
-                },
-                onClick = { showGroupSheet.value = true },
-            )
-            SwitchPreference(
-                title = "合并相似频道",
-                checked = settingsViewModel.iptvSimilarChannelMerge,
-                onCheckedChange = {
-                    settingsViewModel.iptvSimilarChannelMerge = it
-                    onReload()
-                },
-            )
-            SwitchPreference(
-                title = "启用节目单 (EPG)",
-                checked = settingsViewModel.epgEnable,
-                onCheckedChange = {
-                    settingsViewModel.epgEnable = it
-                    onReload()
-                },
-            )
-        }
-
-        settingsGroup("来源管理") {
-            ArrowPreference(
-                title = "订阅源管理",
-                endActions = { SettingValue(settingsViewModel.iptvSourceCurrent.name.ifBlank { "未配置" }) },
-                onClick = onOpenSourceSettings,
-            )
-            ArrowPreference(
-                title = "节目单来源管理",
-                endActions = { SettingValue(settingsViewModel.epgSourceCurrent.name.ifBlank { "未配置" }) },
-                onClick = onOpenEpgSources,
-            )
-            ArrowPreference(
-                title = "重新加载订阅与节目单",
-                onClick = onReload,
-            )
-            ArrowPreference(
-                title = "局域网网页配置",
-                endActions = { SettingValue(lanUrl?.removePrefix("http://")?.trimEnd('/') ?: "暂无地址") },
-                onClick = { showLanDialog.value = true },
-            )
-        }
-
-        settingsGroup("播放器") {
-            val cores = Configs.VideoPlayerCore.entries
-            MobileGlassDropdown(
-                title = "播放内核",
-                items = cores.map { it.label },
-                selectedIndex = cores.indexOf(settingsViewModel.videoPlayerCore).coerceAtLeast(0),
-                onSelectedIndexChange = { idx ->
-                    settingsViewModel.videoPlayerCore = cores[idx]
-                },
-            )
-
-            val renderModes = Configs.VideoPlayerRenderMode.entries
-            MobileGlassDropdown(
-                title = "视频渲染视图",
-                items = renderModes.map { it.label },
-                selectedIndex = renderModes.indexOf(settingsViewModel.videoPlayerRenderMode).coerceAtLeast(0),
-                onSelectedIndexChange = { idx ->
-                    settingsViewModel.videoPlayerRenderMode = renderModes[idx]
-                },
-            )
-
-            val displayModes = VideoPlayerDisplayMode.entries
-            MobileGlassDropdown(
-                title = "默认画面比例",
-                items = displayModes.map { it.label },
-                selectedIndex = displayModes.indexOf(settingsViewModel.videoPlayerDisplayMode).coerceAtLeast(0),
-                onSelectedIndexChange = { idx ->
-                    settingsViewModel.videoPlayerDisplayMode = displayModes[idx]
-                },
-            )
-            SwitchPreference(
-                title = "返回桌面自动进入画中画",
-                checked = settingsViewModel.appPipEnable,
-                onCheckedChange = { settingsViewModel.appPipEnable = it },
-            )
-        }
-
-        settingsGroup("播放控制") {
-            val stepOptions = PlaybackSeekSteps.optionsSeconds
-            val stepLabels = stepOptions.map { sec ->
-                if (sec >= 60 && sec % 60 == 0) "${sec / 60} 分钟" else "$sec 秒"
-            }
-            val currentSteps = settingsViewModel.videoPlayerSeekSteps
-            MobileGlassDropdown(
-                title = "快退和快进步长",
-                items = stepLabels,
-                selectedIndex = stepOptions.indexOf(currentSteps.buttonForwardSeconds).coerceAtLeast(0),
-                onSelectedIndexChange = { idx ->
-                    val sec = stepOptions[idx]
-                    settingsViewModel.videoPlayerSeekSteps = currentSteps.copy(
-                        buttonRewindSeconds = sec,
-                        buttonForwardSeconds = sec,
-                    ).validated()
-                },
-            )
-
-            SwitchPreference(
-                title = "左右滑动调节进度",
-                checked = settingsViewModel.videoPlayerHorizontalSwipeSeek,
-                onCheckedChange = { settingsViewModel.videoPlayerHorizontalSwipeSeek = it },
-            )
-            SwitchPreference(
-                title = "回看定位优先重载地址",
-                summary = "回看或时移时向服务器重新请求播放区间",
-                checked = settingsViewModel.videoPlayerPlaybackReload,
-                onCheckedChange = { settingsViewModel.videoPlayerPlaybackReload = it },
-            )
-        }
-
-        settingsGroup("网络与解码") {
-            SwitchPreference(
-                title = "多线路自动测速",
-                checked = settingsViewModel.videoPlayerLineProbeEnabled,
-                onCheckedChange = { settingsViewModel.videoPlayerLineProbeEnabled = it },
-            )
-            SwitchPreference(
-                title = "RTSP 强制使用 TCP",
-                checked = settingsViewModel.videoPlayerRtspTcp,
-                onCheckedChange = { settingsViewModel.videoPlayerRtspTcp = it },
-            )
-            SwitchPreference(
-                title = "强制音频软解",
-                checked = settingsViewModel.videoPlayerForceAudioSoftDecode,
-                onCheckedChange = { settingsViewModel.videoPlayerForceAudioSoftDecode = it },
-            )
-            ArrowPreference(
-                title = "User-Agent",
-                endActions = { SettingValue(if (settingsViewModel.videoPlayerUserAgent.isBlank()) "默认" else "自定义") },
-                onClick = { showUaDialog.value = true },
-            )
-            ArrowPreference(
-                title = "自定义请求头",
-                endActions = { SettingValue(if (settingsViewModel.videoPlayerHeaders.isBlank()) "未设置" else "已设置") },
-                onClick = { showHeadersDialog.value = true },
-            )
-        }
-
-        settingsGroup("云同步") {
-            ArrowPreference(
-                title = "从云端拉取配置",
-                summary = "保留本机界面模式",
-                endActions = { SettingValue(settingsViewModel.cloudSyncProvider.label) },
-                onClick = {
-                    scope.launch {
-                        try {
-                            val data = CloudSync.pull()
-                            if (data != CloudSyncData.EMPTY) {
-                                data.apply()
-                                settingsViewModel.refresh()
-                                onReload()
-                                Snackbar.show("云端配置拉取成功")
-                            } else {
-                                Snackbar.show("未获取到有效云端配置", type = SnackbarType.ERROR)
-                            }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            Snackbar.show("云同步拉取失败：${e.message ?: "请检查云同步参数"}", type = SnackbarType.ERROR)
-                        }
-                    }
-                },
-            )
-            if (settingsViewModel.cloudSyncProvider.supportPush) {
+    CompositionLocalProvider(LocalMobileGlassScene provides effectiveScene) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .then(if (fallbackBackdrop != null) Modifier.layerBackdrop(fallbackBackdrop) else Modifier),
+    ) {
+        SettingsScaffold(bottomContentPadding) {
+            settingsGroup("界面与显示") {
+                val layoutModes = UiLayoutMode.entries
+                MobileGlassDropdown(
+                    title = "界面模式",
+                    items = layoutModes.map { it.label },
+                    selectedIndex = layoutModes.indexOf(settingsViewModel.uiLayoutMode).coerceAtLeast(0),
+                    onSelectedIndexChange = { idx ->
+                        settingsViewModel.uiLayoutMode = layoutModes[idx]
+                    },
+                )
+                val supportsPredictiveBack = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+                SwitchPreference(
+                    title = "预测性返回",
+                    summary = if (supportsPredictiveBack) null else "需要 Android 14 或更高版本",
+                    enabled = supportsPredictiveBack,
+                    checked = supportsPredictiveBack && settingsViewModel.uiMobilePredictiveBack,
+                    onCheckedChange = { settingsViewModel.uiMobilePredictiveBack = it },
+                )
+                SwitchPreference(
+                    title = "显示频道台标",
+                    checked = settingsViewModel.uiShowChannelLogo,
+                    onCheckedChange = { settingsViewModel.uiShowChannelLogo = it },
+                )
+                SwitchPreference(
+                    title = "显示节目单实时进度条",
+                    checked = settingsViewModel.uiShowEpgProgrammeProgress,
+                    onCheckedChange = { settingsViewModel.uiShowEpgProgrammeProgress = it },
+                )
+                val labelKinds = PlaybackLabelKind.entries
+                val enabledLabelCount = labelKinds.size - settingsViewModel.uiHiddenPlaybackLabels.size
                 ArrowPreference(
-                    title = "推送当前配置到云端",
-                    summary = "上传脱敏后的配置至 ${settingsViewModel.cloudSyncProvider.label}",
-                    onClick = {
-                        scope.launch {
-                            try {
-                                val ok = CloudSync.push()
-                                if (ok) Snackbar.show("配置已推送到云端")
-                                else Snackbar.show("推送失败，请检查云同步令牌与地址", type = SnackbarType.ERROR)
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                Snackbar.show("推送失败：${e.message ?: "未知错误"}", type = SnackbarType.ERROR)
-                            }
+                    title = "播放标签与状态",
+                    endActions = { MobileSettingValue("已开启 $enabledLabelCount 项") },
+                    onClick = { showPlaybackLabelsSheet.value = true },
+                )
+            }
+
+            settingsGroup("订阅源与节目单") {
+                ArrowPreference(
+                    title = "订阅源管理",
+                    endActions = { MobileSettingValue(settingsViewModel.iptvSourceCurrent.name.ifBlank { "未配置" }) },
+                    onClick = onOpenSourceSettings,
+                )
+                ArrowPreference(
+                    title = "节目单来源管理",
+                    endActions = { MobileSettingValue(settingsViewModel.epgSourceCurrent.name.ifBlank { "未配置" }) },
+                    onClick = onOpenEpgSources,
+                )
+                SwitchPreference(
+                    title = "启用节目单 (EPG)",
+                    checked = settingsViewModel.epgEnable,
+                    onCheckedChange = {
+                        settingsViewModel.epgEnable = it
+                        onReload()
+                    },
+                )
+                ArrowPreference(
+                    title = "频道分组显示",
+                    endActions = {
+                        val hidden = settingsViewModel.iptvChannelGroupHiddenList.size
+                        MobileSettingValue(if (hidden == 0) "全部 ${channelGroupList.size} 个" else "已隐藏 $hidden 个")
+                    },
+                    onClick = { showGroupSheet.value = true },
+                )
+                SwitchPreference(
+                    title = "合并相似频道",
+                    checked = settingsViewModel.iptvSimilarChannelMerge,
+                    onCheckedChange = {
+                        settingsViewModel.iptvSimilarChannelMerge = it
+                        onReload()
+                    },
+                )
+                ArrowPreference(
+                    title = "重新加载订阅与节目单",
+                    onClick = onReload,
+                )
+                ArrowPreference(
+                    title = "高级来源设置",
+                    summary = "缓存策略、台标覆盖、混合模式与节目单保留天数",
+                    onClick = { openSubPage(MobileSettingsSubPage.SOURCE_ADVANCED) },
+                )
+            }
+
+            settingsGroup("播放与控制") {
+                val cores = Configs.VideoPlayerCore.entries
+                MobileGlassDropdown(
+                    title = "播放内核",
+                    items = cores.map { it.label },
+                    selectedIndex = cores.indexOf(settingsViewModel.videoPlayerCore).coerceAtLeast(0),
+                    onSelectedIndexChange = { idx ->
+                        settingsViewModel.videoPlayerCore = cores[idx]
+                    },
+                )
+
+                val displayModes = VideoPlayerDisplayMode.entries
+                MobileGlassDropdown(
+                    title = "默认画面比例",
+                    items = displayModes.map { it.label },
+                    selectedIndex = displayModes.indexOf(settingsViewModel.videoPlayerDisplayMode).coerceAtLeast(0),
+                    onSelectedIndexChange = { idx ->
+                        settingsViewModel.videoPlayerDisplayMode = displayModes[idx]
+                    },
+                )
+                SwitchPreference(
+                    title = "返回桌面自动进入画中画",
+                    checked = settingsViewModel.appPipEnable,
+                    onCheckedChange = { settingsViewModel.appPipEnable = it },
+                )
+
+                val stepOptions = PlaybackSeekSteps.optionsSeconds
+                val stepLabels = stepOptions.map { sec ->
+                    if (sec >= 60 && sec % 60 == 0) "${sec / 60} 分钟" else "$sec 秒"
+                }
+                val currentSteps = settingsViewModel.videoPlayerSeekSteps
+                MobileGlassDropdown(
+                    title = "快退和快进步长",
+                    items = stepLabels,
+                    selectedIndex = stepOptions.indexOf(currentSteps.buttonForwardSeconds).coerceAtLeast(0),
+                    onSelectedIndexChange = { idx ->
+                        val sec = stepOptions[idx]
+                        settingsViewModel.videoPlayerSeekSteps = currentSteps.copy(
+                            buttonRewindSeconds = sec,
+                            buttonForwardSeconds = sec,
+                        ).validated()
+                    },
+                )
+
+                SwitchPreference(
+                    title = "左右滑动调节进度",
+                    checked = settingsViewModel.videoPlayerHorizontalSwipeSeek,
+                    onCheckedChange = { settingsViewModel.videoPlayerHorizontalSwipeSeek = it },
+                )
+                SwitchPreference(
+                    title = "回看定位优先重载地址",
+                    summary = "回看或时移时向服务器重新请求播放区间",
+                    checked = settingsViewModel.videoPlayerPlaybackReload,
+                    onCheckedChange = { settingsViewModel.videoPlayerPlaybackReload = it },
+                )
+                SwitchPreference(
+                    title = "换台列表首尾循环",
+                    checked = settingsViewModel.iptvChannelChangeListLoop,
+                    onCheckedChange = { settingsViewModel.iptvChannelChangeListLoop = it },
+                )
+                ArrowPreference(
+                    title = "字幕翻译",
+                    endActions = { MobileSettingValue(translationSettings.config.provider.title) },
+                    onClick = { openSubPage(MobileSettingsSubPage.SUBTITLE_TRANSLATION) },
+                )
+                ArrowPreference(
+                    title = "高级解码与网络",
+                    summary = "渲染视图、音频软解、线路测速、超时与自定义请求头",
+                    onClick = { openSubPage(MobileSettingsSubPage.PLAYER_NETWORK) },
+                )
+            }
+
+            settingsGroup("同步与跨端配置") {
+                ArrowPreference(
+                    title = "云同步",
+                    summary = if (settingsViewModel.cloudSyncAutoPull) "已开启启动自动拉取" else "管理服务商参数、拉取或推送配置",
+                    endActions = { MobileSettingValue(settingsViewModel.cloudSyncProvider.label) },
+                    onClick = { openSubPage(MobileSettingsSubPage.CLOUD_SYNC) },
+                )
+                ArrowPreference(
+                    title = "局域网网页配置",
+                    endActions = { MobileSettingValue(lanUrl?.removePrefix("http://")?.trimEnd('/') ?: "暂无地址") },
+                    onClick = { showLanDialog.value = true },
+                )
+            }
+
+            settingsGroup("系统与维护") {
+                ArrowPreference(
+                    title = "清除全部缓存",
+                    endActions = { MobileSettingValue("约 ${totalCacheBytes.humanizeBytes()}") },
+                    onClick = { showClearCacheDialog.value = true },
+                )
+                ArrowPreference(
+                    title = "运行日志",
+                    endActions = {
+                        val count = Logger.history.size
+                        MobileSettingValue(if (count == 0) "暂无" else "$count 条")
+                    },
+                    onClick = { openSubPage(MobileSettingsSubPage.LOGS) },
+                )
+                ArrowPreference(
+                    title = "权限与重置",
+                    summary = "应用内安装权限、存储权限与恢复初始化",
+                    onClick = { openSubPage(MobileSettingsSubPage.PERMISSIONS_RESET) },
+                )
+            }
+
+            settingsGroup("更新与关于") {
+                val latestVer = updateViewModel.latestRelease.version
+                ArrowPreference(
+                    title = "检查更新",
+                    summary = if (updateViewModel.checkedChannel == settingsViewModel.updateChannel &&
+                        updateViewModel.isUpdateAvailable && latestVer.isNotBlank()
+                    ) {
+                        "发现新版本 v$latestVer"
+                    } else {
+                        null
+                    },
+                    onClick = onCheckUpdate,
+                )
+                ArrowPreference(
+                    title = "关于流光 TV",
+                    summary = "更新日志、设备信息与开源反馈",
+                    onClick = { openSubPage(MobileSettingsSubPage.ABOUT) },
+                )
+                MobileGlassDropdown(
+                    title = "更新通道",
+                    items = listOf("稳定版", "测试版"),
+                    selectedIndex = if (settingsViewModel.updateChannel == "beta") 1 else 0,
+                    onSelectedIndexChange = { index ->
+                        val channel = if (index == 1) "beta" else "stable"
+                        if (settingsViewModel.updateChannel != channel) {
+                            settingsViewModel.updateChannel = channel
+                            updateViewModel.clearCheckedRelease()
                         }
                     },
+                )
+                SwitchPreference(
+                    title = "新版本弹窗提醒",
+                    checked = settingsViewModel.updateForceRemind,
+                    onCheckedChange = { settingsViewModel.updateForceRemind = it },
+                )
+                ArrowPreference(
+                    title = "GitHub 镜像源",
+                    endActions = { MobileSettingValue(settingsViewModel.updateGitHubSource.mobileLabel) },
+                    onClick = { showMirrorSheet.value = true },
                 )
             }
         }
 
-        settingsGroup("版本更新") {
-            val latestVer = updateViewModel.latestRelease.version
-            ArrowPreference(
-                title = "检查更新",
-                summary = if (updateViewModel.checkedChannel == settingsViewModel.updateChannel &&
-                    updateViewModel.isUpdateAvailable && latestVer.isNotBlank()) {
-                    "发现新版本 v$latestVer"
-                } else {
-                    null
-                },
-                onClick = onCheckUpdate,
-            )
-            MobileGlassDropdown(
-                title = "更新通道",
-                items = listOf("稳定版", "测试版"),
-                selectedIndex = if (settingsViewModel.updateChannel == "beta") 1 else 0,
-                onSelectedIndexChange = { index ->
-                    val channel = if (index == 1) "beta" else "stable"
-                    if (settingsViewModel.updateChannel != channel) {
-                        settingsViewModel.updateChannel = channel
-                        updateViewModel.clearCheckedRelease()
-                    }
-                },
-            )
-            SwitchPreference(
-                title = "新版本弹窗提醒",
-                checked = settingsViewModel.updateForceRemind,
-                onCheckedChange = { settingsViewModel.updateForceRemind = it },
-            )
-            ArrowPreference(
-                title = "GitHub 镜像源",
-                endActions = { SettingValue(settingsViewModel.updateGitHubSource.mobileLabel) },
-                onClick = { showMirrorSheet.value = true },
-            )
+        AnimatedVisibility(
+            visible = localSubPage != null,
+            enter = slideInHorizontally(tween(240)) { it },
+            exit = slideOutHorizontally(tween(200)) { it },
+        ) {
+            localSubPage?.let { activePage ->
+                MobileSettingsSubPageHost(
+                    page = activePage,
+                    settingsViewModel = settingsViewModel,
+                    onReload = onReload,
+                    onBack = { localSubPage = null },
+                )
+            }
         }
     }
+
+    MobilePlaybackLabelsSheet(
+        show = showPlaybackLabelsSheet,
+        settingsViewModel = settingsViewModel,
+    )
 
     MobileChannelGroupVisibilitySheet(
         show = showGroupSheet,
@@ -463,38 +505,81 @@ internal fun MobileSettingsTab(
         lanUrl = lanUrl,
     )
 
-    MobileTextEditDialog(
-        show = showUaDialog,
-        title = "编辑 User-Agent",
-        description = "留空保存将恢复默认 User-Agent；重新切台播放后生效。",
-        initialValue = settingsViewModel.videoPlayerUserAgent,
-        multiline = false,
-        validate = { null },
-        onSave = { raw ->
-            settingsViewModel.videoPlayerUserAgent = raw.trim().ifBlank { Constants.VIDEO_PLAYER_USER_AGENT }
-            Snackbar.show("User-Agent 已更新")
-        },
-    )
-
-    MobileTextEditDialog(
-        show = showHeadersDialog,
-        title = "编辑自定义请求头",
-        description = "每行一个“键: 值”，如 Referer: https://example.com/；留空可清空。",
-        initialValue = settingsViewModel.videoPlayerHeaders,
-        multiline = true,
-        validate = { input ->
-            if (input.trim().headersValid()) null else "格式有误，请每行按“键: 值”填写且不要留空行"
-        },
-        onSave = { raw ->
-            settingsViewModel.videoPlayerHeaders = raw.trim()
-            Snackbar.show("自定义请求头已更新")
-        },
-    )
-
     MobileGitHubMirrorSheet(
         show = showMirrorSheet,
         settingsViewModel = settingsViewModel,
     )
+
+    MobileGlassDialog(
+        show = showClearCacheDialog.value,
+        title = "清除全部缓存",
+        summary = "将清除所有订阅源、节目单、台标缓存及线路可用性记录（约 ${totalCacheBytes.humanizeBytes()}），是否继续？",
+        onDismissRequest = { showClearCacheDialog.value = false },
+    ) {
+        MobileDialogButtonRow(
+            dismissText = "取消",
+            onDismiss = { showClearCacheDialog.value = false },
+            confirmText = "确认清除",
+            onConfirm = {
+                showClearCacheDialog.value = false
+                settingsViewModel.iptvChannelLinePlayableHostList = emptySet()
+                settingsViewModel.iptvChannelLinePlayableUrlList = emptySet()
+                scope.launch {
+                    IptvRepository.clearAllCache()
+                    EpgRepository.clearAllCache()
+                    Snackbar.show("缓存已清除")
+                    onReload()
+                }
+            },
+        )
+    }
+    }
+}
+
+@Composable
+private fun MobilePlaybackLabelsSheet(
+    show: androidx.compose.runtime.MutableState<Boolean>,
+    settingsViewModel: SettingsViewModel,
+) {
+    val scrollState = rememberScrollState()
+    val maxSheetHeight = LocalConfiguration.current.screenHeightDp.dp * 0.72f
+    MobileGlassBottomSheet(
+        show = show.value,
+        title = "播放标签与状态",
+        scrollOffset = { scrollState.value.toFloat() },
+        onDismissRequest = { show.value = false },
+    ) { headerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = maxSheetHeight)
+                .verticalScroll(scrollState)
+                .mobileSheetScrollPadding(headerPadding),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                SwitchPreference(
+                    title = "显示回看与时移标识",
+                    summary = "播放控件收起时在左下角显示回看或时移角标",
+                    checked = settingsViewModel.uiShowPlaybackStatus,
+                    onCheckedChange = { settingsViewModel.uiShowPlaybackStatus = it },
+                )
+            }
+            Card(modifier = Modifier.fillMaxWidth()) {
+                PlaybackLabelKind.entries.forEach { kind ->
+                    val hidden = settingsViewModel.uiHiddenPlaybackLabels
+                    SwitchPreference(
+                        title = kind.title,
+                        checked = kind !in hidden,
+                        onCheckedChange = { enabled ->
+                            settingsViewModel.uiHiddenPlaybackLabels =
+                                if (enabled) hidden - kind else hidden + kind
+                        },
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -616,10 +701,13 @@ private fun MobileChannelGroupVisibilitySheet(
     onReload: () -> Unit,
 ) {
     var dirty by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val maxSheetHeight = LocalConfiguration.current.screenHeightDp.dp * 0.72f
 
     MobileGlassBottomSheet(
         show = show.value,
         title = "频道分组显示",
+        scrollOffset = listState::sheetScrollOffset,
         onDismissRequest = {
             show.value = false
             if (dirty) {
@@ -627,20 +715,24 @@ private fun MobileChannelGroupVisibilitySheet(
                 onReload()
             }
         },
-    ) {
+    ) { headerPadding ->
         if (channelGroupList.isEmpty()) {
             Box(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .mobileSheetScrollPadding(headerPadding)
+                    .padding(vertical = 24.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text("当前没有可管理的频道分组", color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
             }
         } else {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 400.dp)
-                    .padding(bottom = 12.dp),
+                    .heightIn(max = maxSheetHeight),
+                contentPadding = mobileSheetContentPadding(headerPadding),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 items(channelGroupList, key = { it.name }) { group ->
@@ -707,36 +799,24 @@ private fun MobileLanConfigDialog(
                     Qrcode(modifier = Modifier.fillMaxSize(), text = lanUrl)
                 }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                TextButton(
-                    text = "关闭",
-                    onClick = { show.value = false },
-                    modifier = Modifier.weight(1f),
-                )
-                if (lanUrl != null) {
-                    Button(
-                        onClick = {
-                            clipboard.setText(AnnotatedString(lanUrl))
-                            Snackbar.show("已复制局域网配置地址")
-                            show.value = false
-                        },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.size(4.dp))
-                        Text("复制链接")
+            MobileDialogButtonRow(
+                dismissText = "关闭",
+                onDismiss = { show.value = false },
+                confirmText = if (lanUrl != null) "复制链接" else null,
+                onConfirm = if (lanUrl != null) {
+                    {
+                        clipboard.setText(AnnotatedString(lanUrl))
+                        Snackbar.show("已复制局域网配置地址")
+                        show.value = false
                     }
-                }
-            }
+                } else null,
+            )
         }
     }
 }
 
 @Composable
-private fun MobileTextEditDialog(
+internal fun MobileTextEditDialog(
     show: androidx.compose.runtime.MutableState<Boolean>,
     title: String,
     description: String,
@@ -756,7 +836,7 @@ private fun MobileTextEditDialog(
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             GlassTextField(
                 state = draft,
@@ -766,31 +846,21 @@ private fun MobileTextEditDialog(
                 lineLimits = if (multiline) TextFieldLineLimits.MultiLine(maxHeightInLines = 5)
                 else TextFieldLineLimits.SingleLine,
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                TextButton(
-                    text = "取消",
-                    onClick = { show.value = false },
-                    modifier = Modifier.weight(1f),
-                )
-                Button(
-                    onClick = {
-                        val value = draft.text.toString()
-                        val err = validate(value)
-                        if (err != null) {
-                            errorText = err
-                        } else {
-                            onSave(value)
-                            show.value = false
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text("保存")
-                }
-            }
+            MobileDialogButtonRow(
+                dismissText = "取消",
+                onDismiss = { show.value = false },
+                confirmText = "保存",
+                onConfirm = {
+                    val value = draft.text.toString()
+                    val err = validate(value)
+                    if (err != null) {
+                        errorText = err
+                    } else {
+                        onSave(value)
+                        show.value = false
+                    }
+                },
+            )
         }
     }
 }
@@ -810,79 +880,141 @@ private fun MobileGitHubMirrorSheet(
     val selected = settingsViewModel.updateGitHubSource
     val latencies = settingsViewModel.updateSourceLatencies
     val testing = settingsViewModel.testingUpdateSources
+    val listState = rememberLazyListState()
+    val maxSheetHeight = LocalConfiguration.current.screenHeightDp.dp * 0.75f
+    val colors = MiuixTheme.colorScheme
+    val dark = colors.background.luminance() < 0.5f
+
+    val testableCount = remember { GitHubUpdateSource.entries.count { it != GitHubUpdateSource.AUTO } }
+    val fastestSource = remember(latencies, testing) {
+        if (testing || latencies.isEmpty()) null
+        else {
+            val reachable = latencies.entries.mapNotNull { (src, ms) -> ms?.let { src to it } }
+            (reachable.filter { !it.first.manifestOnly }.minByOrNull { it.second }
+                ?: reachable.minByOrNull { it.second })?.first
+        }
+    }
+    val orderedSources = remember(latencies, testing) {
+        val rest = GitHubUpdateSource.entries.filter { it != GitHubUpdateSource.AUTO }
+        if (!testing && latencies.isNotEmpty()) {
+            listOf(GitHubUpdateSource.AUTO) + rest.sortedWith(
+                compareBy<GitHubUpdateSource> { latencies[it] == null }
+                    .thenBy { latencies[it] ?: Long.MAX_VALUE }
+                    .thenBy { it.manifestOnly }
+            )
+        } else {
+            GitHubUpdateSource.entries
+        }
+    }
 
     MobileGlassBottomSheet(
         show = show.value,
         title = "GitHub 镜像源",
+        scrollOffset = listState::sheetScrollOffset,
         onDismissRequest = { show.value = false },
-    ) {
-        Column(
+    ) { headerPadding ->
+        LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 460.dp)
-                .padding(bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .heightIn(max = maxSheetHeight),
+            contentPadding = mobileSheetContentPadding(headerPadding),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Button(
-                enabled = !testing,
-                onClick = settingsViewModel::testUpdateSources,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.size(6.dp))
-                Text(if (testing) "正在测速…" else "测试各镜像耗时", color = Color.White)
+            item(key = "mirror-speed-test-action") {
+                val buttonLabel = when {
+                    testing -> "正在测速 (${latencies.size}/$testableCount)…"
+                    latencies.isNotEmpty() -> "重新测试各镜像耗时"
+                    else -> "测试各镜像耗时"
+                }
+                TextButton(
+                    text = buttonLabel,
+                    enabled = !testing,
+                    onClick = settingsViewModel::testUpdateSources,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
             }
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(GitHubUpdateSource.entries, key = { it.name }) { source ->
-                    val isCurrent = source == selected
-                    val status = when {
-                        source == GitHubUpdateSource.AUTO -> "优先直连，失败自动切换最优镜像"
-                        source in latencies -> latencies[source]?.let { "$it ms" } ?: "不可用"
-                        testing -> "测速中…"
-                        else -> null
-                    }
-                    val subtitle = listOfNotNull(status, "仅更新清单".takeIf { source.manifestOnly })
-                        .joinToString(" · ")
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                        onClick = {
-                            settingsViewModel.selectUpdateGitHubSource(source)
-                            show.value = false
-                        },
-                    ) {
+
+            item(key = "mirror-sources-card") {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    orderedSources.forEachIndexed { index, source ->
+                        val isCurrent = source == selected
+                        val isFastest = source == fastestSource
+                        val measured = latencies[source]
+                        val hasResult = source in latencies
+                        val subtitle = when {
+                            source == GitHubUpdateSource.AUTO -> "优先直连，失败后按测速结果自动切换镜像"
+                            source == GitHubUpdateSource.DIRECT -> "直连 GitHub 官方源"
+                            source.manifestOnly -> "仅加速更新清单，安装包仍走直连"
+                            else -> "支持更新清单与安装包加速"
+                        }
+                        val statusText = when {
+                            source == GitHubUpdateSource.AUTO -> null
+                            hasResult -> measured?.let { "$it ms" } ?: "不可用"
+                            testing -> "测速中…"
+                            else -> null
+                        }
+                        val statusColor = when {
+                            measured != null && measured < 450L -> if (dark) Color(0xFF81C784) else Color(0xFF2E7D32)
+                            measured != null && measured <= 1200L -> if (dark) Color(0xFFFFB74D) else Color(0xFFEF6C00)
+                            measured != null -> colors.onSurfaceVariantActions
+                            hasResult -> if (dark) Color(0xFFFFB4AB) else Color(0xFFC62828)
+                            testing -> colors.primary
+                            else -> colors.onSurfaceVariantSummary
+                        }
+
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .sourceGroupRow(index, orderedSources.size)
+                                .clickable {
+                                    settingsViewModel.selectUpdateGitHubSource(source)
+                                    show.value = false
+                                }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Text(
                                         text = source.mobileLabel,
-                                        fontSize = 14.sp,
+                                        fontSize = 15.sp,
                                         fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isCurrent) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+                                        color = if (isCurrent) colors.primary else colors.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
                                     )
-                                    if (isCurrent) MobileMiniBadge(text = "当前", highlight = true)
+                                    if (isCurrent) {
+                                        MobileMiniBadge(text = "当前", highlight = true)
+                                    }
+                                    if (isFastest) {
+                                        MobileMiniBadge(text = "最快", highlight = true)
+                                    }
                                 }
-                                if (subtitle.isNotEmpty()) {
-                                    Text(
-                                        text = subtitle,
-                                        fontSize = 11.sp,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
+                                Text(
+                                    text = subtitle,
+                                    fontSize = 12.sp,
+                                    color = colors.onSurfaceVariantSummary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (statusText != null) {
+                                Text(
+                                    text = statusText,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (measured != null && measured < 450L) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = statusColor,
+                                    maxLines = 1,
+                                )
                             }
                         }
                     }

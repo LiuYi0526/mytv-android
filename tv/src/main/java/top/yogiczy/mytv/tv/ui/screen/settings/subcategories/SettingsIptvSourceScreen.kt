@@ -71,11 +71,15 @@ fun SettingsIptvSourceScreen(
     defaultEpgSourceProvider: () -> EpgSource = { EpgSource() },
     onSave: (IptvSource?, IptvSource) -> Unit = { _, _ -> },
     onSetCurrent: (IptvSource) -> Unit = {},
+    onArchive: (IptvSource) -> Unit = {},
+    onRestore: (IptvSource) -> Unit = {},
+    onClearCache: suspend (IptvSource) -> Unit = {},
     onDelete: (IptvSource) -> Unit = {},
     onUpdate: suspend (IptvSource) -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
     val sources = iptvSourceListProvider()
+    val allEntries = remember(sources) { sources.value + sources.archived }
     val inSplitPane = LocalSettingsSplitPane.current
     val enterRegistrar = LocalSettingsRightPaneEnterRegistrar.current
     val subPageBackRegistrar = LocalSettingsSubPageBackRegistrar.current
@@ -86,10 +90,11 @@ fun SettingsIptvSourceScreen(
     var refreshing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
-    val selected = sources.firstOrNull { it.url == selectedUrl && it.name == selectedName }
-    val showingDetail = sources.isEmpty() || adding || selected != null
+    val selected = allEntries.firstOrNull { it.url == selectedUrl && it.name == selectedName }
+    val selectedArchived = selected != null && selected in sources.archived
+    val showingDetail = allEntries.isEmpty() || adding || selected != null
     val detailBack = {
-        if (sources.isEmpty()) onBackPressed()
+        if (allEntries.isEmpty()) onBackPressed()
         else {
             adding = false
             selectedUrl = null
@@ -122,7 +127,8 @@ fun SettingsIptvSourceScreen(
                     sources = sources.all,
                     epgSources = epgSourcesProvider(),
                     defaultEpgSource = defaultEpgSourceProvider(),
-                    isCurrent = selected == currentIptvSourceProvider(),
+                    isCurrent = !selectedArchived && selected == currentIptvSourceProvider(),
+                    isArchived = selectedArchived,
                     onSave = { updated ->
                         onSave(selected, updated)
                         adding = false
@@ -131,6 +137,17 @@ fun SettingsIptvSourceScreen(
                     },
                     onSetCurrent = { selected?.let(onSetCurrent) },
                     onUpdate = { selected?.let { onUpdate(it) } },
+                    onArchive = {
+                        selected?.let(onArchive)
+                        selectedUrl = null
+                        selectedName = null
+                    },
+                    onRestore = {
+                        selected?.let(onRestore)
+                        selectedUrl = null
+                        selectedName = null
+                    },
+                    onClearCache = { selected?.let { onClearCache(it) } },
                     onDelete = {
                         selected?.let(onDelete)
                         selectedUrl = null
@@ -146,7 +163,7 @@ fun SettingsIptvSourceScreen(
     val padding = rememberChildPadding()
     var cacheInfo by remember { mutableStateOf<Map<IptvSource, IptvSourceCacheInfo?>>(emptyMap()) }
     LaunchedEffect(sources) {
-        for (source in sources) {
+        for (source in allEntries) {
             cacheInfo = cacheInfo + (source to IptvRepository(source).getCachedInfo())
         }
     }
@@ -183,7 +200,7 @@ fun SettingsIptvSourceScreen(
                 },
             )
             AppScaffoldHeaderBtn(
-                modifier = Modifier.ifElse(sources.isEmpty(), Modifier.focusRequester(addBtnFocusRequester)),
+                modifier = Modifier.ifElse(allEntries.isEmpty(), Modifier.focusRequester(addBtnFocusRequester)),
                 title = "添加订阅源",
                 imageVector = Icons.Outlined.Add,
                 onSelect = { adding = true },
@@ -192,7 +209,7 @@ fun SettingsIptvSourceScreen(
     }
 
     val listContent: LazyListScope.() -> Unit = {
-        if (sources.isEmpty()) {
+        if (sources.isEmpty() && sources.archived.isEmpty()) {
             item {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("暂无订阅源")
@@ -200,8 +217,9 @@ fun SettingsIptvSourceScreen(
                 }
             }
         }
-        val targetFocusIdx = lastIndex.coerceIn(0, (sources.size - 1).coerceAtLeast(0))
-        itemsIndexed(sources, key = { _, source -> source.name + "\n" + source.url }) { index, source ->
+        val targetFocusIdx = lastIndex.coerceIn(0, (allEntries.size - 1).coerceAtLeast(0))
+        itemsIndexed(allEntries, key = { _, source -> source.name + "\n" + source.url }) { index, source ->
+            val isArchived = index >= sources.size
             val open = {
                 lastIndex = index
                 selectedUrl = source.url
@@ -235,16 +253,25 @@ fun SettingsIptvSourceScreen(
                                 containerColor = LocalContentColor.current.copy(alpha = 0.1f),
                             ),
                         )
+                        if (isArchived) {
+                            Spacer(Modifier.width(6.dp))
+                            Tag(
+                                "已归档",
+                                colors = TagDefaults.colors(
+                                    containerColor = LocalContentColor.current.copy(alpha = 0.1f),
+                                ),
+                            )
+                        }
                     }
                 },
                 supportingContent = {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(source.url, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         val info = cacheInfo[source]
-                        val statistics = remember(info, cacheInfo.containsKey(source)) {
+                        val statistics = remember(info, cacheInfo.containsKey(source), isArchived) {
                             when {
                                 !cacheInfo.containsKey(source) -> "正在读取缓存…"
-                                info == null -> "暂无缓存统计，请更新订阅源"
+                                info == null -> if (isArchived) "已归档 · 暂无缓存" else "暂无缓存统计，请更新订阅源"
                                 else -> "分组：${info.groupCount}，频道：${info.channelCount} | 缓存：${info.cacheBytes.humanizeBytes()} | 更新：" +
                                     SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date(info.updatedAt))
                             }
@@ -260,7 +287,7 @@ fun SettingsIptvSourceScreen(
                 },
                 trailingContent = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (source == currentIptvSourceProvider()) {
+                        if (!isArchived && source == currentIptvSourceProvider()) {
                             Icon(Icons.Default.CheckCircle, "当前订阅源", Modifier.size(18.dp))
                         }
                         Icon(Icons.Default.ChevronRight, "查看订阅源")
@@ -272,14 +299,14 @@ fun SettingsIptvSourceScreen(
 
     if (inSplitPane) {
         val focusOptimize = settingsVM.uiFocusOptimize
-        val activeEntryRequester = if (sources.isEmpty()) addBtnFocusRequester else entryFocusRequester
+        val activeEntryRequester = if (allEntries.isEmpty()) addBtnFocusRequester else entryFocusRequester
         SideEffect {
             enterRegistrar?.invoke { activeEntryRequester.saveRequestFocus() }
         }
         DisposableEffect(enterRegistrar) {
             onDispose { enterRegistrar?.invoke(null) }
         }
-        LaunchedEffect(sources.isEmpty(), lastIndex, focusOptimize) {
+        LaunchedEffect(allEntries.isEmpty(), lastIndex, focusOptimize) {
             if (focusOptimize) {
                 activeEntryRequester.saveRequestFocus()
             }

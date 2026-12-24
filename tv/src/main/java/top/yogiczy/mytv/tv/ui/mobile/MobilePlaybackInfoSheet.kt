@@ -66,11 +66,13 @@ internal fun MobilePlaybackInfoSheet(
     } else {
         (targetSheetMaxHeight - navBarBottom).coerceAtLeast(0.dp)
     }
+    val scrollState = rememberScrollState()
     MobileGlassBottomSheet(
         show = show,
         title = "播放信息",
         onDismissRequest = onDismissRequest,
         progressiveBlur = true,
+        scrollOffset = { scrollState.value.toFloat() },
     ) { headerPadding ->
         val colors = MiuixTheme.colorScheme
         val metadata = player.metadata
@@ -82,7 +84,7 @@ internal fun MobilePlaybackInfoSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = contentMaxHeight)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(headerPadding)
                 .then(if (hasBackdrop) Modifier.navigationBarsPadding() else Modifier)
                 .padding(bottom = 16.dp),
