@@ -1,11 +1,13 @@
 package top.yogiczy.mytv.tv.ui.mobile
 
 import androidx.compose.animation.animateColorAsState
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,8 +18,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -30,6 +33,7 @@ import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -38,9 +42,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -68,7 +75,6 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private val TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.CHINA)
-private val DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd", Locale.CHINA)
 private val WEEKDAY_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE", Locale.CHINA)
 
 @Composable
@@ -228,32 +234,9 @@ internal fun MobileEpgTab(
         }
 
         if (availableDates.isNotEmpty()) {
-            val datesState = rememberLazyListState()
-            if (playerLineIndex != null) {
-                LaunchedEffect(availableDates, selectedDate) {
-                    val index = availableDates.indexOf(selectedDate)
-                    if (index >= 0 && datesState.layoutInfo.visibleItemsInfo.none { it.index == index }) {
-                        datesState.scrollToItem((index - 1).coerceAtLeast(0))
-                    }
-                }
-            }
-            LazyRow(
-                state = datesState,
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(availableDates, key = { it.toEpochDay() }) { date ->
-                    val selectDate = { selectedDateEpochDay = date.toEpochDay() }
-                    if (playerLineIndex != null) {
-                        PlaybackDateTile(date, today, selected = date == selectedDate, onClick = selectDate)
-                    } else {
-                        MobileFilterChip(
-                            label = formatRelativeDate(date, today),
-                            selected = date == selectedDate,
-                            onClick = selectDate,
-                        )
-                    }
+            key(selectedChannel.name) {
+                MobileEpgDateRow(availableDates, selectedDate, today) { date ->
+                    selectedDateEpochDay = date.toEpochDay()
                 }
             }
         }
@@ -407,49 +390,100 @@ internal fun MobileEpgTab(
 }
 
 @Composable
-private fun PlaybackDateTile(date: LocalDate, today: LocalDate, selected: Boolean, onClick: () -> Unit) {
+internal fun MobileEpgDateRow(
+    dates: List<LocalDate>,
+    selected: LocalDate,
+    today: LocalDate,
+    onSelect: (LocalDate) -> Unit,
+) {
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val style = MiuixTheme.textStyles.main
+    val numberStyle = style.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+    val labelStyle = style.copy(fontSize = 12.sp)
+    val textWidth = remember(measurer, numberStyle, labelStyle) {
+        maxOf(
+            measurer.measure("28", numberStyle).size.width,
+            measurer.measure("周四", labelStyle).size.width,
+            measurer.measure("今日", labelStyle).size.width,
+        )
+    }
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        // Work in pixels so rounding cannot leave a sliver of the next day on screen.
+        val widthPx = constraints.maxWidth
+        val minWidthPx = with(density) { maxOf(44.dp.roundToPx(), textWidth + 16.dp.roundToPx()) }
+        val minGapPx = with(density) { 4.dp.roundToPx() }
+        val capacity = (widthPx + minGapPx) / (minWidthPx + minGapPx)
+        val slots = (if (capacity % 2 == 0) capacity - 1 else capacity).coerceAtLeast(1)
+        val gapPx = if (slots == 1) 0 else minOf(
+            with(density) { 6.dp.roundToPx() },
+            (widthPx - slots * minWidthPx) / (slots - 1),
+        )
+        val tilePx = (widthPx - gapPx * (slots - 1)) / slots
+        val tileWidth = with(density) { tilePx.toDp() }
+        val gap = with(density) { gapPx.toDp() }
+        val rowWidth = with(density) { (tilePx * slots + gapPx * (slots - 1)).toDp() }
+        val first = (dates.indexOf(selected) - slots / 2).coerceIn(0, (dates.size - slots).coerceAtLeast(0))
+        val state = remember(dates, slots, tilePx, gapPx) { LazyListState(first) }
+        LaunchedEffect(state, selected) {
+            if (state.firstVisibleItemIndex != first || state.firstVisibleItemScrollOffset != 0) {
+                state.animateScrollToItem(first)
+            }
+        }
+        LazyRow(
+            state = state,
+            modifier = Modifier.width(rowWidth),
+            horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
+            flingBehavior = rememberSnapFlingBehavior(state, SnapPosition.Start),
+        ) {
+            items(dates, key = { it.toEpochDay() }) { date ->
+                EpgDateTile(date, today, date == selected, tileWidth, numberStyle, labelStyle) { onSelect(date) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EpgDateTile(
+    date: LocalDate,
+    today: LocalDate,
+    active: Boolean,
+    tileWidth: Dp,
+    numberStyle: TextStyle,
+    labelStyle: TextStyle,
+    onClick: () -> Unit,
+) {
+    val dayLabel = if (date == today) "今日" else date.format(WEEKDAY_FORMATTER)
     val colors = MiuixTheme.colorScheme
     val background by animateColorAsState(
-        if (selected) colors.primary else colors.surfaceVariant,
+        if (active) colors.primary else colors.surfaceVariant,
         label = "programmeDateBackground",
     )
     val dayColor by animateColorAsState(
-        if (selected) colors.onPrimary else colors.onSurface,
+        if (active) colors.onPrimary else colors.onSurface,
         label = "programmeDateNumber",
     )
     val labelColor by animateColorAsState(
-        if (selected) colors.onPrimary else colors.onSurfaceVariantSummary,
+        if (active) colors.onPrimary else colors.onSurfaceVariantSummary,
         label = "programmeDateLabel",
     )
-    val dayLabel = when (date) {
-        today.minusDays(1) -> "昨日"
-        today -> "今日"
-        today.plusDays(1) -> "明日"
-        else -> date.format(WEEKDAY_FORMATTER)
-    }
-    val description = "${date.monthValue}月${date.dayOfMonth}日，$dayLabel"
     Column(
         modifier = Modifier
-            .sizeIn(minWidth = 48.dp, minHeight = 54.dp)
+            .width(tileWidth)
+            .heightIn(min = 54.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(background)
-            .selectable(selected, onClick = onClick)
-            .semantics { contentDescription = description }
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .selectable(active, onClick = onClick)
+            .semantics { contentDescription = "${date.monthValue}月${date.dayOfMonth}日，$dayLabel" }
+            .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
     ) {
-        Text(
-            text = date.dayOfMonth.toString(),
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = dayColor,
-        )
-        Text(
-            text = dayLabel,
-            fontSize = 12.sp,
-            color = labelColor,
-        )
+        Text(date.dayOfMonth.toString(), style = numberStyle, color = dayColor)
+        Text(dayLabel, style = labelStyle, color = labelColor)
     }
 }
 
@@ -605,16 +639,6 @@ internal fun MobileChannelPickerSheet(
                 }
             }
         }
-    }
-}
-
-private fun formatRelativeDate(date: LocalDate, today: LocalDate): String {
-    val base = date.format(DATE_FORMATTER)
-    return when (date) {
-        today.minusDays(1) -> "昨天 $base"
-        today -> "今天 $base"
-        today.plusDays(1) -> "明天 $base"
-        else -> base
     }
 }
 
