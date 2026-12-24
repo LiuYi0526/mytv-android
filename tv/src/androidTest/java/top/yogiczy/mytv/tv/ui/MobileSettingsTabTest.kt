@@ -1,0 +1,120 @@
+package top.yogiczy.mytv.tv.ui
+
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.compose.runtime.remember
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList
+import top.yogiczy.mytv.core.data.entities.epgsource.EpgSource
+import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
+import top.yogiczy.mytv.core.data.utils.SP
+import top.yogiczy.mytv.tv.BuildConfig
+import top.yogiczy.mytv.tv.ui.mobile.MobileSettingsTab
+import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
+import top.yogiczy.mytv.tv.ui.screen.update.UpdateViewModel
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.darkColorScheme
+import top.yukonga.miuix.kmp.theme.lightColorScheme
+
+class MobileSettingsTabTest {
+    @get:Rule val compose = createComposeRule()
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val bottomPadding = 88.dp
+    private var opened = ""
+
+    @Before fun prepare() {
+        SP.init(object : ContextWrapper(context) {
+            override fun getSharedPreferences(name: String?, mode: Int) =
+                context.getSharedPreferences("mobile-settings-tab-test", Context.MODE_PRIVATE)
+        })
+        SP.clear()
+    }
+
+    @After fun cleanup() {
+        SP.clear()
+        SP.init(context)
+    }
+
+    private fun show(dark: Boolean) {
+        val settings = SettingsViewModel().apply {
+            iptvSourceCurrent = IptvSource("超长订阅源名称".repeat(6), "https://example.invalid/live.m3u")
+            epgSourceCurrent = EpgSource("超长节目单名称".repeat(6), "https://example.invalid/epg.xml")
+        }
+        compose.setContent {
+            val update = remember { UpdateViewModel() }
+            MiuixTheme(colors = if (dark) darkColorScheme() else lightColorScheme()) {
+                Scaffold {
+                    MobileSettingsTab(
+                        channelGroupList = ChannelGroupList(),
+                        settingsViewModel = settings,
+                        updateViewModel = update,
+                        bottomContentPadding = bottomPadding,
+                        externalOpenSourceTrigger = 0,
+                        onUpdateEpgSource = {},
+                        onCheckUpdate = { opened = "update" },
+                        onReload = {},
+                    )
+                }
+            }
+        }
+    }
+
+    @Test fun darkSettingsShowsVersionAndBothSourceLinks() {
+        show(dark = true)
+        val version = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+        val bar = compose.onNodeWithTag("mobileSettingsTopBar")
+        val expanded = bar.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val list = compose.onNode(hasScrollToIndexAction())
+        list.performTouchInput { swipeUp(durationMillis = 600) }
+        compose.waitForIdle()
+        val collapsed = bar.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(collapsed.height < expanded.height)
+        // Miuix keeps both title sizes composed during the transition.
+        for (label in listOf("设置", version)) {
+            assertTrue(compose.onAllNodesWithText(label).fetchSemanticsNodes().any {
+                val bounds = it.boundsInRoot
+                !bounds.isEmpty && collapsed.contains(bounds.center) &&
+                    kotlin.math.abs(bounds.center.x - collapsed.center.x) < 2f
+            })
+        }
+        list.performTouchInput { swipeDown() }
+        compose.waitForIdle()
+        assertEquals(expanded.height, bar.fetchSemanticsNode().boundsInRoot.height, 1f)
+        list.performScrollToNode(hasText("节目单来源管理"))
+        compose.onNodeWithText("订阅源管理").assertIsDisplayed()
+        compose.onNodeWithText("节目单来源管理").assertIsDisplayed()
+    }
+
+    @Test fun lightSettingsLastRowClearsFloatingNavigation() {
+        show(dark = false)
+        val list = compose.onNode(hasScrollToIndexAction())
+        list.performScrollToNode(hasText("GitHub 镜像源"))
+        list.performTouchInput { swipeUp() }
+        compose.waitForIdle()
+        val bottom = list.fetchSemanticsNode().boundsInRoot.bottom
+        val last = compose.onNodeWithText("GitHub 镜像源").assertIsDisplayed().fetchSemanticsNode()
+        assertTrue(last.boundsInRoot.bottom <= bottom - with(compose.density) { bottomPadding.toPx() })
+        compose.onNodeWithText("检查更新").assertIsDisplayed().performClick()
+        assertEquals("update", opened)
+    }
+}

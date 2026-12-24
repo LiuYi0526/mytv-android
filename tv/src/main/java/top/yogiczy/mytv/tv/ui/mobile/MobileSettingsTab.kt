@@ -9,13 +9,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.plus
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,12 +45,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
@@ -81,13 +89,98 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassTextField
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.overScrollVertical
+
+private fun LazyListScope.settingsGroup(
+    title: String? = null,
+    content: @Composable () -> Unit,
+) {
+    item {
+        if (title != null) {
+            SmallTitle(
+                text = title,
+                modifier = Modifier.semantics { heading() },
+                insideMargin = PaddingValues(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 8.dp),
+            )
+        }
+        Card(modifier = Modifier.fillMaxWidth()) { content() }
+    }
+}
+
+@Composable
+private fun SettingValue(value: String) {
+    Text(
+        value,
+        modifier = Modifier.widthIn(max = 144.dp),
+        style = MiuixTheme.textStyles.body2,
+        color = MiuixTheme.colorScheme.onSurfaceVariantActions,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+@Composable
+private fun SettingsScaffold(
+    bottomContentPadding: Dp,
+    content: LazyListScope.() -> Unit,
+) {
+    val scroll = MiuixScrollBehavior()
+    val version = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+    // Only record the list. The navigation backdrop also contains the top bar itself.
+    val backdrop = if (isRuntimeShaderSupported()) {
+        rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
+    } else null
+
+    Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            val barModifier = Modifier.testTag("mobileSettingsTopBar").semantics { heading() }
+            if (backdrop != null) {
+                GlassTopAppBar(
+                    modifier = barModifier,
+                    title = "设置",
+                    subtitle = version,
+                    scrollBehavior = scroll,
+                    backdrop = backdrop,
+                    progressiveBlur = true,
+                )
+            } else {
+                TopAppBar(modifier = barModifier, title = "设置", subtitle = version, scrollBehavior = scroll)
+            }
+        },
+    ) { innerPadding ->
+        Box(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .overScrollVertical(onOffsetChanged = { scroll.state.overscrollOffset = it })
+                    .nestedScroll(scroll.nestedScrollConnection),
+                overscrollEffect = null,
+                contentPadding = innerPadding + PaddingValues(
+                    start = 12.dp,
+                    end = 12.dp,
+                    top = 12.dp,
+                    bottom = bottomContentPadding + 16.dp,
+                ),
+                content = content,
+            )
+        }
+    }
+}
 
 @Composable
 internal fun MobileSettingsTab(
@@ -117,283 +210,264 @@ internal fun MobileSettingsTab(
 
     val lanUrl = rememberLanServerUrl()
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            start = 12.dp,
-            top = 8.dp,
-            end = 12.dp,
-            bottom = bottomContentPadding + 12.dp,
-        ),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        item { SmallTitle(text = "界面与显示") }
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                val layoutModes = UiLayoutMode.entries
-                MobileGlassDropdown(
-                    title = "界面模式",
-                    summary = "切换为「电视横屏」将立即回到经典遥控横屏界面",
-                    items = layoutModes.map { it.label },
-                    selectedIndex = layoutModes.indexOf(settingsViewModel.uiLayoutMode).coerceAtLeast(0),
-                    onSelectedIndexChange = { idx ->
-                        settingsViewModel.uiLayoutMode = layoutModes[idx]
-                    },
-                )
-                val supportsPredictiveBack = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
-                SwitchPreference(
-                    title = "预测性返回",
-                    summary = if (supportsPredictiveBack) "从屏幕边缘滑动返回时预览上一页" else "预览需要 Android 14 或更高版本",
-                    enabled = supportsPredictiveBack,
-                    checked = supportsPredictiveBack && settingsViewModel.uiMobilePredictiveBack,
-                    onCheckedChange = { settingsViewModel.uiMobilePredictiveBack = it },
-                )
-                SwitchPreference(
-                    title = "显示频道台标",
-                    checked = settingsViewModel.uiShowChannelLogo,
-                    onCheckedChange = { settingsViewModel.uiShowChannelLogo = it },
-                )
-                SwitchPreference(
-                    title = "显示节目单实时进度条",
-                    checked = settingsViewModel.uiShowEpgProgrammeProgress,
-                    onCheckedChange = { settingsViewModel.uiShowEpgProgrammeProgress = it },
-                )
-            }
+    SettingsScaffold(bottomContentPadding) {
+        settingsGroup {
+            val layoutModes = UiLayoutMode.entries
+            MobileGlassDropdown(
+                title = "界面模式",
+                items = layoutModes.map { it.label },
+                selectedIndex = layoutModes.indexOf(settingsViewModel.uiLayoutMode).coerceAtLeast(0),
+                onSelectedIndexChange = { idx ->
+                    settingsViewModel.uiLayoutMode = layoutModes[idx]
+                },
+            )
+            val supportsPredictiveBack = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+            SwitchPreference(
+                title = "预测性返回",
+                summary = if (supportsPredictiveBack) null else "需要 Android 14 或更高版本",
+                enabled = supportsPredictiveBack,
+                checked = supportsPredictiveBack && settingsViewModel.uiMobilePredictiveBack,
+                onCheckedChange = { settingsViewModel.uiMobilePredictiveBack = it },
+            )
         }
 
-        item { SmallTitle(text = "订阅源与节目单") }
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                ArrowPreference(
-                    title = "订阅源管理",
-                    summary = settingsViewModel.iptvSourceCurrent.name.ifBlank { "未配置，点击添加订阅链接" },
-                    onClick = { showSourceSheet.value = true },
-                )
-                ArrowPreference(
-                    title = "频道分组显示",
-                    summary = if (settingsViewModel.iptvChannelGroupHiddenList.isEmpty()) {
-                        "全部显示 (${channelGroupList.size} 个分组)"
-                    } else {
-                        "已隐藏 ${settingsViewModel.iptvChannelGroupHiddenList.size} 个分组"
-                    },
-                    onClick = { showGroupSheet.value = true },
-                )
-                SwitchPreference(
-                    title = "合并相似频道",
-                    summary = "将同组内名称标准一致的频道聚合为多线路",
-                    checked = settingsViewModel.iptvSimilarChannelMerge,
-                    onCheckedChange = {
-                        settingsViewModel.iptvSimilarChannelMerge = it
-                        onReload()
-                    },
-                )
-                SwitchPreference(
-                    title = "启用节目单 (EPG)",
-                    checked = settingsViewModel.epgEnable,
-                    onCheckedChange = {
-                        settingsViewModel.epgEnable = it
-                        onReload()
-                    },
-                )
-                ArrowPreference(
-                    title = "节目单来源管理",
-                    summary = settingsViewModel.epgSourceCurrent.name.ifBlank { "管理 XMLTV 节目单地址与缓存" },
-                    onClick = { showEpgSourceSheet.value = true },
-                )
-                ArrowPreference(
-                    title = "立即重新加载订阅与节目单",
-                    summary = "重新同步当前订阅源与关联节目单",
-                    onClick = onReload,
-                )
-                ArrowPreference(
-                    title = "局域网网页配置",
-                    summary = lanUrl ?: LAN_SERVER_UNAVAILABLE,
-                    onClick = { showLanDialog.value = true },
-                )
-            }
+        settingsGroup("频道与节目单") {
+            SwitchPreference(
+                title = "显示频道台标",
+                checked = settingsViewModel.uiShowChannelLogo,
+                onCheckedChange = { settingsViewModel.uiShowChannelLogo = it },
+            )
+            SwitchPreference(
+                title = "显示节目单实时进度条",
+                checked = settingsViewModel.uiShowEpgProgrammeProgress,
+                onCheckedChange = { settingsViewModel.uiShowEpgProgrammeProgress = it },
+            )
+            ArrowPreference(
+                title = "频道分组显示",
+                endActions = {
+                    val hidden = settingsViewModel.iptvChannelGroupHiddenList.size
+                    SettingValue(if (hidden == 0) "全部 ${channelGroupList.size} 个" else "已隐藏 $hidden 个")
+                },
+                onClick = { showGroupSheet.value = true },
+            )
+            SwitchPreference(
+                title = "合并相似频道",
+                checked = settingsViewModel.iptvSimilarChannelMerge,
+                onCheckedChange = {
+                    settingsViewModel.iptvSimilarChannelMerge = it
+                    onReload()
+                },
+            )
+            SwitchPreference(
+                title = "启用节目单 (EPG)",
+                checked = settingsViewModel.epgEnable,
+                onCheckedChange = {
+                    settingsViewModel.epgEnable = it
+                    onReload()
+                },
+            )
         }
 
-        item { SmallTitle(text = "播放器") }
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                val cores = Configs.VideoPlayerCore.entries
-                MobileGlassDropdown(
-                    title = "播放内核",
-                    summary = "Media3 支持扩展协议、DRM 与字幕；IjkPlayer 作为兼容备选",
-                    items = cores.map { it.label },
-                    selectedIndex = cores.indexOf(settingsViewModel.videoPlayerCore).coerceAtLeast(0),
-                    onSelectedIndexChange = { idx ->
-                        settingsViewModel.videoPlayerCore = cores[idx]
-                    },
-                )
-
-                val renderModes = Configs.VideoPlayerRenderMode.entries
-                MobileGlassDropdown(
-                    title = "视频渲染视图",
-                    items = renderModes.map { it.label },
-                    selectedIndex = renderModes.indexOf(settingsViewModel.videoPlayerRenderMode).coerceAtLeast(0),
-                    onSelectedIndexChange = { idx ->
-                        settingsViewModel.videoPlayerRenderMode = renderModes[idx]
-                    },
-                )
-
-                val displayModes = VideoPlayerDisplayMode.entries
-                MobileGlassDropdown(
-                    title = "默认画面比例",
-                    items = displayModes.map { it.label },
-                    selectedIndex = displayModes.indexOf(settingsViewModel.videoPlayerDisplayMode).coerceAtLeast(0),
-                    onSelectedIndexChange = { idx ->
-                        settingsViewModel.videoPlayerDisplayMode = displayModes[idx]
-                    },
-                )
-
-                val stepOptions = PlaybackSeekSteps.optionsSeconds
-                val stepLabels = stepOptions.map { sec ->
-                    if (sec >= 60 && sec % 60 == 0) "${sec / 60} 分钟" else "$sec 秒"
-                }
-                val currentSteps = settingsViewModel.videoPlayerSeekSteps
-                MobileGlassDropdown(
-                    title = "快捷按钮快退／快进步长",
-                    items = stepLabels,
-                    selectedIndex = stepOptions.indexOf(currentSteps.buttonForwardSeconds).coerceAtLeast(0),
-                    onSelectedIndexChange = { idx ->
-                        val sec = stepOptions[idx]
-                        settingsViewModel.videoPlayerSeekSteps = currentSteps.copy(
-                            buttonRewindSeconds = sec,
-                            buttonForwardSeconds = sec,
-                        ).validated()
-                    },
-                )
-
-                SwitchPreference(
-                    title = "左右滑动调节进度",
-                    summary = "默认关闭以防误触；开启后在回看／时移频道可横滑预览跳转",
-                    checked = settingsViewModel.videoPlayerHorizontalSwipeSeek,
-                    onCheckedChange = { settingsViewModel.videoPlayerHorizontalSwipeSeek = it },
-                )
-
-                SwitchPreference(
-                    title = "多线路自动测速",
-                    summary = "打开线路面板时测量各线路首字节响应耗时",
-                    checked = settingsViewModel.videoPlayerLineProbeEnabled,
-                    onCheckedChange = { settingsViewModel.videoPlayerLineProbeEnabled = it },
-                )
-                SwitchPreference(
-                    title = "回看定位优先重载地址",
-                    summary = "在支持时移／回看的源中优先请求服务端回放区间",
-                    checked = settingsViewModel.videoPlayerPlaybackReload,
-                    onCheckedChange = { settingsViewModel.videoPlayerPlaybackReload = it },
-                )
-                SwitchPreference(
-                    title = "RTSP 强制使用 TCP",
-                    checked = settingsViewModel.videoPlayerRtspTcp,
-                    onCheckedChange = { settingsViewModel.videoPlayerRtspTcp = it },
-                )
-                SwitchPreference(
-                    title = "强制音频软解",
-                    checked = settingsViewModel.videoPlayerForceAudioSoftDecode,
-                    onCheckedChange = { settingsViewModel.videoPlayerForceAudioSoftDecode = it },
-                )
-                SwitchPreference(
-                    title = "返回桌面自动进入画中画",
-                    checked = settingsViewModel.appPipEnable,
-                    onCheckedChange = { settingsViewModel.appPipEnable = it },
-                )
-                ArrowPreference(
-                    title = "User-Agent",
-                    summary = settingsViewModel.videoPlayerUserAgent.ifBlank { "默认" },
-                    onClick = { showUaDialog.value = true },
-                )
-                ArrowPreference(
-                    title = "自定义请求头",
-                    summary = settingsViewModel.videoPlayerHeaders.ifBlank { "未设置" },
-                    onClick = { showHeadersDialog.value = true },
-                )
-            }
+        settingsGroup("来源管理") {
+            ArrowPreference(
+                title = "订阅源管理",
+                endActions = { SettingValue(settingsViewModel.iptvSourceCurrent.name.ifBlank { "未配置" }) },
+                onClick = { showSourceSheet.value = true },
+            )
+            ArrowPreference(
+                title = "节目单来源管理",
+                endActions = { SettingValue(settingsViewModel.epgSourceCurrent.name.ifBlank { "未配置" }) },
+                onClick = { showEpgSourceSheet.value = true },
+            )
+            ArrowPreference(
+                title = "重新加载订阅与节目单",
+                onClick = onReload,
+            )
+            ArrowPreference(
+                title = "局域网网页配置",
+                endActions = { SettingValue(lanUrl?.removePrefix("http://")?.trimEnd('/') ?: "暂无地址") },
+                onClick = { showLanDialog.value = true },
+            )
         }
 
-        item { SmallTitle(text = "云同步与关于") }
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
+        settingsGroup("播放器") {
+            val cores = Configs.VideoPlayerCore.entries
+            MobileGlassDropdown(
+                title = "播放内核",
+                items = cores.map { it.label },
+                selectedIndex = cores.indexOf(settingsViewModel.videoPlayerCore).coerceAtLeast(0),
+                onSelectedIndexChange = { idx ->
+                    settingsViewModel.videoPlayerCore = cores[idx]
+                },
+            )
+
+            val renderModes = Configs.VideoPlayerRenderMode.entries
+            MobileGlassDropdown(
+                title = "视频渲染视图",
+                items = renderModes.map { it.label },
+                selectedIndex = renderModes.indexOf(settingsViewModel.videoPlayerRenderMode).coerceAtLeast(0),
+                onSelectedIndexChange = { idx ->
+                    settingsViewModel.videoPlayerRenderMode = renderModes[idx]
+                },
+            )
+
+            val displayModes = VideoPlayerDisplayMode.entries
+            MobileGlassDropdown(
+                title = "默认画面比例",
+                items = displayModes.map { it.label },
+                selectedIndex = displayModes.indexOf(settingsViewModel.videoPlayerDisplayMode).coerceAtLeast(0),
+                onSelectedIndexChange = { idx ->
+                    settingsViewModel.videoPlayerDisplayMode = displayModes[idx]
+                },
+            )
+            SwitchPreference(
+                title = "返回桌面自动进入画中画",
+                checked = settingsViewModel.appPipEnable,
+                onCheckedChange = { settingsViewModel.appPipEnable = it },
+            )
+        }
+
+        settingsGroup("播放控制") {
+            val stepOptions = PlaybackSeekSteps.optionsSeconds
+            val stepLabels = stepOptions.map { sec ->
+                if (sec >= 60 && sec % 60 == 0) "${sec / 60} 分钟" else "$sec 秒"
+            }
+            val currentSteps = settingsViewModel.videoPlayerSeekSteps
+            MobileGlassDropdown(
+                title = "快退和快进步长",
+                items = stepLabels,
+                selectedIndex = stepOptions.indexOf(currentSteps.buttonForwardSeconds).coerceAtLeast(0),
+                onSelectedIndexChange = { idx ->
+                    val sec = stepOptions[idx]
+                    settingsViewModel.videoPlayerSeekSteps = currentSteps.copy(
+                        buttonRewindSeconds = sec,
+                        buttonForwardSeconds = sec,
+                    ).validated()
+                },
+            )
+
+            SwitchPreference(
+                title = "左右滑动调节进度",
+                checked = settingsViewModel.videoPlayerHorizontalSwipeSeek,
+                onCheckedChange = { settingsViewModel.videoPlayerHorizontalSwipeSeek = it },
+            )
+            SwitchPreference(
+                title = "回看定位优先重载地址",
+                summary = "回看或时移时向服务器重新请求播放区间",
+                checked = settingsViewModel.videoPlayerPlaybackReload,
+                onCheckedChange = { settingsViewModel.videoPlayerPlaybackReload = it },
+            )
+        }
+
+        settingsGroup("网络与解码") {
+            SwitchPreference(
+                title = "多线路自动测速",
+                checked = settingsViewModel.videoPlayerLineProbeEnabled,
+                onCheckedChange = { settingsViewModel.videoPlayerLineProbeEnabled = it },
+            )
+            SwitchPreference(
+                title = "RTSP 强制使用 TCP",
+                checked = settingsViewModel.videoPlayerRtspTcp,
+                onCheckedChange = { settingsViewModel.videoPlayerRtspTcp = it },
+            )
+            SwitchPreference(
+                title = "强制音频软解",
+                checked = settingsViewModel.videoPlayerForceAudioSoftDecode,
+                onCheckedChange = { settingsViewModel.videoPlayerForceAudioSoftDecode = it },
+            )
+            ArrowPreference(
+                title = "User-Agent",
+                endActions = { SettingValue(if (settingsViewModel.videoPlayerUserAgent.isBlank()) "默认" else "自定义") },
+                onClick = { showUaDialog.value = true },
+            )
+            ArrowPreference(
+                title = "自定义请求头",
+                endActions = { SettingValue(if (settingsViewModel.videoPlayerHeaders.isBlank()) "未设置" else "已设置") },
+                onClick = { showHeadersDialog.value = true },
+            )
+        }
+
+        settingsGroup("云同步") {
+            ArrowPreference(
+                title = "从云端拉取配置",
+                summary = "保留本机界面模式",
+                endActions = { SettingValue(settingsViewModel.cloudSyncProvider.label) },
+                onClick = {
+                    scope.launch {
+                        try {
+                            val data = CloudSync.pull()
+                            if (data != CloudSyncData.EMPTY) {
+                                data.apply()
+                                settingsViewModel.refresh()
+                                onReload()
+                                Snackbar.show("云端配置拉取成功")
+                            } else {
+                                Snackbar.show("未获取到有效云端配置", type = SnackbarType.ERROR)
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Snackbar.show("云同步拉取失败：${e.message ?: "请检查云同步参数"}", type = SnackbarType.ERROR)
+                        }
+                    }
+                },
+            )
+            if (settingsViewModel.cloudSyncProvider.supportPush) {
                 ArrowPreference(
-                    title = "从云端拉取配置 (${settingsViewModel.cloudSyncProvider.label})",
-                    summary = "拉取云端订阅源、节目单和播放偏好（保留本机界面模式）",
+                    title = "推送当前配置到云端",
+                    summary = "上传脱敏后的配置至 ${settingsViewModel.cloudSyncProvider.label}",
                     onClick = {
                         scope.launch {
                             try {
-                                val data = CloudSync.pull()
-                                if (data != CloudSyncData.EMPTY) {
-                                    data.apply()
-                                    settingsViewModel.refresh()
-                                    onReload()
-                                    Snackbar.show("云端配置拉取成功")
-                                } else {
-                                    Snackbar.show("未获取到有效云端配置", type = SnackbarType.ERROR)
-                                }
+                                val ok = CloudSync.push()
+                                if (ok) Snackbar.show("配置已推送到云端")
+                                else Snackbar.show("推送失败，请检查云同步令牌与地址", type = SnackbarType.ERROR)
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                Snackbar.show("云同步拉取失败：${e.message ?: "请检查云同步参数"}", type = SnackbarType.ERROR)
+                                Snackbar.show("推送失败：${e.message ?: "未知错误"}", type = SnackbarType.ERROR)
                             }
                         }
                     },
-                )
-                if (settingsViewModel.cloudSyncProvider.supportPush) {
-                    ArrowPreference(
-                        title = "推送当前配置到云端",
-                        summary = "上传脱敏后的配置至 ${settingsViewModel.cloudSyncProvider.label}",
-                        onClick = {
-                            scope.launch {
-                                try {
-                                    val ok = CloudSync.push()
-                                    if (ok) Snackbar.show("配置已推送到云端")
-                                    else Snackbar.show("推送失败，请检查云同步令牌与地址", type = SnackbarType.ERROR)
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    Snackbar.show("推送失败：${e.message ?: "未知错误"}", type = SnackbarType.ERROR)
-                                }
-                            }
-                        },
-                    )
-                }
-                ArrowPreference(
-                    title = "GitHub 镜像源",
-                    summary = "${settingsViewModel.updateGitHubSource.mobileLabel} · 点击可测速或切换",
-                    onClick = { showMirrorSheet.value = true },
-                )
-                MobileGlassDropdown(
-                    title = "更新通道",
-                    items = listOf("稳定版", "测试版"),
-                    selectedIndex = if (settingsViewModel.updateChannel == "beta") 1 else 0,
-                    onSelectedIndexChange = { index ->
-                        val channel = if (index == 1) "beta" else "stable"
-                        if (settingsViewModel.updateChannel != channel) {
-                            settingsViewModel.updateChannel = channel
-                            updateViewModel.clearCheckedRelease()
-                        }
-                    },
-                )
-                SwitchPreference(
-                    title = "更新强提醒",
-                    summary = "启动检测到新版本时直接弹窗提醒",
-                    checked = settingsViewModel.updateForceRemind,
-                    onCheckedChange = { settingsViewModel.updateForceRemind = it },
-                )
-                val latestVer = updateViewModel.latestRelease.version
-                ArrowPreference(
-                    title = "版本与检查更新",
-                    summary = if (updateViewModel.checkedChannel == settingsViewModel.updateChannel &&
-                        updateViewModel.isUpdateAvailable && latestVer.isNotBlank()) {
-                        "当前 v${BuildConfig.VERSION_NAME} · 发现新版本 v$latestVer"
-                    } else {
-                        "流光 TV v${BuildConfig.VERSION_NAME}"
-                    },
-                    onClick = onCheckUpdate,
                 )
             }
         }
-        item { Spacer(modifier = Modifier.height(16.dp)) }
+
+        settingsGroup("版本更新") {
+            val latestVer = updateViewModel.latestRelease.version
+            ArrowPreference(
+                title = "检查更新",
+                summary = if (updateViewModel.checkedChannel == settingsViewModel.updateChannel &&
+                    updateViewModel.isUpdateAvailable && latestVer.isNotBlank()) {
+                    "发现新版本 v$latestVer"
+                } else {
+                    null
+                },
+                onClick = onCheckUpdate,
+            )
+            MobileGlassDropdown(
+                title = "更新通道",
+                items = listOf("稳定版", "测试版"),
+                selectedIndex = if (settingsViewModel.updateChannel == "beta") 1 else 0,
+                onSelectedIndexChange = { index ->
+                    val channel = if (index == 1) "beta" else "stable"
+                    if (settingsViewModel.updateChannel != channel) {
+                        settingsViewModel.updateChannel = channel
+                        updateViewModel.clearCheckedRelease()
+                    }
+                },
+            )
+            SwitchPreference(
+                title = "新版本弹窗提醒",
+                checked = settingsViewModel.updateForceRemind,
+                onCheckedChange = { settingsViewModel.updateForceRemind = it },
+            )
+            ArrowPreference(
+                title = "GitHub 镜像源",
+                endActions = { SettingValue(settingsViewModel.updateGitHubSource.mobileLabel) },
+                onClick = { showMirrorSheet.value = true },
+            )
+        }
     }
 
     MobileIptvSourcesSheet(

@@ -503,8 +503,11 @@ fun MobileApp(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .background(
-                                        if (isFullscreen || inPictureInPicture) Color.Black
-                                        else MiuixTheme.colorScheme.background,
+                                        when {
+                                            isFullscreen || inPictureInPicture -> Color.Black
+                                            selectedTab == navItems.lastIndex -> MiuixTheme.colorScheme.surface
+                                            else -> MiuixTheme.colorScheme.background
+                                        },
                                     ),
                             ) {
                                 val previewingBrowse = !isFullscreen && playerBackPreview.progress.value > 0f
@@ -526,7 +529,6 @@ fun MobileApp(
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxSize()
-                                                .statusBarsPadding()
                                                 .then(
                                                     if (navigationBackdrop != null) {
                                                         Modifier.layerBackdrop(navigationBackdrop)
@@ -560,72 +562,78 @@ fun MobileApp(
                                                 transitionSpec = { (fadeIn(tween(180)) togetherWith fadeOut(tween(120))) using null },
                                             ) { activeTab ->
                                                 browseState.SaveableStateProvider(activeTab) {
-                                                    when (activeTab) {
-                                                        0 -> MobileChannelsTab(
-                                                            uiState = uiState,
-                                                            filteredChannelGroupList = filteredChannelGroupList,
-                                                            recentChannels = recentChannels,
-                                                            epgList = epgList,
-                                                            currentChannel = Channel.EMPTY,
-                                                            favoriteChannels = orderedFavorites,
-                                                            settingsViewModel = settingsViewModel,
-                                                            nowMillis = nowMillis,
-                                                            bottomContentPadding = bottomFloatingBarPadding,
-                                                            onSelectChannel = { ch -> openPlayer(ch) },
-                                                            onToggleFavorite = ::toggleFavorite,
-                                                            onOpenSourceSettings = {
-                                                                selectedTab = 3
-                                                                openSourceSheetTrigger++
-                                                            },
-                                                            onReload = ::reloadAll,
-                                                        )
+                                                    val insets = if (activeTab == navItems.lastIndex) {
+                                                        // The settings top bar draws behind the status bar and handles its own insets.
+                                                        Modifier
+                                                    } else Modifier.statusBarsPadding()
+                                                    Box(insets) {
+                                                        when (activeTab) {
+                                                            0 -> MobileChannelsTab(
+                                                                uiState = uiState,
+                                                                filteredChannelGroupList = filteredChannelGroupList,
+                                                                recentChannels = recentChannels,
+                                                                epgList = epgList,
+                                                                currentChannel = Channel.EMPTY,
+                                                                favoriteChannels = orderedFavorites,
+                                                                settingsViewModel = settingsViewModel,
+                                                                nowMillis = nowMillis,
+                                                                bottomContentPadding = bottomFloatingBarPadding,
+                                                                onSelectChannel = { ch -> openPlayer(ch) },
+                                                                onToggleFavorite = ::toggleFavorite,
+                                                                onOpenSourceSettings = {
+                                                                    selectedTab = 3
+                                                                    openSourceSheetTrigger++
+                                                                },
+                                                                onReload = ::reloadAll,
+                                                            )
 
-                                                        1 -> MobileFavoritesTab(
-                                                            orderedFavorites = orderedFavorites,
-                                                            allChannels = filteredChannelGroupList.channelList,
-                                                            epgList = epgList,
-                                                            currentChannel = Channel.EMPTY,
-                                                            settingsViewModel = settingsViewModel,
-                                                            nowMillis = nowMillis,
-                                                            bottomContentPadding = bottomFloatingBarPadding,
-                                                            onSelectChannel = { ch -> openPlayer(ch) },
-                                                            onToggleFavorite = ::toggleFavorite,
-                                                            onClearFavorites = {
-                                                                settingsViewModel.iptvChannelFavoriteList = ChannelFavoriteList()
-                                                                Snackbar.show("已清空所有收藏")
-                                                            },
-                                                        )
+                                                            1 -> MobileFavoritesTab(
+                                                                orderedFavorites = orderedFavorites,
+                                                                allChannels = filteredChannelGroupList.channelList,
+                                                                epgList = epgList,
+                                                                currentChannel = Channel.EMPTY,
+                                                                settingsViewModel = settingsViewModel,
+                                                                nowMillis = nowMillis,
+                                                                bottomContentPadding = bottomFloatingBarPadding,
+                                                                onSelectChannel = { ch -> openPlayer(ch) },
+                                                                onToggleFavorite = ::toggleFavorite,
+                                                                onClearFavorites = {
+                                                                    settingsViewModel.iptvChannelFavoriteList = ChannelFavoriteList()
+                                                                    Snackbar.show("已清空所有收藏")
+                                                                },
+                                                            )
 
-                                                        2 -> MobileEpgTab(
-                                                            allChannels = filteredChannelGroupList.channelList,
-                                                            currentChannel = mainContentState.currentChannel,
-                                                            currentPlaybackProgramme = null,
-                                                            epgList = epgList,
-                                                            reserveList = settingsViewModel.epgChannelReserveList,
-                                                            settingsViewModel = settingsViewModel,
-                                                            nowMillis = nowMillis,
-                                                            bottomContentPadding = bottomFloatingBarPadding,
-                                                            onPlayLiveChannel = { ch ->
-                                                                openPlayer(ch)
-                                                            },
-                                                            onPlayCatchup = { ch, prog ->
-                                                                openPlayer(ch, prog)
-                                                            },
-                                                            onToggleReserve = { ch, prog ->
-                                                                mainContentState.reverseEpgProgrammeOrNot(ch, prog)
-                                                            },
-                                                        )
+                                                            2 -> MobileEpgTab(
+                                                                allChannels = filteredChannelGroupList.channelList,
+                                                                currentChannel = mainContentState.currentChannel,
+                                                                currentPlaybackProgramme = null,
+                                                                epgList = epgList,
+                                                                reserveList = settingsViewModel.epgChannelReserveList,
+                                                                settingsViewModel = settingsViewModel,
+                                                                nowMillis = nowMillis,
+                                                                bottomContentPadding = bottomFloatingBarPadding,
+                                                                onPlayLiveChannel = { ch ->
+                                                                    openPlayer(ch)
+                                                                },
+                                                                onPlayCatchup = { ch, prog ->
+                                                                    openPlayer(ch, prog)
+                                                                },
+                                                                onToggleReserve = { ch, prog ->
+                                                                    mainContentState.reverseEpgProgrammeOrNot(ch, prog)
+                                                                },
+                                                            )
 
-                                                        else -> MobileSettingsTab(
-                                                            channelGroupList = channelGroupList,
-                                                            settingsViewModel = settingsViewModel,
-                                                            updateViewModel = updateViewModel,
-                                                            externalOpenSourceTrigger = openSourceSheetTrigger,
-                                                            bottomContentPadding = bottomFloatingBarPadding,
-                                                            onReload = ::reloadAll,
-                                                            onUpdateEpgSource = mainViewModel::updateEpgSource,
-                                                            onCheckUpdate = { checkUpdate(quiet = false) },
-                                                        )
+                                                            else -> MobileSettingsTab(
+                                                                channelGroupList = channelGroupList,
+                                                                settingsViewModel = settingsViewModel,
+                                                                updateViewModel = updateViewModel,
+                                                                externalOpenSourceTrigger = openSourceSheetTrigger,
+                                                                bottomContentPadding = bottomFloatingBarPadding,
+                                                                onReload = ::reloadAll,
+                                                                onUpdateEpgSource = mainViewModel::updateEpgSource,
+                                                                onCheckUpdate = { checkUpdate(quiet = false) },
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
