@@ -57,6 +57,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -685,7 +686,7 @@ internal fun MobileGroupGridCard(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
 ) {
-    val darkTheme = isSystemInDarkTheme()
+    val darkTheme = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val primary = MiuixTheme.colorScheme.primary
     val shape = RoundedCornerShape(12.dp)
     val bgColor = if (selected) {
@@ -1027,7 +1028,7 @@ internal fun MobileChannelGridCard(
     onToggleFavorite: () -> Unit,
 ) {
     val context = LocalContext.current
-    val darkTheme = isSystemInDarkTheme()
+    val darkTheme = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val liveProgramme = remember(epgList, channel, nowMillis / 15_000L) {
         EpgDisplaySchedule.recent(
             epgList.displayGuide(channel, nowMillis).programmeList,
@@ -1492,7 +1493,7 @@ internal fun MobileChannelLogo(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val darkTheme = isSystemInDarkTheme()
+    val darkTheme = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val preferredUrl = remember(channel, overrideLogo, logoProvider) {
         channel.resolveLogo(overrideLogo, logoProvider)?.takeIf { it.isNotBlank() }
     }

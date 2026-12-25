@@ -515,6 +515,70 @@ class SettingsViewModel : ViewModel() {
             Configs.uiMobilePredictiveBack = value
         }
 
+    private var _uiMobileDarkMode by mutableStateOf(Configs.MobileDarkMode.SYSTEM)
+    var uiMobileDarkMode: Configs.MobileDarkMode
+        get() = _uiMobileDarkMode
+        set(value) {
+            _uiMobileDarkMode = value
+            Configs.uiMobileDarkMode = value
+        }
+
+    private var _uiMobileMonetEnabled by mutableStateOf(false)
+    var uiMobileMonetEnabled: Boolean
+        get() = _uiMobileMonetEnabled
+        set(value) {
+            _uiMobileMonetEnabled = value
+            Configs.uiMobileMonetEnabled = value
+        }
+
+    private var _uiMobileMonetKeyColor by mutableIntStateOf(0)
+    var uiMobileMonetKeyColor: Int
+        get() = _uiMobileMonetKeyColor
+        set(value) {
+            _uiMobileMonetKeyColor = value
+            Configs.uiMobileMonetKeyColor = value
+        }
+
+    private var _uiMobileMonetPaletteStyle by mutableStateOf("TonalSpot")
+    var uiMobileMonetPaletteStyle: String
+        get() = _uiMobileMonetPaletteStyle
+        set(value) {
+            _uiMobileMonetPaletteStyle = value
+            Configs.uiMobileMonetPaletteStyle = value
+        }
+
+    private var _uiMobileMonetColorSpec by mutableStateOf("Spec2021")
+    var uiMobileMonetColorSpec: String
+        get() = _uiMobileMonetColorSpec
+        set(value) {
+            _uiMobileMonetColorSpec = value
+            Configs.uiMobileMonetColorSpec = value
+        }
+
+    private var _uiMobileSquircleEnabled by mutableStateOf(true)
+    var uiMobileSquircleEnabled: Boolean
+        get() = _uiMobileSquircleEnabled
+        set(value) {
+            _uiMobileSquircleEnabled = value
+            Configs.uiMobileSquircleEnabled = value
+        }
+
+    private var _uiMobileBlurEnabled by mutableStateOf(true)
+    var uiMobileBlurEnabled: Boolean
+        get() = _uiMobileBlurEnabled
+        set(value) {
+            _uiMobileBlurEnabled = value
+            Configs.uiMobileBlurEnabled = value
+        }
+
+    private var _uiMobileScrollEndHaptic by mutableStateOf(true)
+    var uiMobileScrollEndHaptic: Boolean
+        get() = _uiMobileScrollEndHaptic
+        set(value) {
+            _uiMobileScrollEndHaptic = value
+            Configs.uiMobileScrollEndHaptic = value
+        }
+
     private var _uiMobileChannelViewMode by mutableStateOf(MobileChannelViewMode.LIST)
     var uiMobileChannelViewMode: MobileChannelViewMode
         get() = _uiMobileChannelViewMode
@@ -879,6 +943,14 @@ class SettingsViewModel : ViewModel() {
         _uiScreenAutoCloseDelay = Configs.uiScreenAutoCloseDelay
         _uiLayoutMode = Configs.uiLayoutMode
         _uiMobilePredictiveBack = Configs.uiMobilePredictiveBack
+        _uiMobileDarkMode = Configs.uiMobileDarkMode
+        _uiMobileMonetEnabled = Configs.uiMobileMonetEnabled
+        _uiMobileMonetKeyColor = Configs.uiMobileMonetKeyColor
+        _uiMobileMonetPaletteStyle = Configs.uiMobileMonetPaletteStyle
+        _uiMobileMonetColorSpec = Configs.uiMobileMonetColorSpec
+        _uiMobileSquircleEnabled = Configs.uiMobileSquircleEnabled
+        _uiMobileBlurEnabled = Configs.uiMobileBlurEnabled
+        _uiMobileScrollEndHaptic = Configs.uiMobileScrollEndHaptic
         _uiMobileChannelViewMode = Configs.uiMobileChannelViewMode
         _uiMobileRecentGroups = Configs.uiMobileRecentGroups
         _updateForceRemind = Configs.updateForceRemind

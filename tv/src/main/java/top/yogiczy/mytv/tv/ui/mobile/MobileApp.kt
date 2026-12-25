@@ -12,6 +12,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,6 +64,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -104,16 +107,19 @@ import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.material.SnackbarType
 import top.yogiczy.mytv.tv.ui.material.SuppressGlobalSnackbar
 import top.yogiczy.mytv.tv.ui.rememberDoubleBackPressedExitState
+import top.yogiczy.mytv.tv.ui.screen.Screens
 import top.yogiczy.mytv.tv.ui.screen.channels.components.resolveLogo
 import top.yogiczy.mytv.tv.ui.screen.main.MainUiState
 import top.yogiczy.mytv.tv.ui.screen.main.MainViewModel
 import top.yogiczy.mytv.tv.ui.screen.main.mainVM
+import top.yogiczy.mytv.tv.ui.screen.monitor.rememberMonitorFpsState
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.screen.update.UpdateViewModel
 import top.yogiczy.mytv.tv.ui.screen.update.updateVM
 import top.yogiczy.mytv.tv.ui.screensold.main.components.rememberMainContentState
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.rememberVideoPlayerState
+import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.ui.utils.rememberCanRequestPackageInstallsPermission
 import top.yogiczy.mytv.tv.ui.utils.rememberReadExternalStoragePermission
 import java.io.File
@@ -128,9 +134,13 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
+import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.theme.darkColorScheme
-import top.yukonga.miuix.kmp.theme.lightColorScheme
+import top.yukonga.miuix.kmp.theme.ThemeColorSpec
+import top.yukonga.miuix.kmp.theme.ThemeController
+import top.yukonga.miuix.kmp.theme.ThemePaletteStyle
 
 @RequiresApi(Build.VERSION_CODES.N)
 @Composable
@@ -148,7 +158,12 @@ fun MobileApp(
     onStatusBarDarkBackgroundChange: (Boolean) -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
-    val darkTheme = isSystemInDarkTheme()
+    val systemDark = isSystemInDarkTheme()
+    val darkTheme = when (settingsViewModel.uiMobileDarkMode) {
+        Configs.MobileDarkMode.LIGHT -> false
+        Configs.MobileDarkMode.DARK -> true
+        Configs.MobileDarkMode.SYSTEM -> systemDark
+    }
     val coroutineScope = rememberCoroutineScope()
     val uiState by mainViewModel.uiState.collectAsState()
     val pictureInPictureHost = LocalPictureInPictureHost.current
@@ -159,6 +174,9 @@ fun MobileApp(
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var playerOpen by rememberSaveable { mutableStateOf(false) }
+    var startupLivePending by rememberSaveable {
+        mutableStateOf(settingsViewModel.appStartupScreen == Screens.Live.name)
+    }
     val browseState = rememberSaveableStateHolder()
     var sourcesOpen by rememberSaveable { mutableStateOf(false) }
     var epgSourcesOpen by rememberSaveable { mutableStateOf(false) }
@@ -352,12 +370,53 @@ fun MobileApp(
     }
 
     val tabularTextStyles = remember { tabularMiuixTextStyles() }
+    val colorSchemeMode = remember(settingsViewModel.uiMobileDarkMode, settingsViewModel.uiMobileMonetEnabled) {
+        if (settingsViewModel.uiMobileMonetEnabled) {
+            when (settingsViewModel.uiMobileDarkMode) {
+                Configs.MobileDarkMode.SYSTEM -> ColorSchemeMode.MonetSystem
+                Configs.MobileDarkMode.LIGHT -> ColorSchemeMode.MonetLight
+                Configs.MobileDarkMode.DARK -> ColorSchemeMode.MonetDark
+            }
+        } else {
+            when (settingsViewModel.uiMobileDarkMode) {
+                Configs.MobileDarkMode.SYSTEM -> ColorSchemeMode.System
+                Configs.MobileDarkMode.LIGHT -> ColorSchemeMode.Light
+                Configs.MobileDarkMode.DARK -> ColorSchemeMode.Dark
+            }
+        }
+    }
+    val supportsSystemMonet = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val rawKeyColor = settingsViewModel.uiMobileMonetKeyColor
+    val resolvedKeyColor = when {
+        !settingsViewModel.uiMobileMonetEnabled -> null
+        rawKeyColor != 0 -> Color(rawKeyColor)
+        supportsSystemMonet -> null
+        else -> Color(0xFF3482FF)
+    }
+    val resolvedPaletteStyle = remember(settingsViewModel.uiMobileMonetPaletteStyle) {
+        ThemePaletteStyle.entries.firstOrNull { it.name == settingsViewModel.uiMobileMonetPaletteStyle }
+            ?: ThemePaletteStyle.TonalSpot
+    }
+    val resolvedColorSpec = remember(settingsViewModel.uiMobileMonetColorSpec) {
+        ThemeColorSpec.entries.firstOrNull { it.name == settingsViewModel.uiMobileMonetColorSpec }
+            ?: ThemeColorSpec.Spec2021
+    }
+    val themeController = remember(colorSchemeMode, resolvedKeyColor, resolvedPaletteStyle, resolvedColorSpec) {
+        ThemeController(
+            colorSchemeMode = colorSchemeMode,
+            keyColor = resolvedKeyColor,
+            colorSpec = resolvedColorSpec,
+            paletteStyle = resolvedPaletteStyle,
+        )
+    }
 
     MiuixTheme(
-        colors = if (darkTheme) darkColorScheme() else lightColorScheme(),
+        controller = themeController,
         textStyles = tabularTextStyles,
     ) {
-        val navigationBackdrop = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val supportsGlassNav = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        val blurActive = supportsGlassNav && settingsViewModel.uiMobileBlurEnabled && isRuntimeShaderSupported()
+        val navigationBackdrop = if (blurActive) {
             rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.background)
         } else {
             null
@@ -365,6 +424,7 @@ fun MobileApp(
         val glassScene = remember(navigationBackdrop) { navigationBackdrop?.let(::MobileGlassScene) }
         CompositionLocalProvider(
             TvLocalTextStyle provides TvLocalTextStyle.current.withTabularFigures(),
+            LocalSquircleEnabled provides settingsViewModel.uiMobileSquircleEnabled,
             LocalMobileGlassScene provides glassScene,
         ) {
         Box(modifier = modifier.fillMaxSize()) {
@@ -418,6 +478,20 @@ fun MobileApp(
                                 if (channel.lineList.isEmpty()) return
                                 mainContentState.changeCurrentChannel(channel, playbackEpgProgramme = programme, forceReload = true)
                                 playerOpen = true
+                            }
+
+                            LaunchedEffect(startupLivePending, uiState is MainUiState.Ready, settingsViewModel.appAgreementAgreed) {
+                                if (startupLivePending && settingsViewModel.appAgreementAgreed && uiState is MainUiState.Ready) {
+                                    startupLivePending = false
+                                    if (!playerOpen && filteredChannelGroupList.isNotEmpty()) {
+                                        val lastPlayed = settingsViewModel.iptvChannelLastPlay
+                                        val target = filteredChannelGroupList.channelList.firstOrNull { it == lastPlayed }
+                                            ?: filteredChannelGroupList.channelFirstOrNull()
+                                        if (target != null && target != Channel.EMPTY) {
+                                            openPlayer(target)
+                                        }
+                                    }
+                                }
                             }
 
                             fun closePlayer() {
@@ -646,7 +720,7 @@ fun MobileApp(
                                             }
                                         }
 
-                                        if (navigationBackdrop != null) {
+                                        if (supportsGlassNav) {
                                             val glassItems = remember(navItems) {
                                                 navItems.map { GlassNavigationItem(icon = it.icon, label = it.label) }
                                             }
@@ -757,9 +831,65 @@ fun MobileApp(
             }
         }
         if (!inPictureInPicture) {
+            if (settingsViewModel.debugShowFps) {
+                MobileFpsMonitorOverlay(
+                    isFullscreen = isFullscreen,
+                    modifier = Modifier.align(Alignment.TopEnd),
+                )
+            }
             MobileSnackbarUI(darkTheme = darkTheme || isFullscreen)
         }
         }
+        }
+    }
+}
+
+@Composable
+private fun MobileFpsMonitorOverlay(
+    isFullscreen: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val state = rememberMonitorFpsState()
+    Column(
+        modifier = modifier
+            .then(if (isFullscreen) Modifier.padding(top = 12.dp, end = 16.dp) else Modifier.statusBarsPadding().padding(top = 52.dp, end = 12.dp))
+            .width(104.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.Black.copy(alpha = 0.72f))
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = "FPS ${state.current}",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White,
+        )
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(24.dp),
+        ) {
+            val fpsList = state.history
+            if (fpsList.isEmpty()) return@Canvas
+            val barSpacing = 1.5.dp.toPx()
+            val barWidth = ((size.width - (fpsList.size - 1) * barSpacing) / fpsList.size).coerceAtLeast(1f)
+            for (i in fpsList.indices) {
+                val fps = fpsList[i]
+                val barHeight = (fps.coerceIn(0, 120) / 120f) * size.height
+                val x = i * (barWidth + barSpacing)
+                val y = size.height - barHeight
+                val barColor = when {
+                    fps <= 30 -> Color(0xFFF44336)
+                    fps <= 50 -> Color(0xFFFFCA28)
+                    else -> Color(0xFF29B6F6)
+                }
+                drawRect(
+                    color = barColor,
+                    topLeft = Offset(x, y),
+                    size = Size(barWidth, barHeight),
+                )
+            }
         }
     }
 }

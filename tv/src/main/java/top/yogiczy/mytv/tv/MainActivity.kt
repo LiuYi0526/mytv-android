@@ -343,7 +343,7 @@ class MainActivity : ComponentActivity() {
                         insetsController.show(WindowInsetsCompat.Type.statusBars())
                         insetsController.show(WindowInsetsCompat.Type.navigationBars())
                         insetsController.isAppearanceLightStatusBars = !statusBarDarkBackground
-                        insetsController.isAppearanceLightNavigationBars = !isDarkTheme
+                        insetsController.isAppearanceLightNavigationBars = !statusBarDarkBackground
                     }
                 }
             }

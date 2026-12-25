@@ -181,6 +181,14 @@ object Configs {
         /** 界面布局模式（自动 / 电视横屏 / 手机竖屏） */
         UI_LAYOUT_MODE,
         UI_MOBILE_PREDICTIVE_BACK,
+        UI_MOBILE_DARK_MODE,
+        UI_MOBILE_MONET_ENABLED,
+        UI_MOBILE_MONET_KEY_COLOR,
+        UI_MOBILE_MONET_PALETTE_STYLE,
+        UI_MOBILE_MONET_COLOR_SPEC,
+        UI_MOBILE_SQUIRCLE_ENABLED,
+        UI_MOBILE_BLUR_ENABLED,
+        UI_MOBILE_SCROLL_END_HAPTIC,
         UI_MOBILE_CHANNEL_VIEW_MODE,
         UI_MOBILE_RECENT_GROUPS,
 
@@ -531,6 +539,43 @@ object Configs {
         get() = SP.getBoolean(KEY.UI_MOBILE_PREDICTIVE_BACK.name, true)
         set(value) = SP.putBoolean(KEY.UI_MOBILE_PREDICTIVE_BACK.name, value)
 
+    var uiMobileDarkMode: MobileDarkMode
+        get() = MobileDarkMode.fromValue(
+            SP.getInt(KEY.UI_MOBILE_DARK_MODE.name, MobileDarkMode.SYSTEM.value)
+        )
+        set(value) = SP.putInt(KEY.UI_MOBILE_DARK_MODE.name, value.value)
+
+    var uiMobileMonetEnabled: Boolean
+        get() = SP.getBoolean(KEY.UI_MOBILE_MONET_ENABLED.name, false)
+        set(value) = SP.putBoolean(KEY.UI_MOBILE_MONET_ENABLED.name, value)
+
+    /** 0 表示跟随 Android 12+ 系统壁纸取色，非 0 为 ARGB 种子色 */
+    var uiMobileMonetKeyColor: Int
+        get() = SP.getInt(KEY.UI_MOBILE_MONET_KEY_COLOR.name, 0)
+        set(value) = SP.putInt(KEY.UI_MOBILE_MONET_KEY_COLOR.name, value)
+
+    var uiMobileMonetPaletteStyle: String
+        get() = SP.getString(KEY.UI_MOBILE_MONET_PALETTE_STYLE.name, "TonalSpot")
+            .ifBlank { "TonalSpot" }
+        set(value) = SP.putString(KEY.UI_MOBILE_MONET_PALETTE_STYLE.name, value)
+
+    var uiMobileMonetColorSpec: String
+        get() = SP.getString(KEY.UI_MOBILE_MONET_COLOR_SPEC.name, "Spec2021")
+            .ifBlank { "Spec2021" }
+        set(value) = SP.putString(KEY.UI_MOBILE_MONET_COLOR_SPEC.name, value)
+
+    var uiMobileSquircleEnabled: Boolean
+        get() = SP.getBoolean(KEY.UI_MOBILE_SQUIRCLE_ENABLED.name, true)
+        set(value) = SP.putBoolean(KEY.UI_MOBILE_SQUIRCLE_ENABLED.name, value)
+
+    var uiMobileBlurEnabled: Boolean
+        get() = SP.getBoolean(KEY.UI_MOBILE_BLUR_ENABLED.name, true)
+        set(value) = SP.putBoolean(KEY.UI_MOBILE_BLUR_ENABLED.name, value)
+
+    var uiMobileScrollEndHaptic: Boolean
+        get() = SP.getBoolean(KEY.UI_MOBILE_SCROLL_END_HAPTIC.name, true)
+        set(value) = SP.putBoolean(KEY.UI_MOBILE_SCROLL_END_HAPTIC.name, value)
+
     /** 手机端频道浏览视图（列表 / 双列宫格） */
     var uiMobileChannelViewMode: MobileChannelViewMode
         get() = MobileChannelViewMode.fromValue(
@@ -846,6 +891,17 @@ object Configs {
         }
     }
 
+    enum class MobileDarkMode(val value: Int, val label: String, val shortLabel: String) {
+        SYSTEM(0, "跟随系统", "跟随系统"),
+        LIGHT(1, "浅色模式", "浅色"),
+        DARK(2, "深色模式", "深色");
+
+        companion object {
+            fun fromValue(value: Int): MobileDarkMode =
+                entries.firstOrNull { it.value == value } ?: SYSTEM
+        }
+    }
+
     enum class VideoPlayerRenderMode(val value: Int, val label: String) {
         /** SurfaceView */
         SURFACE_VIEW(0, "SurfaceView"),
@@ -914,6 +970,14 @@ object Configs {
             uiScreenAutoCloseDelay = uiScreenAutoCloseDelay,
             uiLayoutMode = uiLayoutMode,
             uiMobilePredictiveBack = uiMobilePredictiveBack,
+            uiMobileDarkMode = uiMobileDarkMode,
+            uiMobileMonetEnabled = uiMobileMonetEnabled,
+            uiMobileMonetKeyColor = uiMobileMonetKeyColor,
+            uiMobileMonetPaletteStyle = uiMobileMonetPaletteStyle,
+            uiMobileMonetColorSpec = uiMobileMonetColorSpec,
+            uiMobileSquircleEnabled = uiMobileSquircleEnabled,
+            uiMobileBlurEnabled = uiMobileBlurEnabled,
+            uiMobileScrollEndHaptic = uiMobileScrollEndHaptic,
             uiMobileChannelViewMode = uiMobileChannelViewMode,
             uiMobileRecentGroups = uiMobileRecentGroups,
             updateForceRemind = updateForceRemind,
@@ -1004,6 +1068,14 @@ object Configs {
         configs.uiScreenAutoCloseDelay?.let { uiScreenAutoCloseDelay = it }
         configs.uiLayoutMode?.let { uiLayoutMode = it }
         configs.uiMobilePredictiveBack?.let { uiMobilePredictiveBack = it }
+        configs.uiMobileDarkMode?.let { uiMobileDarkMode = it }
+        configs.uiMobileMonetEnabled?.let { uiMobileMonetEnabled = it }
+        configs.uiMobileMonetKeyColor?.let { uiMobileMonetKeyColor = it }
+        configs.uiMobileMonetPaletteStyle?.let { uiMobileMonetPaletteStyle = it }
+        configs.uiMobileMonetColorSpec?.let { uiMobileMonetColorSpec = it }
+        configs.uiMobileSquircleEnabled?.let { uiMobileSquircleEnabled = it }
+        configs.uiMobileBlurEnabled?.let { uiMobileBlurEnabled = it }
+        configs.uiMobileScrollEndHaptic?.let { uiMobileScrollEndHaptic = it }
         configs.uiMobileChannelViewMode?.let { uiMobileChannelViewMode = it }
         configs.uiMobileRecentGroups?.let { uiMobileRecentGroups = it }
         configs.updateForceRemind?.let { updateForceRemind = it }
@@ -1089,6 +1161,14 @@ object Configs {
         val uiScreenAutoCloseDelay: Long? = null,
         val uiLayoutMode: UiLayoutMode? = null,
         val uiMobilePredictiveBack: Boolean? = null,
+        val uiMobileDarkMode: MobileDarkMode? = null,
+        val uiMobileMonetEnabled: Boolean? = null,
+        val uiMobileMonetKeyColor: Int? = null,
+        val uiMobileMonetPaletteStyle: String? = null,
+        val uiMobileMonetColorSpec: String? = null,
+        val uiMobileSquircleEnabled: Boolean? = null,
+        val uiMobileBlurEnabled: Boolean? = null,
+        val uiMobileScrollEndHaptic: Boolean? = null,
         val uiMobileChannelViewMode: MobileChannelViewMode? = null,
         val uiMobileRecentGroups: List<String>? = null,
         val updateForceRemind: Boolean? = null,
@@ -1137,6 +1217,14 @@ object Configs {
             videoPlayerChannelDisplayModes = null,
             uiLayoutMode = null,
             uiMobilePredictiveBack = null,
+            uiMobileDarkMode = null,
+            uiMobileMonetEnabled = null,
+            uiMobileMonetKeyColor = null,
+            uiMobileMonetPaletteStyle = null,
+            uiMobileMonetColorSpec = null,
+            uiMobileSquircleEnabled = null,
+            uiMobileBlurEnabled = null,
+            uiMobileScrollEndHaptic = null,
             uiMobileChannelViewMode = null,
             uiMobileRecentGroups = null,
             iptvChannelLinePlayableHostList = null,

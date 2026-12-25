@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,24 +14,25 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.plus
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,17 +42,35 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.mlkit.nl.translate.TranslateLanguage
@@ -88,24 +108,66 @@ import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yogiczy.mytv.tv.ui.utils.rememberCanRequestPackageInstallsPermission
 import top.yogiczy.mytv.tv.ui.utils.rememberReadExternalStoragePermission
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.squircle.squircleClip
+import top.yukonga.miuix.kmp.theme.ColorSchemeMode
+import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.ThemeColorSpec
+import top.yukonga.miuix.kmp.theme.ThemeController
+import top.yukonga.miuix.kmp.theme.ThemePaletteStyle
+import top.yukonga.miuix.kmp.utils.overScrollVertical
+import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 internal enum class MobileSettingsSubPage(val title: String) {
+    THEME("主题设置"),
     SOURCE_ADVANCED("高级来源设置"),
     SUBTITLE_TRANSLATION("字幕翻译"),
     PLAYER_NETWORK("高级解码与网络"),
     CLOUD_SYNC("云同步"),
     LOGS("运行日志"),
+    DEBUG("调试选项"),
     PERMISSIONS_RESET("权限与重置"),
     ABOUT("关于流光 TV"),
+}
+
+private val LocalMobileSubPageBlurEnabled = compositionLocalOf { true }
+private val LocalMobileSubPageScrollEndHaptic = compositionLocalOf { true }
+
+private val MiuixBackChevronIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "MiuixBackChevron",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        path(
+            fill = null,
+            stroke = SolidColor(Color.White),
+            strokeLineWidth = 1.9f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        ) {
+            moveTo(15.2f, 4.5f)
+            lineTo(7.8f, 12f)
+            lineTo(15.2f, 19.5f)
+        }
+    }.build()
 }
 
 @Composable
@@ -115,35 +177,48 @@ internal fun MobileSettingsSubPageHost(
     onReload: () -> Unit,
     onBack: () -> Unit,
 ) {
-    when (page) {
-        MobileSettingsSubPage.SOURCE_ADVANCED -> MobileSourceAdvancedPage(
-            settingsViewModel = settingsViewModel,
-            onReload = onReload,
-            onBack = onBack,
-        )
-        MobileSettingsSubPage.SUBTITLE_TRANSLATION -> MobileSubtitleTranslationPage(
-            onBack = onBack,
-        )
-        MobileSettingsSubPage.PLAYER_NETWORK -> MobilePlayerNetworkPage(
-            settingsViewModel = settingsViewModel,
-            onBack = onBack,
-        )
-        MobileSettingsSubPage.CLOUD_SYNC -> MobileCloudSyncPage(
-            settingsViewModel = settingsViewModel,
-            onReload = onReload,
-            onBack = onBack,
-        )
-        MobileSettingsSubPage.LOGS -> MobileLogsPage(
-            onBack = onBack,
-        )
-        MobileSettingsSubPage.PERMISSIONS_RESET -> MobilePermissionsResetPage(
-            settingsViewModel = settingsViewModel,
-            onReload = onReload,
-            onBack = onBack,
-        )
-        MobileSettingsSubPage.ABOUT -> MobileAboutPage(
-            onBack = onBack,
-        )
+    CompositionLocalProvider(
+        LocalMobileSubPageBlurEnabled provides settingsViewModel.uiMobileBlurEnabled,
+        LocalMobileSubPageScrollEndHaptic provides settingsViewModel.uiMobileScrollEndHaptic,
+    ) {
+        when (page) {
+            MobileSettingsSubPage.THEME -> MobileThemePage(
+                settingsViewModel = settingsViewModel,
+                onBack = onBack,
+            )
+            MobileSettingsSubPage.SOURCE_ADVANCED -> MobileSourceAdvancedPage(
+                settingsViewModel = settingsViewModel,
+                onReload = onReload,
+                onBack = onBack,
+            )
+            MobileSettingsSubPage.SUBTITLE_TRANSLATION -> MobileSubtitleTranslationPage(
+                onBack = onBack,
+            )
+            MobileSettingsSubPage.PLAYER_NETWORK -> MobilePlayerNetworkPage(
+                settingsViewModel = settingsViewModel,
+                onBack = onBack,
+            )
+            MobileSettingsSubPage.CLOUD_SYNC -> MobileCloudSyncPage(
+                settingsViewModel = settingsViewModel,
+                onReload = onReload,
+                onBack = onBack,
+            )
+            MobileSettingsSubPage.LOGS -> MobileLogsPage(
+                onBack = onBack,
+            )
+            MobileSettingsSubPage.DEBUG -> MobileDebugPage(
+                settingsViewModel = settingsViewModel,
+                onBack = onBack,
+            )
+            MobileSettingsSubPage.PERMISSIONS_RESET -> MobilePermissionsResetPage(
+                settingsViewModel = settingsViewModel,
+                onReload = onReload,
+                onBack = onBack,
+            )
+            MobileSettingsSubPage.ABOUT -> MobileAboutPage(
+                onBack = onBack,
+            )
+        }
     }
 }
 
@@ -157,15 +232,19 @@ private fun MobileSettingsSubPageScaffold(
     content: LazyListScope.() -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
+    val blurEnabled = LocalMobileSubPageBlurEnabled.current
+    val scrollEndHaptic = LocalMobileSubPageScrollEndHaptic.current
+    val layoutDirection = LocalLayoutDirection.current
     val back = rememberMobileBackPreview(
         enabled = backEnabled,
         previewEnabled = backPreviewEnabled,
         onBack = onBack,
     )
-    val backdrop = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        rememberLayerBackdrop(backgroundColor = colors.background)
+    val backdrop = if (blurEnabled && isRuntimeShaderSupported()) {
+        rememberLayerBackdrop(backgroundColor = colors.surface)
     } else null
     val scene = remember(backdrop) { backdrop?.let(::MobileGlassScene) }
+    val scroll = MiuixScrollBehavior()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     CompositionLocalProvider(LocalMobileGlassScene provides scene) {
@@ -175,43 +254,61 @@ private fun MobileSettingsSubPageScaffold(
                 .mobileBackPreview(back)
                 .pointerInput(Unit) { /* Consume background touches over home tabs. */ },
         ) {
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
-                    .background(colors.background)
-                    .statusBarsPadding(),
-            ) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(start = 4.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回", tint = colors.onBackground)
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                topBar = {
+                    val navIcon: @Composable () -> Unit = {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                imageVector = MiuixBackChevronIcon,
+                                contentDescription = "返回",
+                                tint = colors.onSurface,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .graphicsLayer {
+                                        if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
+                                    },
+                            )
+                        }
                     }
-                    Text(
-                        text = title,
-                        modifier = Modifier.weight(1f).semantics { heading() },
-                        fontSize = 21.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    val barModifier = Modifier.semantics { heading() }
+                    if (backdrop != null) {
+                        GlassTopAppBar(
+                            title = title,
+                            modifier = barModifier,
+                            scrollBehavior = scroll,
+                            backdrop = backdrop,
+                            progressiveBlur = true,
+                            navigationIcon = navIcon,
+                        )
+                    } else {
+                        TopAppBar(
+                            title = title,
+                            modifier = barModifier,
+                            scrollBehavior = scroll,
+                            navigationIcon = navIcon,
+                        )
+                    }
+                },
+            ) { innerPadding ->
+                Box(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(if (scrollEndHaptic) Modifier.scrollEndHaptic() else Modifier)
+                            .overScrollVertical(onOffsetChanged = { scroll.state.overscrollOffset = it })
+                            .nestedScroll(scroll.nestedScrollConnection),
+                        overscrollEffect = null,
+                        contentPadding = innerPadding + PaddingValues(
+                            start = 12.dp,
+                            end = 12.dp,
+                            top = 12.dp,
+                            bottom = navBottom + 24.dp,
+                        ),
+                        content = content,
                     )
                 }
-
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = 12.dp,
-                        end = 12.dp,
-                        top = 4.dp,
-                        bottom = navBottom + 24.dp,
-                    ),
-                    content = content,
-                )
             }
             overlays()
         }
@@ -234,6 +331,377 @@ private fun LazyListScope.subPageGroup(
         }
         Card(modifier = Modifier.fillMaxWidth()) { content() }
     }
+}
+
+private val mobileMonetKeyColors: List<Pair<Int, String>> = listOf(
+    0xFF3482FF.toInt() to "蓝色 (Blue)",
+    0xFF36D167.toInt() to "绿色 (Green)",
+    0xFF7C4DFF.toInt() to "紫色 (Purple)",
+    0xFFFFB21D.toInt() to "黄色 (Yellow)",
+    0xFFFF5722.toInt() to "橙色 (Orange)",
+    0xFFE91E63.toInt() to "粉色 (Pink)",
+    0xFF00BCD4.toInt() to "青色 (Teal)",
+)
+
+private val mobileMonetPaletteOptions: List<Pair<ThemePaletteStyle, String>> = listOf(
+    ThemePaletteStyle.TonalSpot to "柔和色调 (TonalSpot)",
+    ThemePaletteStyle.Neutral to "自然中性 (Neutral)",
+    ThemePaletteStyle.Vibrant to "鲜艳活力 (Vibrant)",
+    ThemePaletteStyle.Expressive to "灵动表现 (Expressive)",
+    ThemePaletteStyle.Rainbow to "彩虹渐变 (Rainbow)",
+    ThemePaletteStyle.FruitSalad to "缤纷果盘 (FruitSalad)",
+    ThemePaletteStyle.Monochrome to "黑白单色 (Monochrome)",
+    ThemePaletteStyle.Fidelity to "忠实还原 (Fidelity)",
+    ThemePaletteStyle.Content to "纯粹内容 (Content)",
+    ThemePaletteStyle.Cmf to "CMF 风格 (Cmf)",
+)
+
+private val spec2025SupportedPaletteStyles = setOf(
+    ThemePaletteStyle.TonalSpot,
+    ThemePaletteStyle.Neutral,
+    ThemePaletteStyle.Vibrant,
+    ThemePaletteStyle.Expressive,
+)
+
+private val mobileMonetSpecOptions: List<Pair<ThemeColorSpec, String>> = listOf(
+    ThemeColorSpec.Spec2021 to "Spec2021",
+    ThemeColorSpec.Spec2025 to "Spec2025",
+)
+
+private val ThemeIllustrationGradientColors = listOf(Color(0xFF406EFF), Color(0xFF55B9FA))
+private val ThemeIllustrationLightPanelColor = Color.White.copy(alpha = 0.2f)
+private val ThemeIllustrationDarkPanelColor = Color.Black.copy(alpha = 0.2f)
+private val ThemeIllustrationLightLineColor = Color(0xFF285ABC).copy(alpha = 0.6f)
+private val ThemeIllustrationDarkLineColor = Color.White.copy(alpha = 0.35f)
+private val ThemeIllustrationRowTops = floatArrayOf(148f, 356f)
+private val ThemeIllustrationLineOffsets = floatArrayOf(52f, 100f)
+private val ThemeIllustrationLineWidths = floatArrayOf(460f, 312f)
+
+@Composable
+private fun MobileThemePage(
+    settingsViewModel: SettingsViewModel,
+    onBack: () -> Unit,
+) {
+    val systemDark = isSystemInDarkTheme()
+    val isMonet = settingsViewModel.uiMobileMonetEnabled
+    val isSystem = settingsViewModel.uiMobileDarkMode == Configs.MobileDarkMode.SYSTEM
+    val isDark = when (settingsViewModel.uiMobileDarkMode) {
+        Configs.MobileDarkMode.DARK -> true
+        Configs.MobileDarkMode.LIGHT -> false
+        Configs.MobileDarkMode.SYSTEM -> systemDark
+    }
+    val supportsSystemMonet = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val supportsRuntimeShader = isRuntimeShaderSupported()
+    val supportsPredictiveBack = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+    val isWideScreen = LocalConfiguration.current.screenWidthDp >= 600
+
+    val currentKeyColor = settingsViewModel.uiMobileMonetKeyColor
+    val keyColorItems = remember(supportsSystemMonet) {
+        val defaultLabel = if (supportsSystemMonet) "默认（系统壁纸）" else "默认"
+        listOf(0 to defaultLabel) + mobileMonetKeyColors
+    }
+    val selectedKeyColorIndex = keyColorItems
+        .indexOfFirst { it.first == currentKeyColor }
+        .let { if (it >= 0) it else 0 }
+    val resolvedPreviewKeyColor = when {
+        currentKeyColor != 0 -> Color(currentKeyColor)
+        supportsSystemMonet -> null
+        else -> Color(0xFF3482FF)
+    }
+
+    val currentStyle = remember(settingsViewModel.uiMobileMonetPaletteStyle) {
+        ThemePaletteStyle.entries.firstOrNull { it.name == settingsViewModel.uiMobileMonetPaletteStyle }
+            ?: ThemePaletteStyle.TonalSpot
+    }
+    val currentSpec = remember(settingsViewModel.uiMobileMonetColorSpec) {
+        ThemeColorSpec.entries.firstOrNull { it.name == settingsViewModel.uiMobileMonetColorSpec }
+            ?: ThemeColorSpec.Spec2021
+    }
+
+    LaunchedEffect(currentStyle) {
+        if (currentStyle != ThemePaletteStyle.Cmf &&
+            currentStyle !in spec2025SupportedPaletteStyles &&
+            settingsViewModel.uiMobileMonetColorSpec != ThemeColorSpec.Spec2021.name
+        ) {
+            settingsViewModel.uiMobileMonetColorSpec = ThemeColorSpec.Spec2021.name
+        }
+    }
+
+    MobileSettingsSubPageScaffold(
+        title = MobileSettingsSubPage.THEME.title,
+        onBack = onBack,
+    ) {
+        item(key = "themePreview") {
+            val lightPreviewColors = if (isMonet) {
+                rememberMonetPreviewColors(
+                    keyColor = resolvedPreviewKeyColor,
+                    spec = currentSpec,
+                    style = currentStyle,
+                    dark = false,
+                )
+            } else null
+            val darkPreviewColors = if (isMonet) {
+                rememberMonetPreviewColors(
+                    keyColor = resolvedPreviewKeyColor,
+                    spec = currentSpec,
+                    style = currentStyle,
+                    dark = true,
+                )
+            } else null
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp)
+                    .selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                ThemeModePreview(
+                    title = "浅色模式",
+                    dark = false,
+                    wide = isWideScreen,
+                    monetColors = lightPreviewColors,
+                    isSelected = !isDark,
+                    onClick = {
+                        settingsViewModel.uiMobileDarkMode = Configs.MobileDarkMode.LIGHT
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                ThemeModePreview(
+                    title = "深色模式",
+                    dark = true,
+                    wide = isWideScreen,
+                    monetColors = darkPreviewColors,
+                    isSelected = isDark,
+                    onClick = {
+                        settingsViewModel.uiMobileDarkMode = Configs.MobileDarkMode.DARK
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        item(key = "followSystem") {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                SwitchPreference(
+                    title = "跟随系统",
+                    checked = isSystem,
+                    onCheckedChange = { followSystem ->
+                        settingsViewModel.uiMobileDarkMode = when {
+                            followSystem -> Configs.MobileDarkMode.SYSTEM
+                            isDark -> Configs.MobileDarkMode.DARK
+                            else -> Configs.MobileDarkMode.LIGHT
+                        }
+                    },
+                )
+            }
+        }
+
+        subPageGroup("动态取色") {
+            SwitchPreference(
+                title = "Monet 动态取色",
+                checked = isMonet,
+                onCheckedChange = { enabled ->
+                    settingsViewModel.uiMobileMonetEnabled = enabled
+                },
+            )
+            if (isMonet) {
+                MobileGlassDropdown(
+                    title = "主题主色",
+                    items = keyColorItems.map { it.second },
+                    selectedIndex = selectedKeyColorIndex,
+                    onSelectedIndexChange = { idx ->
+                        settingsViewModel.uiMobileMonetKeyColor = keyColorItems[idx].first
+                    },
+                )
+                val showCustomPaletteControls = currentKeyColor != 0 || !supportsSystemMonet
+                if (showCustomPaletteControls) {
+                    val selectedPaletteIdx = mobileMonetPaletteOptions
+                        .indexOfFirst { it.first == currentStyle }
+                        .coerceAtLeast(0)
+                    MobileGlassDropdown(
+                        title = "调色板风格",
+                        items = mobileMonetPaletteOptions.map { it.second },
+                        selectedIndex = selectedPaletteIdx,
+                        onSelectedIndexChange = { idx ->
+                            settingsViewModel.uiMobileMonetPaletteStyle = mobileMonetPaletteOptions[idx].first.name
+                        },
+                    )
+
+                    val isCmf = currentStyle == ThemePaletteStyle.Cmf
+                    val isSpec2025Supported = currentStyle in spec2025SupportedPaletteStyles
+                    val (specItems, specIndex, specEnabled) = when {
+                        isCmf -> Triple(listOf("Spec2026"), 0, false)
+                        !isSpec2025Supported -> Triple(listOf("Spec2021"), 0, false)
+                        else -> Triple(
+                            mobileMonetSpecOptions.map { it.second },
+                            mobileMonetSpecOptions.indexOfFirst { it.first == currentSpec }.coerceAtLeast(0),
+                            true,
+                        )
+                    }
+                    MobileGlassDropdown(
+                        title = "色彩规范",
+                        items = specItems,
+                        selectedIndex = specIndex,
+                        enabled = specEnabled,
+                        onSelectedIndexChange = { idx ->
+                            if (specEnabled) {
+                                settingsViewModel.uiMobileMonetColorSpec = mobileMonetSpecOptions[idx].first.name
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
+        subPageGroup("外观与交互") {
+            if (supportsRuntimeShader) {
+                SwitchPreference(
+                    title = "平滑超椭圆圆角",
+                    checked = settingsViewModel.uiMobileSquircleEnabled,
+                    onCheckedChange = { settingsViewModel.uiMobileSquircleEnabled = it },
+                )
+                SwitchPreference(
+                    title = "启用毛玻璃模糊",
+                    checked = settingsViewModel.uiMobileBlurEnabled,
+                    onCheckedChange = { settingsViewModel.uiMobileBlurEnabled = it },
+                )
+            }
+            SwitchPreference(
+                title = "滚动触底震动反馈",
+                checked = settingsViewModel.uiMobileScrollEndHaptic,
+                onCheckedChange = { settingsViewModel.uiMobileScrollEndHaptic = it },
+            )
+            SwitchPreference(
+                title = "预测性返回",
+                summary = if (supportsPredictiveBack) {
+                    "启用预测性返回手势过渡动画"
+                } else {
+                    "需要 Android 14 或更高版本"
+                },
+                enabled = supportsPredictiveBack,
+                checked = supportsPredictiveBack && settingsViewModel.uiMobilePredictiveBack,
+                onCheckedChange = { settingsViewModel.uiMobilePredictiveBack = it },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ThemeModePreview(
+    title: String,
+    dark: Boolean,
+    wide: Boolean,
+    monetColors: Colors?,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier.semantics(mergeDescendants = true) {
+            role = Role.RadioButton
+            selected = isSelected
+        },
+        cornerRadius = 26.dp,
+        insideMargin = PaddingValues(vertical = 6.dp),
+        colors = CardDefaults.defaultColors(color = Color.Transparent),
+        onClick = onClick,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .squircleBorder(
+                    width = 3.dp,
+                    color = if (isSelected) MiuixTheme.colorScheme.primary else Color.Transparent,
+                    cornerRadius = 26.dp,
+                )
+                .padding(6.dp),
+        ) {
+            ThemeModeIllustration(dark = dark, wide = wide, monetColors = monetColors)
+        }
+        Text(
+            text = title,
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            color = if (isSelected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceSecondary,
+            style = MiuixTheme.textStyles.body2,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun ThemeModeIllustration(
+    dark: Boolean,
+    wide: Boolean,
+    monetColors: Colors?,
+    modifier: Modifier = Modifier,
+) {
+    Spacer(
+        modifier = modifier
+            .fillMaxWidth()
+            .aspectRatio(if (wide) 2f else 1f)
+            .squircleClip(20.dp)
+            .drawWithCache {
+                val bgBrush = if (monetColors == null) Brush.verticalGradient(ThemeIllustrationGradientColors) else null
+                val bgColor = monetColors?.background ?: Color.Unspecified
+                val defaultPanelColor = if (dark) ThemeIllustrationDarkPanelColor else ThemeIllustrationLightPanelColor
+                val defaultLineColor = if (dark) ThemeIllustrationDarkLineColor else ThemeIllustrationLightLineColor
+                val accentPanelColor = monetColors?.secondaryContainerVariant ?: defaultPanelColor
+                val accentLineColor = monetColors?.onSecondaryContainerVariant ?: defaultLineColor
+                val panelColor = monetColors?.surfaceContainer ?: defaultPanelColor
+                val lineColor = monetColors?.onSurfaceContainer ?: defaultLineColor
+                onDrawBehind {
+                    if (bgBrush != null) drawRect(brush = bgBrush) else drawRect(color = bgColor)
+                    val illustrationWidth = size.width * if (wide) 0.7f else 1f
+                    val start = (size.width - illustrationWidth) / 2f
+                    val unitX = illustrationWidth / 680f
+                    val unitY = size.height / 680f
+                    val cornerUnit = minOf(unitX, unitY)
+                    val panelSize = Size(584f * unitX, 176f * unitY)
+                    val panelCorner = CornerRadius(44f * cornerUnit)
+                    val lineCorner = CornerRadius(12f * cornerUnit)
+                    val lineX = start + 112f * unitX
+                    val lineH = 24f * unitY
+                    for (i in ThemeIllustrationRowTops.indices) {
+                        val top = ThemeIllustrationRowTops[i]
+                        val rowLineColor = if (i == 0) accentLineColor else lineColor
+                        drawRoundRect(
+                            color = if (i == 0) accentPanelColor else panelColor,
+                            topLeft = Offset(start + 48f * unitX, top * unitY),
+                            size = panelSize,
+                            cornerRadius = panelCorner,
+                        )
+                        for (j in ThemeIllustrationLineOffsets.indices) {
+                            drawRoundRect(
+                                color = rowLineColor,
+                                topLeft = Offset(lineX, (top + ThemeIllustrationLineOffsets[j]) * unitY),
+                                size = Size(ThemeIllustrationLineWidths[j] * unitX, lineH),
+                                cornerRadius = lineCorner,
+                            )
+                        }
+                    }
+                }
+            },
+    )
+}
+
+@Composable
+private fun rememberMonetPreviewColors(
+    keyColor: Color?,
+    spec: ThemeColorSpec,
+    style: ThemePaletteStyle,
+    dark: Boolean,
+): Colors {
+    val controller = remember(keyColor, spec, style, dark) {
+        ThemeController(
+            colorSchemeMode = if (dark) ColorSchemeMode.MonetDark else ColorSchemeMode.MonetLight,
+            keyColor = keyColor,
+            colorSpec = spec,
+            paletteStyle = style,
+        )
+    }
+    return controller.currentColors()
 }
 
 @Composable
@@ -1153,6 +1621,32 @@ private fun MobileLogsPage(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MobileDebugPage(
+    settingsViewModel: SettingsViewModel,
+    onBack: () -> Unit,
+) {
+    MobileSettingsSubPageScaffold(
+        title = MobileSettingsSubPage.DEBUG.title,
+        onBack = onBack,
+    ) {
+        subPageGroup("监控与诊断") {
+            SwitchPreference(
+                title = "显示 FPS 帧率浮窗",
+                summary = "在界面右上角叠加实时帧率与历史波动柱状图",
+                checked = settingsViewModel.debugShowFps,
+                onCheckedChange = { settingsViewModel.debugShowFps = it },
+            )
+            SwitchPreference(
+                title = "显示实时播放参数",
+                summary = "横屏全屏播放时在画面左上角叠加分辨率、码率、帧率与解码器信息",
+                checked = settingsViewModel.debugShowVideoPlayerMetadata,
+                onCheckedChange = { settingsViewModel.debugShowVideoPlayerMetadata = it },
+            )
         }
     }
 }

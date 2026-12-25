@@ -136,4 +136,35 @@ class MobileSettingsTabTest {
         compose.onNodeWithText("云同步服务商").assertIsDisplayed()
         compose.onNodeWithText("启动时自动拉取").assertIsDisplayed()
     }
+
+    @Test fun favoriteStartupSplitSeekStepsAndDebugSubPageAreAccessible() {
+        show(dark = true)
+        val list = compose.onNode(hasScrollToIndexAction())
+        list.performScrollToNode(hasText("启用频道收藏"))
+        compose.onNodeWithText("启用频道收藏").assertIsDisplayed()
+        list.performScrollToNode(hasText("打开直接进入直播"))
+        compose.onNodeWithText("打开直接进入直播").assertIsDisplayed()
+        list.performScrollToNode(hasText("快退步长"))
+        compose.onNodeWithText("快退步长").assertIsDisplayed()
+        compose.onNodeWithText("快进步长").assertIsDisplayed()
+        list.performScrollToNode(hasText("调试选项"))
+        compose.onNodeWithText("调试选项").assertIsDisplayed().performClick()
+        compose.onNodeWithText("显示 FPS 帧率浮窗").assertIsDisplayed()
+        compose.onNodeWithText("显示实时播放参数").assertIsDisplayed()
+    }
+
+    @Test fun themeSubPageHostsDarkModeMonetAndPredictiveBack() {
+        show(dark = true)
+        val list = compose.onNode(hasScrollToIndexAction())
+        list.performScrollToNode(hasText("主题设置"))
+        compose.onNodeWithText("主题设置").assertIsDisplayed().performClick()
+        compose.onNodeWithText("浅色模式").assertIsDisplayed()
+        compose.onNodeWithText("深色模式").assertIsDisplayed()
+        compose.onNodeWithText("跟随系统").assertIsDisplayed()
+        compose.onNodeWithText("Monet 动态取色").assertIsDisplayed()
+        val subList = compose.onAllNodes(hasScrollToIndexAction())[1]
+        subList.performScrollToNode(hasText("预测性返回"))
+        compose.onNodeWithText("滚动触底震动反馈").assertIsDisplayed()
+        compose.onNodeWithText("预测性返回").assertIsDisplayed()
+    }
 }

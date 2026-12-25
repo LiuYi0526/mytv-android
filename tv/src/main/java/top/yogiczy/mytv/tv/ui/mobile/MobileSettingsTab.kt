@@ -81,6 +81,7 @@ import top.yogiczy.mytv.core.util.utils.humanizeBytes
 import top.yogiczy.mytv.tv.BuildConfig
 import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.material.SnackbarType
+import top.yogiczy.mytv.tv.ui.screen.Screens
 import top.yogiczy.mytv.tv.ui.screen.components.LAN_SERVER_UNAVAILABLE
 import top.yogiczy.mytv.tv.ui.screen.components.Qrcode
 import top.yogiczy.mytv.tv.ui.screen.components.rememberLanServerUrl
@@ -108,6 +109,7 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
+import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 private fun LazyListScope.settingsGroup(
     title: String? = null,
@@ -140,12 +142,14 @@ internal fun MobileSettingValue(value: String) {
 @Composable
 private fun SettingsScaffold(
     bottomContentPadding: Dp,
+    blurEnabled: Boolean,
+    scrollEndHaptic: Boolean,
     content: LazyListScope.() -> Unit,
 ) {
     val scroll = MiuixScrollBehavior()
     val version = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
     // Only record the list. The navigation backdrop also contains the top bar itself.
-    val backdrop = if (isRuntimeShaderSupported()) {
+    val backdrop = if (blurEnabled && isRuntimeShaderSupported()) {
         rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
     } else null
 
@@ -171,6 +175,7 @@ private fun SettingsScaffold(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(if (scrollEndHaptic) Modifier.scrollEndHaptic() else Modifier)
                     .overScrollVertical(onOffsetChanged = { scroll.state.overscrollOffset = it })
                     .nestedScroll(scroll.nestedScrollConnection),
                 overscrollEffect = null,
@@ -201,10 +206,16 @@ internal fun MobileSettingsTab(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val parentScene = LocalMobileGlassScene.current
-    val fallbackBackdrop = if (parentScene == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    val fallbackBackdrop = if (
+        parentScene == null &&
+        settingsViewModel.uiMobileBlurEnabled &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    ) {
         rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
     } else null
-    val effectiveScene = parentScene ?: remember(fallbackBackdrop) { fallbackBackdrop?.let(::MobileGlassScene) }
+    val effectiveScene = if (settingsViewModel.uiMobileBlurEnabled) {
+        parentScene ?: remember(fallbackBackdrop) { fallbackBackdrop?.let(::MobileGlassScene) }
+    } else null
     var localSubPage by rememberSaveable { mutableStateOf<MobileSettingsSubPage?>(null) }
     val openSubPage: (MobileSettingsSubPage) -> Unit = { page ->
         if (onOpenSubPage != null) onOpenSubPage(page) else localSubPage = page
@@ -238,7 +249,11 @@ internal fun MobileSettingsTab(
             .fillMaxSize()
             .then(if (fallbackBackdrop != null) Modifier.layerBackdrop(fallbackBackdrop) else Modifier),
     ) {
-        SettingsScaffold(bottomContentPadding) {
+        SettingsScaffold(
+            bottomContentPadding = bottomContentPadding,
+            blurEnabled = settingsViewModel.uiMobileBlurEnabled,
+            scrollEndHaptic = settingsViewModel.uiMobileScrollEndHaptic,
+        ) {
             settingsGroup("界面与显示") {
                 val layoutModes = UiLayoutMode.entries
                 MobileGlassDropdown(
@@ -249,13 +264,20 @@ internal fun MobileSettingsTab(
                         settingsViewModel.uiLayoutMode = layoutModes[idx]
                     },
                 )
-                val supportsPredictiveBack = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+                val themeSummary = buildString {
+                    append(settingsViewModel.uiMobileDarkMode.shortLabel)
+                    if (settingsViewModel.uiMobileMonetEnabled) append(" · Monet")
+                }
+                ArrowPreference(
+                    title = "主题设置",
+                    summary = "深浅色模式、Monet 动态取色与外观交互",
+                    endActions = { MobileSettingValue(themeSummary) },
+                    onClick = { openSubPage(MobileSettingsSubPage.THEME) },
+                )
                 SwitchPreference(
-                    title = "预测性返回",
-                    summary = if (supportsPredictiveBack) null else "需要 Android 14 或更高版本",
-                    enabled = supportsPredictiveBack,
-                    checked = supportsPredictiveBack && settingsViewModel.uiMobilePredictiveBack,
-                    onCheckedChange = { settingsViewModel.uiMobilePredictiveBack = it },
+                    title = "启用频道收藏",
+                    checked = settingsViewModel.iptvChannelFavoriteEnable,
+                    onCheckedChange = { settingsViewModel.iptvChannelFavoriteEnable = it },
                 )
                 SwitchPreference(
                     title = "显示频道台标",
@@ -343,6 +365,15 @@ internal fun MobileSettingsTab(
                     },
                 )
                 SwitchPreference(
+                    title = "打开直接进入直播",
+                    summary = "启动应用后自动续播上次观看的频道",
+                    checked = settingsViewModel.appStartupScreen == Screens.Live.name,
+                    onCheckedChange = { enabled ->
+                        settingsViewModel.appStartupScreen =
+                            if (enabled) Screens.Live.name else Screens.Dashboard.name
+                    },
+                )
+                SwitchPreference(
                     title = "返回桌面自动进入画中画",
                     checked = settingsViewModel.appPipEnable,
                     onCheckedChange = { settingsViewModel.appPipEnable = it },
@@ -354,13 +385,23 @@ internal fun MobileSettingsTab(
                 }
                 val currentSteps = settingsViewModel.videoPlayerSeekSteps
                 MobileGlassDropdown(
-                    title = "快退和快进步长",
+                    title = "快退步长",
+                    items = stepLabels,
+                    selectedIndex = stepOptions.indexOf(currentSteps.buttonRewindSeconds).coerceAtLeast(0),
+                    onSelectedIndexChange = { idx ->
+                        val sec = stepOptions[idx]
+                        settingsViewModel.videoPlayerSeekSteps = currentSteps.copy(
+                            buttonRewindSeconds = sec,
+                        ).validated()
+                    },
+                )
+                MobileGlassDropdown(
+                    title = "快进步长",
                     items = stepLabels,
                     selectedIndex = stepOptions.indexOf(currentSteps.buttonForwardSeconds).coerceAtLeast(0),
                     onSelectedIndexChange = { idx ->
                         val sec = stepOptions[idx]
                         settingsViewModel.videoPlayerSeekSteps = currentSteps.copy(
-                            buttonRewindSeconds = sec,
                             buttonForwardSeconds = sec,
                         ).validated()
                     },
@@ -421,6 +462,11 @@ internal fun MobileSettingsTab(
                         MobileSettingValue(if (count == 0) "暂无" else "$count 条")
                     },
                     onClick = { openSubPage(MobileSettingsSubPage.LOGS) },
+                )
+                ArrowPreference(
+                    title = "调试选项",
+                    summary = "帧率监控浮窗与播放器实时参数叠加",
+                    onClick = { openSubPage(MobileSettingsSubPage.DEBUG) },
                 )
                 ArrowPreference(
                     title = "权限与重置",

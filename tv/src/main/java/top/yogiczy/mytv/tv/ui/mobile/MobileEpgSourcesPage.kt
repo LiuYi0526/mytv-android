@@ -168,7 +168,7 @@ internal fun MobileEpgSourcesPage(
         onBack = ::backOrFinish,
     )
     val colors = MiuixTheme.colorScheme
-    val backdrop = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    val backdrop = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && settings.uiMobileBlurEnabled) {
         rememberLayerBackdrop(backgroundColor = colors.background)
     } else null
     val scene = remember(backdrop) { backdrop?.let(::MobileGlassScene) }

@@ -198,6 +198,7 @@ internal fun MobileGlassDropdown(
     title: String,
     items: List<String>,
     selectedIndex: Int,
+    enabled: Boolean = true,
     summary: String? = null,
     onSelectedIndexChange: (Int) -> Unit,
 ) {
@@ -208,13 +209,13 @@ internal fun MobileGlassDropdown(
     var expanded by remember { mutableStateOf(false) }
     var pendingSelection by remember { mutableStateOf<Int?>(null) }
     val select by rememberUpdatedState(onSelectedIndexChange)
-    val enabled = items.isNotEmpty()
+    val isEnabled = enabled && items.isNotEmpty()
     val selectedValue = items.getOrNull(selectedIndex)
     val colors = MiuixTheme.colorScheme
-    val actionColor = if (enabled) colors.onSurfaceVariantActions else colors.disabledOnSecondaryVariant
+    val actionColor = if (isEnabled) colors.onSurfaceVariantActions else colors.disabledOnSecondaryVariant
 
-    LaunchedEffect(enabled) {
-        if (!enabled) expanded = false
+    LaunchedEffect(isEnabled) {
+        if (!isEnabled) expanded = false
     }
     // A selection can replace the player or the entire screen. Apply it after the popup closes.
     LaunchedEffect(mounted.value, pendingSelection) {
@@ -245,7 +246,7 @@ internal fun MobileGlassDropdown(
             }
         },
         role = Role.DropdownList,
-        enabled = enabled,
+        enabled = isEnabled,
         holdDownState = mounted.value,
     )
 
