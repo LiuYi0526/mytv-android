@@ -54,6 +54,7 @@ import kotlinx.coroutines.launch
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.media.PlaybackControllerTimeline
 import top.yogiczy.mytv.core.data.utils.DeviceTilt
+import top.yogiczy.mytv.core.data.utils.Logger
 import top.yogiczy.mytv.core.data.utils.UiLayoutMode
 import top.yogiczy.mytv.core.data.utils.classifySensorDegrees
 import top.yogiczy.mytv.core.data.utils.resolveAutoFullscreenTarget
@@ -99,6 +100,13 @@ class MainActivity : ComponentActivity() {
     internal var playbackInPictureInPicture by mutableStateOf(false)
         private set
     private var playbackActivityStarted by mutableStateOf(false)
+    private val pipLog = Logger.create("PlaybackPiP")
+    private val supportsPip by lazy {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+    }
+    private var screenLocked by mutableStateOf(true)
+    private var autoPipRegistered = false
     private var lockScreenPlayback by mutableStateOf<ChannelPlaybackControls?>(null)
     private var backgroundAudioPlayback by mutableStateOf<ChannelPlaybackControls?>(null)
     private val backgroundPlayback get() = backgroundAudioPlayback ?: lockScreenPlayback
@@ -119,7 +127,8 @@ class MainActivity : ComponentActivity() {
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (lockScreenPlayback == null) return
+            screenLocked = intent.action == Intent.ACTION_SCREEN_OFF || isDeviceLocked()
+            if (lockScreenPlayback == null || intent.action == Intent.ACTION_SCREEN_OFF) return
             lifecycleScope.launch {
                 // Let the returning activity resume before handling an unlock to the launcher.
                 delay(250)
@@ -180,6 +189,7 @@ class MainActivity : ComponentActivity() {
             this,
             screenReceiver,
             IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_SCREEN_ON)
                 addAction(Intent.ACTION_USER_PRESENT)
             },
@@ -187,18 +197,6 @@ class MainActivity : ComponentActivity() {
             ContextCompat.RECEIVER_EXPORTED,
         )
         observeSystemMediaControls()
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            lifecycleScope.launch {
-                snapshotFlow {
-                    if (playbackInPictureInPicture) channelPlaybackControls?.player?.playRequested else null
-                }.collect { playRequested ->
-                    if (playRequested != null && isInPictureInPictureMode) {
-                        setPictureInPictureParams(pictureInPictureParams(playRequested))
-                    }
-                }
-            }
-        }
 
         lifecycleScope.launch {
             timingCloseViewModel.status.collect { status ->
@@ -208,6 +206,20 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val settingsViewModel = settingsVM
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && supportsPip) {
+                LaunchedEffect(settingsViewModel) {
+                    // Publish while foregrounded, before the launcher starts the swipe-to-home animation.
+                    snapshotFlow {
+                        val state = pipState(settingsViewModel.appPipEnable, screenLocked)
+                        val auto = state.autoEnter(Build.VERSION.SDK_INT)
+                        auto to (if (auto || playbackInPictureInPicture) state.playRequested else null)
+                    }.collect { (auto, playing) ->
+                        if (autoPipRegistered || auto || playing != null) {
+                            updatePictureInPicture(auto, playing == true)
+                        }
+                    }
+                }
+            }
             val useMobilePortrait = shouldUseMobilePortrait(settingsViewModel.uiLayoutMode)
             var mobileFullscreen by rememberSaveable { mutableStateOf(false) }
             var mobileAutoRotateAllowed by remember { mutableStateOf(false) }
@@ -433,11 +445,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        screenLocked = isDeviceLocked()
         playbackActivityStarted = true
     }
 
     override fun onResume() {
         super.onResume()
+        screenLocked = isDeviceLocked()
         backgroundAudioPlayback = null
         lockScreenPlayback = null
         val paused = pausedInBackground
@@ -447,6 +461,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         val playback = channelPlaybackControls
+        if (playback != null && supportsPip && Configs.appPipEnable) {
+            pipLog.i("onStop inPip=$playbackInPictureInPicture auto=$autoPipRegistered locked=${isDeviceLocked()}")
+        }
         val keepBackgroundAudio = !isFinishing && playback != null &&
             backgroundAudioPlayback === playback && playback.isCurrentDestination()
         if (!keepBackgroundAudio) backgroundAudioPlayback = null
@@ -488,25 +505,46 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    private fun pipState(enabled: Boolean, locked: Boolean): PlaybackPip {
+        val playback = channelPlaybackControls
+        val player = playback?.player
+        return PlaybackPip(
+            enabled = enabled,
+            onPlayer = playback?.isCurrentDestination?.invoke() == true,
+            playerReady = player?.canEnterPictureInPicture == true,
+            locked = locked,
+            background = !playbackActivityStarted || backgroundPlayback != null,
+            playRequested = player?.playRequested == true,
+        )
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun updatePictureInPicture(auto: Boolean, playing: Boolean) {
+        try {
+            setPictureInPictureParams(pictureInPictureParams(playing, auto))
+            if (autoPipRegistered != auto) pipLog.i("自动进入=$auto")
+            autoPipRegistered = auto
+        } catch (e: RuntimeException) {
+            pipLog.w("更新画中画参数失败 auto=$auto", e)
+        }
+    }
+
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-
-        val playback = channelPlaybackControls ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            Configs.appPipEnable &&
-            backgroundAudioPlayback == null &&
-            playback.isCurrentDestination() &&
-            playback.player.canEnterPictureInPicture &&
-            !isDeviceLocked() &&
-            !isInPictureInPictureMode &&
-            packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
-        ) {
-            enterPictureInPictureMode(pictureInPictureParams(playback.player.playRequested))
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !supportsPip || isFinishing) return
+        val state = pipState(Configs.appPipEnable, isDeviceLocked())
+        if (channelPlaybackControls != null) pipLog.i("离开播放页 auto=$autoPipRegistered $state")
+        if (!state.enterOnLeave(Build.VERSION.SDK_INT, autoPipRegistered, isInPictureInPictureMode)) return
+        try {
+            val entered = enterPictureInPictureMode(pictureInPictureParams(state.playRequested, false))
+            pipLog.i("手动请求画中画结果=$entered")
+        } catch (e: RuntimeException) {
+            pipLog.w("请求画中画失败", e)
         }
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
-    private fun pictureInPictureParams(playRequested: Boolean): PictureInPictureParams {
+    private fun pictureInPictureParams(playRequested: Boolean, auto: Boolean): PictureInPictureParams {
         val actions = listOf(
             MediaPlaybackAction.BACKGROUND_AUDIO,
             MediaPlaybackAction.forPlayback(playRequested),
@@ -517,6 +555,9 @@ class MainActivity : ComponentActivity() {
         return PictureInPictureParams.Builder()
             .setAspectRatio(Rational(16, 9))
             .setActions(actions)
+            .apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setAutoEnterEnabled(auto)
+            }
             .build()
     }
 
@@ -560,6 +601,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        pipLog.i("画中画状态=$isInPictureInPictureMode auto=$autoPipRegistered")
         playbackInPictureInPicture = isInPictureInPictureMode
     }
 }

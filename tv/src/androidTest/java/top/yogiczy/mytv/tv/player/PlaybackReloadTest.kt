@@ -58,6 +58,27 @@ class PlaybackReloadTest {
         }
     }
 
+    @Test fun pipRequiresRenderedVideoAndResetsWhenChangingLines() = isolated { _, player, engine, _ ->
+        player.initialize()
+        player.prepare(line)
+        assertFalse(player.canEnterPictureInPicture)
+        engine.renderFrame()
+        assertTrue(player.canEnterPictureInPicture)
+        player.isPlaying = false
+        player.isBuffering = true
+        assertTrue(player.canEnterPictureInPicture)
+        player.pause()
+        assertFalse(player.canEnterPictureInPicture)
+        player.play()
+        assertTrue(player.canEnterPictureInPicture)
+        player.prepare(line.copy(url = "https://example.invalid/second"))
+        assertFalse(player.canEnterPictureInPicture)
+        engine.renderFrame()
+        player.stop()
+        assertFalse(player.canEnterPictureInPicture)
+        player.release()
+    }
+
     @Test fun automaticModeKeepsNativeSeekInsideTheLoadedWindow() = isolated { state, _, engine, _ ->
         state.changeCurrentChannel(channel, 0, programme)
         val prepares = engine.prepares
@@ -314,6 +335,7 @@ class PlaybackReloadTest {
         var pauses = 0
         var absolute = true
         override val positionIsAbsolute get() = absolute
+        fun renderFrame() = triggerFirstFrame()
         override fun canSeekTo(position: Long) = seekable
         override fun prepare(line: ChannelLine) { this.line = line; prepares++ }
         override fun prepare(line: ChannelLine, playbackRange: PlaybackRange?) {
