@@ -52,6 +52,8 @@ fun ChannelLineItem(
     lineProvider: () -> ChannelLine = { ChannelLine() },
     lineIdxProvider: () -> Int = { 0 },
     isSelectedProvider: () -> Boolean = { false },
+    badges: List<String> = emptyList(),
+    onDetails: () -> Unit = {},
     onSelected: () -> Unit = {},
 ) {
     val line = lineProvider()
@@ -63,7 +65,7 @@ fun ChannelLineItem(
     ListItem(
         modifier = modifier
             .ifElse(isSelected, Modifier.focusOnLaunchedSaveable())
-            .handleKeyEvents(onSelect = onSelected),
+            .handleKeyEvents(onSelect = onSelected, onLongSelect = onDetails),
         selected = false,
         onClick = {},
         headlineContent = { Text(line.name?.takeIf { it.isNotBlank() } ?: "线路${lineIdx + 1}", maxLines = 1) },
@@ -97,7 +99,15 @@ fun ChannelLineItem(
                 }
             }
         },
-        supportingContent = { Text(line.displayUrl, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = {
+            Column {
+                if (badges.isNotEmpty()) {
+                    Text(badges.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface)
+                }
+                Text(line.displayUrl, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        },
         trailingContent = {
             RadioButton(selected = isSelected, onClick = {})
         },

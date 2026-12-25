@@ -64,6 +64,10 @@ abstract class VideoPlayer(
 
     internal open fun realtimeStats(): RealtimeStats = RealtimeStats()
 
+    internal open fun lineSnapshot() = trackSnapshot(
+        metadata.video, metadata.audio, emptyList(), emptyList(), metadata.subtitleTracks, realtimeStats(), null,
+    )
+
     open fun stop() {
         cancelPlaybackMonitoring()
         currentPosition = 0L

@@ -109,6 +109,10 @@ import top.yogiczy.mytv.core.data.utils.lockPlayerDragAxis
 import top.yogiczy.mytv.tv.ui.material.Visibility
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screen.timingclose.LocalTimingCloseViewModel
+import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
+import top.yogiczy.mytv.tv.ui.screensold.channelline.LinePlaybackCache
+import top.yogiczy.mytv.tv.ui.screensold.channelline.lineCacheKey
+import top.yogiczy.mytv.tv.ui.screensold.channelline.lineDetails
 import top.yogiczy.mytv.tv.ui.screensold.channelline.components.LineProbeStatus
 import top.yogiczy.mytv.tv.ui.screensold.channelline.components.rememberProbeStatus
 import top.yogiczy.mytv.tv.ui.screensold.main.components.MainContentState
@@ -392,6 +396,8 @@ internal fun MobilePlayerSection(
     if (!inPictureInPicture) {
         MobileLineSelectSheet(
             show = showLineSheet,
+            source = settingsViewModel.iptvSourceCurrent,
+            player = videoPlayerState,
             channel = channel,
             currentLineIdx = mainContentState.currentChannelLineIdx,
             probeEnabled = settingsViewModel.videoPlayerLineProbeEnabled,
@@ -1211,6 +1217,8 @@ private fun PlayerPillTag(
 
 @Composable
 private fun MobileLineSelectSheet(
+    source: IptvSource,
+    player: VideoPlayerState,
     show: androidx.compose.runtime.MutableState<Boolean>,
     channel: Channel,
     currentLineIdx: Int,
@@ -1227,6 +1235,8 @@ private fun MobileLineSelectSheet(
     ) { headerPadding ->
         if (show.value) {
             MobilePlaybackLines(
+                source = source,
+                player = player,
                 channel = channel,
                 currentLineIdx = currentLineIdx,
                 probeEnabled = probeEnabled,
@@ -1241,6 +1251,8 @@ private fun MobileLineSelectSheet(
 
 @Composable
 internal fun MobilePlaybackLines(
+    source: IptvSource,
+    player: VideoPlayerState?,
     channel: Channel,
     currentLineIdx: Int,
     probeEnabled: Boolean,
@@ -1249,6 +1261,8 @@ internal fun MobilePlaybackLines(
     state: LazyListState = rememberLazyListState(),
     contentPadding: PaddingValues = PaddingValues(0.dp),
 ) {
+    val records by LinePlaybackCache.shared.records.collectAsState()
+    var detailsIndex by remember(channel.lineList, source) { mutableIntStateOf(-1) }
     LazyColumn(
         state = state,
         modifier = modifier.fillMaxWidth(),
@@ -1266,6 +1280,7 @@ internal fun MobilePlaybackLines(
                 modifier = Modifier.fillMaxWidth(),
                 insideMargin = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                 onClick = { onSelectLine(idx) },
+                onLongPress = { detailsIndex = idx },
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1279,6 +1294,7 @@ internal fun MobilePlaybackLines(
                         ) {
                             Text(
                                 text = line.name?.takeIf { it.isNotBlank() } ?: "线路 ${idx + 1}",
+                                modifier = Modifier.weight(1f, fill = false),
                                 fontSize = 14.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 color = if (isSelected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
@@ -1302,6 +1318,16 @@ internal fun MobilePlaybackLines(
                                 }
                             }
                         }
+                        val badges = records[remember(source, line) { source.lineCacheKey(line) }]?.badges.orEmpty()
+                        if (badges.isNotEmpty()) {
+                            Text(
+                                text = badges.joinToString(" · "),
+                                modifier = Modifier.padding(top = 3.dp),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MiuixTheme.colorScheme.onSurface,
+                            )
+                        }
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = line.displayUrl,
@@ -1318,6 +1344,15 @@ internal fun MobilePlaybackLines(
             }
         }
     }
+    val selected = channel.lineList.getOrNull(detailsIndex)
+    var reveal by remember(selected) { mutableStateOf(false) }
+    val key = remember(source, selected) { selected?.let(source::lineCacheKey) }
+    val groups = if (selected != null && key != null) {
+        lineDetails(selected, detailsIndex, source, records[key], player?.takeIf {
+            detailsIndex == currentLineIdx && it.activeLineKey == key
+        }?.metadata, reveal)
+    } else emptyList()
+    MobileLineDetailsSheet(groups, reveal, { reveal = !reveal }, { detailsIndex = -1 })
 }
 
 @Composable

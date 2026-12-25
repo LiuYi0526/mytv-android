@@ -105,6 +105,7 @@ class Media3VideoPlayer(
     private var textureView: TextureView? = null
 
     private var currentChannelLine = ChannelLine()
+    private var lineFormat: String? = null
     private var playbackAddressRequestId = 0L
     private var playbackCookies = PlaybackCookieJar()
     private var redirectHeaders = HttpRedirectHeaders()
@@ -463,6 +464,13 @@ class Media3VideoPlayer(
         val playableUrl = currentChannelLine.playableUrl
         val uri = Uri.parse(HttpBasicAuth.parse(playableUrl)?.url?.toString() ?: playableUrl)
         val resolvedContentType = Media3ContentType.resolve(uri, currentChannelLine.manifestType, contentType)
+        lineFormat = when (resolvedContentType) {
+            C.CONTENT_TYPE_HLS -> "HLS"
+            C.CONTENT_TYPE_DASH -> "DASH"
+            C.CONTENT_TYPE_RTSP -> "RTSP"
+            C.CONTENT_TYPE_SS -> "SmoothStreaming"
+            else -> null
+        }
         val addressRequestId = ++playbackAddressRequestId
         val entryHttpUrl = uri.toString().substringBefore('#').toHttpUrlOrNull()
         val entryHeaders = currentChannelLine.diagnosticHeaders(
@@ -1112,6 +1120,30 @@ class Media3VideoPlayer(
 
     private fun Tracks.Group.canAdaptVideo() = type == C.TRACK_TYPE_VIDEO && isAdaptiveSupported &&
         (0 until length).count { isTrackSupported(it) && getTrackFormat(it).bitrate > 0 } >= 2
+
+    internal override fun lineSnapshot(): top.yogiczy.mytv.tv.ui.screensold.channelline.LineSnapshot? {
+        val videos = mutableListOf<PlayableVideo>()
+        val audios = mutableListOf<PlayableAudio>()
+        val schemes = linkedSetOf<String>()
+        for (group in videoPlayer.currentTracks.groups) {
+            if (group.type != C.TRACK_TYPE_VIDEO && group.type != C.TRACK_TYPE_AUDIO) continue
+            for (index in 0 until group.length) {
+                if (!group.isTrackSupported(index)) continue
+                val format = group.getTrackFormat(index)
+                val default = format.selectionFlags and C.SELECTION_FLAG_DEFAULT != 0
+                format.drmInitData?.schemeType?.uppercase()?.takeIf {
+                    it in setOf("CENC", "CBCS", "CENS", "CBC1")
+                }?.let(schemes::add)
+                if (group.type == C.TRACK_TYPE_VIDEO) videos.add(PlayableVideo(format.toVideoMetadata(), default))
+                else audios.add(PlayableAudio(format.toAudioMetadata(), default))
+            }
+        }
+        return trackSnapshot(
+            videoPlayer.videoFormat?.toVideoMetadata(), videoPlayer.audioFormat?.toAudioMetadata(),
+            videos, audios, metadata.subtitleTracks.filter { it.selectionKey != null },
+            realtimeStats(), metadata.videoTrackMode, lineFormat, schemes.joinToString(" / ").ifBlank { null },
+        )
+    }
 
     private fun Format.audioKey() = AudioTrackKey(
         language, label, sampleMimeType, roleFlags, channelCount, sampleRate, bitrate, subtitleLineId,

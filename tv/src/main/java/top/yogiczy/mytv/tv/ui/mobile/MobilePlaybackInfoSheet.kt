@@ -1,11 +1,8 @@
 package top.yogiczy.mytv.tv.ui.mobile
 
-import android.content.ClipData
-import android.content.ClipDescription
-import android.content.ClipboardManager
-import android.os.Build
-import android.os.PersistableBundle
-import android.widget.Toast
+import top.yogiczy.mytv.tv.ui.screensold.channelline.copyPlaybackAddress
+import androidx.compose.foundation.clickable
+import top.yogiczy.mytv.tv.ui.screensold.channelline.LineDetailGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -132,6 +129,44 @@ internal fun MobilePlaybackInfoSheet(
 }
 
 @Composable
+internal fun MobileLineDetailsSheet(
+    groups: List<LineDetailGroup>,
+    revealed: Boolean,
+    onToggle: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scroll = rememberScrollState()
+    androidx.compose.runtime.LaunchedEffect(groups.isNotEmpty()) {
+        if (groups.isNotEmpty()) scroll.scrollTo(0)
+    }
+    val maxHeight = LocalConfiguration.current.screenHeightDp.dp * .76f
+    MobileGlassBottomSheet(
+        show = groups.isNotEmpty(),
+        title = "线路详情",
+        onDismissRequest = onDismiss,
+        progressiveBlur = true,
+        scrollOffset = { scroll.value.toFloat() },
+    ) { headerPadding ->
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = maxHeight)
+                .verticalScroll(scroll).mobileSheetScrollPadding(headerPadding),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            groups.forEach { group ->
+                PlaybackInfoGroup(group.title, group.rows, group.addresses)
+                if (group.rows.any { it.first == "license_key" }) {
+                    Text(
+                        if (revealed) "隐藏密钥" else "显示密钥",
+                        modifier = Modifier.clickable(onClick = onToggle).padding(12.dp),
+                        color = MiuixTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun PlaybackInfoBadge(text: String) {
     GlassCard(
         cornerRadius = 6.dp,
@@ -190,18 +225,7 @@ private fun PlaybackInfoGroup(title: String, rows: List<Pair<String, String>>, s
 private fun CopyablePlaybackAddress(label: String, address: String) {
     val context = LocalContext.current
     val colors = MiuixTheme.colorScheme
-    fun copyAddress(): Boolean {
-        val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return false
-        val clip = ClipData.newPlainText(label, address)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            clip.description.extras = PersistableBundle().apply {
-                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
-            }
-        }
-        clipboard.setPrimaryClip(clip)
-        Toast.makeText(context, "已复制$label", Toast.LENGTH_SHORT).show()
-        return true
-    }
+    fun copyAddress() = copyPlaybackAddress(context, label, address)
 
     Column(
         Modifier.fillMaxWidth()

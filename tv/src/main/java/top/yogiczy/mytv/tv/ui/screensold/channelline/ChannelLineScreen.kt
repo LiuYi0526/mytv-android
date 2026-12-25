@@ -1,6 +1,8 @@
 package top.yogiczy.mytv.tv.ui.screensold.channelline
 
 import androidx.compose.foundation.layout.width
+import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
@@ -19,6 +21,8 @@ import top.yogiczy.mytv.tv.ui.utils.backHandler
 @Composable
 fun ChannelLineScreen(
     modifier: Modifier = Modifier,
+    source: IptvSource = IptvSource(),
+    player: VideoPlayerState? = null,
     channelProvider: () -> Channel = { Channel() },
     currentLineProvider: () -> ChannelLine = { ChannelLine() },
     onLineSelected: (ChannelLine) -> Unit = {},
@@ -33,7 +37,9 @@ fun ChannelLineScreen(
         header = { Text("多线路") },
     ) {
         ChannelLineItemList(
-            modifier = Modifier.width(268.dp),
+            modifier = Modifier.width(320.dp),
+            source = source,
+            player = player,
             lineListProvider = { channelProvider().lineList },
             currentLineProvider = currentLineProvider,
             onSelected = onLineSelected,

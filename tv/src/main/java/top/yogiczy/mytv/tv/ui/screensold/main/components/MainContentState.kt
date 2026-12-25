@@ -26,6 +26,7 @@ import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLineList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelMediaTracks
+import top.yogiczy.mytv.tv.ui.screensold.channelline.lineCacheKey
 import top.yogiczy.mytv.core.data.entities.channel.ChannelSubtitleSelection
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.Media3VideoPlayer
 import top.yogiczy.mytv.core.data.entities.epg.EpgDisplaySchedule
@@ -391,6 +392,7 @@ class MainContentState(
         videoPlayerState.prepare(
             line, playbackRange, entry?.selection, ChannelSubtitleSelection.lineId(currentChannelLine.url),
             entry?.media ?: ChannelMediaTracks(),
+            lineCacheKey = settingsViewModel.iptvSourceCurrent.lineCacheKey(currentChannelLine),
         )
     }
 

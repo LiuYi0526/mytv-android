@@ -1,5 +1,7 @@
 package top.yogiczy.mytv.tv.ui.screensold.videoplayer
 
+import android.os.Handler
+import android.os.Looper
 import android.view.SurfaceView
 import android.view.TextureView
 import androidx.compose.runtime.Composable
@@ -22,6 +24,8 @@ import top.yogiczy.mytv.core.data.entities.channel.ChannelMediaTracks
 import top.yogiczy.mytv.core.data.entities.channel.ChannelSubtitleSelection
 import top.yogiczy.mytv.core.data.media.PlaybackRange
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
+import top.yogiczy.mytv.tv.ui.screensold.channelline.LinePlaybackCache
+import top.yogiczy.mytv.tv.ui.screensold.channelline.LineSnapshot
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.IjkVideoPlayer
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.Media3VideoPlayer
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
@@ -88,13 +92,47 @@ class VideoPlayerState(
     var tracksReady by mutableStateOf(false)
         private set
 
+    internal var activeLineKey: String? by mutableStateOf(null)
+        private set
+    private var recorded: LineSnapshot? = null
+    private val handler by lazy { Handler(Looper.getMainLooper()) }
+    private val capture = Runnable { captureLine() }
+    private val captureStats = Runnable { captureLine() }
+
+    private fun captureLine() {
+        val key = activeLineKey ?: return
+        if (!playRequested || error != null || !hasRenderedFirstFrame &&
+            !(isPlaying && tracksReady && metadata.videoTracks.isEmpty() && metadata.audio != null)) return
+        val snapshot = instance.lineSnapshot() ?: return
+        if (recorded?.copy(at = snapshot.at) == snapshot) return
+        recorded = snapshot
+        LinePlaybackCache.shared.record(key, snapshot)
+    }
+
+    private fun scheduleCapture() {
+        if (activeLineKey == null) return
+        handler.removeCallbacks(capture)
+        handler.postDelayed(capture, 180L)
+    }
+
+    private fun resetCapture() {
+        if (activeLineKey == null) return
+        handler.removeCallbacks(capture)
+        handler.removeCallbacks(captureStats)
+        activeLineKey = null
+        recorded = null
+    }
+
     fun prepare(
         line: ChannelLine,
         playbackRange: PlaybackRange? = null,
         subtitleSelection: ChannelSubtitleSelection? = null,
         subtitleLineId: String? = null,
         mediaTracks: ChannelMediaTracks = ChannelMediaTracks(),
+        lineCacheKey: String? = null,
     ) {
+        resetCapture()
+        activeLineKey = lineCacheKey
         hasRenderedFirstFrame = false
         playRequested = true
         endedWindowAt = null
@@ -132,6 +170,7 @@ class VideoPlayerState(
     }
 
     fun stop() {
+        resetCapture()
         hasRenderedFirstFrame = false
         playRequested = false
         endedWindowAt = null
@@ -220,8 +259,18 @@ class VideoPlayerState(
             tracksReady = false
             metadata = VideoPlayer.Metadata()
         }
-        instance.onFirstFrame { hasRenderedFirstFrame = true }
-        instance.onIsPlayingChanged { isPlaying = it }
+        instance.onFirstFrame {
+            hasRenderedFirstFrame = true
+            if (activeLineKey != null) {
+                captureLine()
+                handler.removeCallbacks(captureStats)
+                handler.postDelayed(captureStats, 3_000L)
+            }
+        }
+        instance.onIsPlayingChanged {
+            isPlaying = it
+            if (it) scheduleCapture()
+        }
         instance.onDurationChanged { duration = it }
         instance.onCurrentPositionChanged { position ->
             currentPosition = position
@@ -233,11 +282,15 @@ class VideoPlayerState(
             endedWindowAt = position
             onPlaybackWindowEndedListeners.forEach { it(position) }
         }
-        instance.onMetadata { metadata = it }
+        instance.onMetadata {
+            metadata = it
+            if (hasRenderedFirstFrame || isPlaying) scheduleCapture()
+        }
         instance.onInterrupt { onInterruptListeners.forEach { it.invoke() } }
     }
 
     fun release() {
+        resetCapture()
         hasRenderedFirstFrame = false
         playRequested = false
         endedWindowAt = null

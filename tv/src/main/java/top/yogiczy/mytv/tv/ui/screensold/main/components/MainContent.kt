@@ -392,6 +392,8 @@ fun MainContent(
         onDismissRequest = { closeToolbarChild("line") { mainContentState.isChannelLineScreenVisible = false } },
     ) {
         ChannelLineScreen(
+            source = settingsViewModel.iptvSourceCurrent,
+            player = videoPlayerState,
             channelProvider = { mainContentState.currentChannel },
             currentLineProvider = { mainContentState.currentChannelLine },
             onLineSelected = {

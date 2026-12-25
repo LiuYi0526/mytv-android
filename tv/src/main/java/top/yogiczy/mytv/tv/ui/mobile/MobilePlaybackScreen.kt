@@ -344,6 +344,8 @@ internal fun MobilePlaybackScreen(
                             )
 
                             PlaybackPanel.Lines -> MobilePlaybackLines(
+                                source = settingsViewModel.iptvSourceCurrent,
+                                player = videoPlayerState,
                                 channel = channel,
                                 currentLineIdx = lineIndex,
                                 probeEnabled = settingsViewModel.videoPlayerLineProbeEnabled,
