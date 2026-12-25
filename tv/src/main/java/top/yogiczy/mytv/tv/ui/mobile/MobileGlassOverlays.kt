@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -20,6 +21,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +59,9 @@ internal class MobileGlassScene(val backdrop: Backdrop) {
 }
 
 internal val LocalMobileGlassScene = staticCompositionLocalOf<MobileGlassScene?> { null }
+
+// Null outside inline playback. A small or not-yet-measured space needs an opaque sheet.
+internal val LocalPlaybackSheetHeight = compositionLocalOf<Dp?> { null }
 
 internal fun LazyListState.sheetScrollOffset(): Float =
     if (firstVisibleItemIndex > 0) 1000f else firstVisibleItemScrollOffset.toFloat()
@@ -136,7 +141,9 @@ internal fun MobileGlassBottomSheet(
     scrollOffset: (() -> Float)? = null,
     content: @Composable (PaddingValues) -> Unit,
 ) {
-    val scene = LocalMobileGlassScene.current
+    val available = LocalPlaybackSheetHeight.current
+    val limit = available?.takeIf { it >= 240.dp }
+    val scene = LocalMobileGlassScene.current.takeIf { available == null || limit != null }
     var keepBackdrop by remember { mutableStateOf(false) }
     if (show && scene != null) {
         SideEffect { keepBackdrop = true }
@@ -150,6 +157,8 @@ internal fun MobileGlassBottomSheet(
     GlassBottomSheet(
         show = show,
         title = title,
+        // Constrain the panel including the handle, header and system insets, not just its body.
+        modifier = if (limit != null) Modifier.heightIn(max = limit) else Modifier,
         backdrop = scene?.backdrop,
         progressiveBlur = progressiveBlur && scene != null,
         headerBottomContent = headerBottomContent,
@@ -157,7 +166,10 @@ internal fun MobileGlassBottomSheet(
         onDismissRequest = onDismissRequest,
         onDismissFinished = { keepBackdrop = false },
     ) { padding ->
-        CompositionLocalProvider(LocalMobileGlassScene provides scene) {
+        CompositionLocalProvider(
+            LocalMobileGlassScene provides scene,
+            LocalPlaybackSheetHeight provides available,
+        ) {
             content(padding)
         }
     }

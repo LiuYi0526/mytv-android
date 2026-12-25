@@ -2,13 +2,26 @@ package top.yogiczy.mytv.tv.ui
 
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -16,9 +29,14 @@ import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelList
 import top.yogiczy.mytv.core.data.entities.epg.*
 import top.yogiczy.mytv.core.data.utils.SP
+import top.yogiczy.mytv.tv.ui.mobile.LocalMobileGlassScene
+import top.yogiczy.mytv.tv.ui.mobile.LocalPlaybackSheetHeight
 import top.yogiczy.mytv.tv.ui.mobile.MobileEpgTab
+import top.yogiczy.mytv.tv.ui.mobile.MobileGlassScene
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme
 
@@ -39,22 +57,59 @@ class MobileEpgMatchTest {
         SP.init(context)
     }
 
-    private fun show(id: String, epgName: String = "", name: String = "Channel") {
+    private fun renderGuide(
+        id: String,
+        epgName: String,
+        name: String,
+        heightBelowVideo: Dp? = null,
+        glass: Boolean = false,
+    ) {
         val now = System.currentTimeMillis()
         val channel = Channel(name = name, epgId = id, epgName = epgName)
         val settings = SettingsViewModel().apply { epgEnable = true }
         val guide = EpgList(listOf(Epg(channelId = "tv1", channelList = listOf("News"),
-            programmeList = EpgProgrammeList(listOf(EpgProgramme(now - 10000, now + 60000, "Newsroom"))))),
+            programmeList = EpgProgrammeList(listOf(EpgProgramme(now - 10000, now + 60000, "Newsroom",
+                description = "A long news bulletin. ".repeat(80)))))),
             sources = listOf(GuideSource("Guide", 1, GuideStatus.CACHE)))
         compose.setContent {
             MiuixTheme(colors = lightColorScheme()) {
                 Scaffold {
-                    MobileEpgTab(ChannelList(listOf(channel)), channel, null, guide, EpgProgrammeReserveList(),
-                        settings, now, playerLineIndex = 0, onPlayLiveChannel = {}, onPlayCatchup = { _, _ -> },
-                        onToggleReserve = { _, _ -> })
+                    val backdrop = if (glass) rememberLayerBackdrop(onDrawUnderlay = { drawRect(Color.White) }) else null
+                    val scene = remember(backdrop) { backdrop?.let(::MobileGlassScene) }
+                    CompositionLocalProvider(
+                        LocalPlaybackSheetHeight provides heightBelowVideo,
+                        LocalMobileGlassScene provides scene,
+                    ) {
+                        Box(Modifier.fillMaxSize().then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)) {
+                            MobileEpgTab(ChannelList(listOf(channel)), channel, null, guide, EpgProgrammeReserveList(),
+                                settings, now, playerLineIndex = 0, onPlayLiveChannel = {}, onPlayCatchup = { _, _ -> },
+                                onToggleReserve = { _, _ -> })
+                        }
+                    }
                 }
             }
         }
+    }
+
+    private fun verifyLongProgramme(glass: Boolean) {
+        val available = 320.dp
+        renderGuide("tv1", "", "Channel", available, glass)
+        compose.onNodeWithText("Newsroom").performTouchInput { longClick() }
+        val title = compose.onNodeWithText("节目详情")
+        title.assertIsDisplayed()
+        val videoBottom = compose.onRoot().getUnclippedBoundsInRoot().bottom - available
+        assertTrue(title.getUnclippedBoundsInRoot().top >= videoBottom)
+        compose.onNodeWithText("观看直播").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("关闭").assertIsDisplayed().performClick()
+        title.assertDoesNotExist()
+    }
+
+    @Test fun longProgrammeStaysBelowVideoWithGlass() = verifyLongProgramme(true)
+
+    @Test fun longProgrammeStaysBelowVideoWithSolidHeader() = verifyLongProgramme(false)
+
+    private fun show(id: String, epgName: String = "", name: String = "Channel") {
+        renderGuide(id, epgName, name)
         compose.onNodeWithText("匹配详情").assertIsDisplayed().performClick()
         compose.waitUntil(5000) {
             compose.onAllNodes(androidx.compose.ui.test.hasText("节目单匹配详情")).fetchSemanticsNodes().isNotEmpty()

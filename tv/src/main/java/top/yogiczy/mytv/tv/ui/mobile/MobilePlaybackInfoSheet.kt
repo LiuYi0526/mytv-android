@@ -11,13 +11,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -33,7 +29,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.yogiczy.mytv.core.data.entities.channel.Channel
@@ -51,18 +46,9 @@ internal fun MobilePlaybackInfoSheet(
     channel: Channel,
     settings: SettingsViewModel,
     player: VideoPlayerState,
-    maxSheetHeight: Dp? = null,
     onDismissRequest: () -> Unit,
 ) {
-    val hasBackdrop = LocalMobileGlassScene.current != null
-    val defaultMaxHeight = LocalConfiguration.current.screenHeightDp.dp * .76f
-    val targetSheetMaxHeight = maxSheetHeight ?: defaultMaxHeight
-    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val contentMaxHeight = if (hasBackdrop) {
-        targetSheetMaxHeight
-    } else {
-        (targetSheetMaxHeight - navBarBottom).coerceAtLeast(0.dp)
-    }
+    val contentMaxHeight = LocalConfiguration.current.screenHeightDp.dp * .76f
     val scrollState = rememberScrollState()
     MobileGlassBottomSheet(
         show = show,
@@ -82,9 +68,7 @@ internal fun MobilePlaybackInfoSheet(
                 .fillMaxWidth()
                 .heightIn(max = contentMaxHeight)
                 .verticalScroll(scrollState)
-                .padding(headerPadding)
-                .then(if (hasBackdrop) Modifier.navigationBarsPadding() else Modifier)
-                .padding(bottom = 16.dp),
+                .mobileSheetScrollPadding(headerPadding),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Column(

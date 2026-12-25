@@ -130,8 +130,9 @@ internal fun MobilePlaybackScreen(
     val density = LocalDensity.current
     var windowBottomPx by remember { mutableIntStateOf(0) }
     var playerBottomPx by remember { mutableIntStateOf(0) }
-    val infoSheetMaxHeight = if (inline && windowBottomPx > playerBottomPx && playerBottomPx > 0) {
-        with(density) { (windowBottomPx - playerBottomPx).toDp() }.takeIf { it >= 240.dp }
+    val sheetHeight = if (inline) {
+        val availablePx = if (playerBottomPx > 0) (windowBottomPx - playerBottomPx).coerceAtLeast(0) else 0
+        with(density) { availablePx.toDp() }
     } else {
         null
     }
@@ -146,7 +147,10 @@ internal fun MobilePlaybackScreen(
     val glassScene = remember(playbackBackdrop) { playbackBackdrop?.let(::MobileGlassScene) }
     val captureBackdrop = playbackBackdrop?.takeIf { trackMenu != null || (glassScene?.openOverlays ?: 0) > 0 }
 
-    CompositionLocalProvider(LocalMobileGlassScene provides glassScene) {
+    CompositionLocalProvider(
+        LocalMobileGlassScene provides glassScene,
+        LocalPlaybackSheetHeight provides sheetHeight,
+    ) {
         Box(
             Modifier.fillMaxSize().onGloballyPositioned { coords ->
                 windowBottomPx = (coords.positionInWindow().y + coords.size.height).roundToInt()
@@ -379,7 +383,6 @@ internal fun MobilePlaybackScreen(
                 channel = channel,
                 settings = settingsViewModel,
                 player = videoPlayerState,
-                maxSheetHeight = infoSheetMaxHeight,
                 onDismissRequest = { showInfo = false },
             )
         }
