@@ -525,6 +525,7 @@ internal fun MobileSettingsTab(
                 settingsViewModel.iptvChannelLinePlayableHostList = emptySet()
                 settingsViewModel.iptvChannelLinePlayableUrlList = emptySet()
                 scope.launch {
+                    top.yogiczy.mytv.tv.ui.screensold.channelline.LinePlaybackCache.shared.clear()
                     IptvRepository.clearAllCache()
                     EpgRepository.clearAllCache()
                     Snackbar.show("缓存已清除")

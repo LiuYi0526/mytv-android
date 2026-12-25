@@ -103,6 +103,7 @@ fun SettingsAppScreen(
                     settingsViewModel.iptvChannelLinePlayableHostList = emptySet()
                     settingsViewModel.iptvChannelLinePlayableUrlList = emptySet()
                     coroutineScope.launch {
+                        top.yogiczy.mytv.tv.ui.screensold.channelline.LinePlaybackCache.shared.clear()
                         IptvRepository.clearAllCache()
                         EpgRepository.clearAllCache()
 
