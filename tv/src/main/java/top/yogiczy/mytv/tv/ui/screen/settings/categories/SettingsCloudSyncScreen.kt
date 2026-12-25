@@ -35,6 +35,7 @@ import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsCategoryScreen
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsListItem
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsOptionPickerItem
 import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsPickerOption
+import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsRequestTextItem
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import java.text.SimpleDateFormat
@@ -61,8 +62,13 @@ fun SettingsCloudSyncScreen(
     }
     val coroutineScope = rememberCoroutineScope()
     var syncData by remember { mutableStateOf(debugInitialSyncData) }
+    var skipInitialPull by remember { mutableStateOf(debugInitialSyncData != null) }
 
     suspend fun pullSyncData() {
+        if (!settingsViewModel.cloudSyncProvider.supportPull) {
+            syncData = CloudSyncData.EMPTY
+            return
+        }
         syncData = null
         runCatching { syncData = CloudSync.pull() }
             .onFailure {
@@ -71,7 +77,20 @@ fun SettingsCloudSyncScreen(
             }
     }
 
-    LaunchedEffect(Unit) { pullSyncData() }
+    fun onCredentialSaved(label: String) {
+        Snackbar.show("$label 已更新")
+        if (settingsViewModel.cloudSyncProvider.supportPull) {
+            coroutineScope.launch { pullSyncData() }
+        }
+    }
+
+    LaunchedEffect(settingsViewModel.cloudSyncProvider) {
+        if (skipInitialPull) {
+            skipInitialPull = false
+        } else {
+            pullSyncData()
+        }
+    }
 
     SettingsCategoryScreen(
         modifier = modifier,
@@ -187,83 +206,132 @@ fun SettingsCloudSyncScreen(
         when (settingsViewModel.cloudSyncProvider) {
             CloudSyncProvider.GITHUB_GIST -> {
                 item {
-                    SettingsListItem(
-                        headlineContent = "Github Gist Id",
-                        trailingContent = settingsViewModel.cloudSyncGithubGistId,
-                        remoteConfig = true,
+                    SettingsRequestTextItem(
+                        title = "Github Gist Id",
+                        value = settingsViewModel.cloudSyncGithubGistId,
+                        description = "GitHub Gist 链接末尾的唯一标识字符串",
+                        editorDescription = "可直接输入或点击“扫码修改”通过局域网网页填写；留空清除。",
+                        onChange = {
+                            settingsViewModel.cloudSyncGithubGistId = it.trim()
+                            onCredentialSaved("Github Gist Id")
+                        },
                     )
                 }
 
                 item {
-                    SettingsListItem(
-                        headlineContent = "Github Gist Token",
-                        trailingContent = settingsViewModel.cloudSyncGithubGistToken,
-                        remoteConfig = true,
+                    SettingsRequestTextItem(
+                        title = "Github Gist Token",
+                        value = settingsViewModel.cloudSyncGithubGistToken,
+                        description = "推送配置需要具备 gist 权限的 Personal Access Token",
+                        editorDescription = "密钥将掩码显示，可直接输入或扫码配置；留空清除。",
+                        secret = true,
+                        onChange = {
+                            settingsViewModel.cloudSyncGithubGistToken = it.trim()
+                            onCredentialSaved("Github Gist Token")
+                        },
                     )
                 }
             }
 
             CloudSyncProvider.GITEE_GIST -> {
                 item {
-                    SettingsListItem(
-                        headlineContent = "Gitee 代码片段 Id",
-                        trailingContent = settingsViewModel.cloudSyncGiteeGistId,
-                        remoteConfig = true,
+                    SettingsRequestTextItem(
+                        title = "Gitee 代码片段 Id",
+                        value = settingsViewModel.cloudSyncGiteeGistId,
+                        description = "Gitee 代码片段链接末尾的标识字符串",
+                        editorDescription = "可直接输入或点击“扫码修改”通过局域网网页填写；留空清除。",
+                        onChange = {
+                            settingsViewModel.cloudSyncGiteeGistId = it.trim()
+                            onCredentialSaved("Gitee 代码片段 Id")
+                        },
                     )
                 }
 
                 item {
-                    SettingsListItem(
-                        headlineContent = "Gitee 代码片段 Token",
-                        trailingContent = settingsViewModel.cloudSyncGiteeGistToken,
-                        remoteConfig = true,
+                    SettingsRequestTextItem(
+                        title = "Gitee 代码片段 Token",
+                        value = settingsViewModel.cloudSyncGiteeGistToken,
+                        description = "具备 gists 权限的 Gitee 私人令牌",
+                        editorDescription = "令牌将掩码显示，可直接输入或扫码配置；留空清除。",
+                        secret = true,
+                        onChange = {
+                            settingsViewModel.cloudSyncGiteeGistToken = it.trim()
+                            onCredentialSaved("Gitee 代码片段 Token")
+                        },
                     )
                 }
             }
 
             CloudSyncProvider.NETWORK_URL -> {
                 item {
-                    SettingsListItem(
-                        headlineContent = "网络链接",
-                        supportingContent = "支持网络地址，或 base64:// 后接 UTF-8 同步数据的 Base64 编码",
-                        trailingContent = settingsViewModel.cloudSyncNetworkUrl,
-                        remoteConfig = true,
+                    SettingsRequestTextItem(
+                        title = "网络链接",
+                        value = settingsViewModel.cloudSyncNetworkUrl,
+                        description = "支持网络地址，或 base64:// 后接 UTF-8 同步数据的 Base64 编码",
+                        editorDescription = "填写同步 JSON 直链或 base64:// 同步串；留空清除。",
+                        uri = true,
+                        onChange = {
+                            settingsViewModel.cloudSyncNetworkUrl = it.trim()
+                            onCredentialSaved("网络链接")
+                        },
                     )
                 }
             }
 
             CloudSyncProvider.LOCAL_FILE -> {
                 item {
-                    SettingsListItem(
-                        headlineContent = "本地文件路径",
-                        trailingContent = settingsViewModel.cloudSyncLocalFilePath,
-                        remoteConfig = true,
+                    SettingsRequestTextItem(
+                        title = "本地文件路径",
+                        value = settingsViewModel.cloudSyncLocalFilePath,
+                        description = "用于读写云同步 JSON 的设备本地文件路径",
+                        editorDescription = "填写完整本地文件路径；留空恢复默认。",
+                        onChange = {
+                            settingsViewModel.cloudSyncLocalFilePath = it.trim()
+                            onCredentialSaved("本地文件路径")
+                        },
                     )
                 }
             }
 
             CloudSyncProvider.WEBDAV -> {
                 item {
-                    SettingsListItem(
-                        headlineContent = "WebDAV 地址",
-                        trailingContent = settingsViewModel.cloudSyncWebDavUrl,
-                        remoteConfig = true,
+                    SettingsRequestTextItem(
+                        title = "WebDAV 地址",
+                        value = settingsViewModel.cloudSyncWebDavUrl,
+                        description = "WebDAV 同步目录或目标文件的完整地址",
+                        editorDescription = "例如 https://dav.example.com/mytv/；留空清除。",
+                        uri = true,
+                        onChange = {
+                            settingsViewModel.cloudSyncWebDavUrl = it.trim()
+                            onCredentialSaved("WebDAV 地址")
+                        },
                     )
                 }
 
                 item {
-                    SettingsListItem(
-                        headlineContent = "WebDAV 用户名",
-                        trailingContent = settingsViewModel.cloudSyncWebDavUsername,
-                        remoteConfig = true,
+                    SettingsRequestTextItem(
+                        title = "WebDAV 用户名",
+                        value = settingsViewModel.cloudSyncWebDavUsername,
+                        description = "WebDAV 登录账号",
+                        editorDescription = "可直接输入或点击“扫码修改”填写；留空清除。",
+                        onChange = {
+                            settingsViewModel.cloudSyncWebDavUsername = it.trim()
+                            onCredentialSaved("WebDAV 用户名")
+                        },
                     )
                 }
 
                 item {
-                    SettingsListItem(
-                        headlineContent = "WebDAV 密码",
-                        trailingContent = settingsViewModel.cloudSyncWebDavPassword,
-                        remoteConfig = true,
+                    SettingsRequestTextItem(
+                        title = "WebDAV 密码",
+                        value = settingsViewModel.cloudSyncWebDavPassword,
+                        description = "WebDAV 登录密码或应用专用密码",
+                        editorDescription = "密码将掩码显示，可直接输入或扫码配置；留空清除。",
+                        secret = true,
+                        onChange = {
+                            settingsViewModel.cloudSyncWebDavPassword = it.trim()
+                            onCredentialSaved("WebDAV 密码")
+                        },
                     )
                 }
             }

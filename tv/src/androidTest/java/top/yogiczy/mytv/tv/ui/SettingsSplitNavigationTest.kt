@@ -779,4 +779,57 @@ class SettingsSplitNavigationTest {
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         assertFocused("字幕翻译")
     }
+
+    @Test fun cloudSyncMasksSecretTokenAndSupportsDirectEditingWithFocusRestore() {
+        val originalGistId = Configs.cloudSyncGithubGistId
+        val originalGistToken = Configs.cloudSyncGithubGistToken
+        try {
+            val vm = SettingsViewModel().apply {
+                uiFocusOptimize = true
+                cloudSyncGithubGistId = "old-gist-id"
+                cloudSyncGithubGistToken = "ghp_super_secret_test_token_value"
+            }
+            compose.setContent {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(1f),
+                    LocalPopupManager provides remember { PopupManager() },
+                    LocalPopupState provides remember { mutableStateListOf() },
+                ) {
+                    MyTvTheme {
+                        PopupHandleableApplication {
+                            Box(Modifier.width(960.dp).height(540.dp)) {
+                                SettingsSplitScreen(
+                                    initialCategory = SettingsCategories.CLOUD_SYNC,
+                                    settingsViewModel = vm,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            assertFocused("云同步")
+            compose.onAllNodes(hasText("ghp_super_secret_test_token_value"), useUnmergedTree = true)
+                .assertCountEquals(0)
+            compose.onNodeWithText("已设置").assertIsDisplayed()
+
+            press(Key.DirectionRight)
+            assertFocused("云端数据")
+            repeat(3) { press(Key.DirectionDown) }
+            assertFocused("Github Gist Id")
+            press(Key.DirectionCenter)
+            compose.onNodeWithText("扫码修改").assertIsDisplayed()
+            compose.onNode(hasSetTextAction()).performTextReplacement("new-gist-id")
+            press(Key.DirectionDown)
+            assertFocused("确定")
+            press(Key.DirectionCenter)
+
+            assertFocused("Github Gist Id")
+            compose.onNodeWithText("new-gist-id").assertIsDisplayed()
+            compose.runOnIdle { assertEquals("new-gist-id", vm.cloudSyncGithubGistId) }
+        } finally {
+            Configs.cloudSyncGithubGistId = originalGistId
+            Configs.cloudSyncGithubGistToken = originalGistToken
+        }
+    }
 }
