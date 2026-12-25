@@ -47,6 +47,7 @@ import kotlin.math.abs
 fun SettingsUiScreen(
     modifier: Modifier = Modifier,
     settingsViewModel: SettingsViewModel = settingsVM,
+    toUiThemeScreen: () -> Unit = {},
     toUiTimeShowModeScreen: () -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
@@ -82,11 +83,39 @@ fun SettingsUiScreen(
         header = { Text("设置 / 界面") },
         onBackPressed = onBackPressed,
     ) { firstItemFocusRequester ->
+        val showLayoutMode = Build.VERSION.SDK_INT >= UiLayoutMode.MIN_MIUIX_SDK_INT
+        if (showLayoutMode) {
+            item {
+                val layoutMode = settingsViewModel.uiLayoutMode
+
+                SettingsListItem(
+                    modifier = Modifier.focusRequester(firstItemFocusRequester),
+                    headlineContent = "界面模式",
+                    supportingContent = "自动识别电视／手机，或固定使用横屏电视／竖屏手机界面",
+                    trailingContent = layoutMode.label,
+                    onSelect = {
+                        settingsViewModel.uiLayoutMode = layoutMode.next()
+                    },
+                )
+            }
+        }
+
+        item {
+            val currentThemeName = settingsViewModel.themeAppCurrent?.name ?: "默认"
+
+            SettingsListItem(
+                modifier = if (!showLayoutMode) Modifier.focusRequester(firstItemFocusRequester) else Modifier,
+                headlineContent = "应用主题",
+                trailingContent = { Text(currentThemeName) },
+                onSelect = toUiThemeScreen,
+                link = true,
+            )
+        }
+
         item {
             val showProgress = settingsViewModel.uiShowEpgProgrammeProgress
 
             SettingsListItem(
-                modifier = Modifier.focusRequester(firstItemFocusRequester),
                 headlineContent = "节目进度",
                 supportingContent = "在频道底部显示当前节目进度条",
                 trailingContent = { Switch(showProgress, null) },
@@ -217,21 +246,6 @@ fun SettingsUiScreen(
                 isSelected = { abs(it - scaleRatio) < 0.01f },
                 onSelected = { settingsViewModel.uiFontScaleRatio = it },
             )
-        }
-
-        if (Build.VERSION.SDK_INT >= UiLayoutMode.MIN_MIUIX_SDK_INT) {
-            item {
-                val layoutMode = settingsViewModel.uiLayoutMode
-
-                SettingsListItem(
-                    headlineContent = "界面模式",
-                    supportingContent = "自动识别电视／手机，或固定使用横屏电视／竖屏手机界面",
-                    trailingContent = layoutMode.label,
-                    onSelect = {
-                        settingsViewModel.uiLayoutMode = layoutMode.next()
-                    },
-                )
-            }
         }
 
         item {

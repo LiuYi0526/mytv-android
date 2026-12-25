@@ -656,7 +656,7 @@ class SettingsSplitNavigationTest {
         compose.onNodeWithText("流光 TV 1.2.0").assertIsDisplayed()
     }
 
-    @Test fun themeCategorySixRightsThenLeftAndReentryNeverLosesFocus() {
+    @Test fun uiCategoryStartsWithLayoutModeAndOpensThemeInlineWithFocusPreservation() {
         val vm = SettingsViewModel().apply { uiFocusOptimize = true }
         compose.setContent {
             CompositionLocalProvider(
@@ -674,14 +674,24 @@ class SettingsSplitNavigationTest {
             }
         }
 
-        repeat(SettingsCategories.entries.indexOf(SettingsCategories.THEME)) { press(Key.DirectionDown) }
-        assertFocused("主题")
+        repeat(SettingsCategories.entries.indexOf(SettingsCategories.UI)) { press(Key.DirectionDown) }
+        assertFocused("界面")
+        press(Key.DirectionRight)
+        if (Build.VERSION.SDK_INT >= top.yogiczy.mytv.core.data.utils.UiLayoutMode.MIN_MIUIX_SDK_INT) {
+            assertFocused("界面模式")
+            press(Key.DirectionDown)
+        }
+        assertFocused("应用主题")
+        press(Key.DirectionCenter)
+        compose.onNodeWithText("界面 / 应用主题").assertIsDisplayed()
+
         compose.waitUntil(5_000) {
             compose.onAllNodes(hasText("地海蔚蓝"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }
+        assertFocused("地海蔚蓝")
 
-        // Press Right 6 times consecutively: enters row -> reaches 5th card "龙行绚烂" and stays there (does not jump to "恢复默认")
-        repeat(6) { press(Key.DirectionRight) }
+        // Press Right 5 times consecutively from 1st card "地海蔚蓝": reaches 5th card "龙行绚烂" and stays there
+        repeat(5) { press(Key.DirectionRight) }
         assertFocused("龙行绚烂")
 
         // Press Left -> moves to 4th card "夏绿成荫", then Right -> back to "龙行绚烂"
@@ -690,13 +700,17 @@ class SettingsSplitNavigationTest {
         press(Key.DirectionRight)
         assertFocused("龙行绚烂")
 
-        // Even if returning to "主题" sidebar via Back (or Up to "恢复默认" -> Left to "主题") while row is scrolled to end, pressing Right restores "龙行绚烂"!
+        // Up to "恢复默认" -> Left to "界面" sidebar -> Right restores "龙行绚烂"!
         press(Key.DirectionUp)
         assertFocused("恢复默认")
         press(Key.DirectionLeft)
-        assertFocused("主题")
+        assertFocused("界面")
         press(Key.DirectionRight)
         assertFocused("龙行绚烂")
+
+        // Pressing Back returns to "界面" root and restores focus to "应用主题"
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        assertFocused("应用主题")
     }
 
     @Test fun subtitleTranslationSubPageNetworkSettingsAndArchivedIptvSourcesWorkInSplitPane() {

@@ -121,6 +121,7 @@ fun SettingsScreen(
             SettingsSubCategories.IPTV_SOURCE.name -> SettingsSubCategories.IPTV_SOURCE
             SettingsSubCategories.CHANNEL_GROUP_VISIBILITY.name -> SettingsSubCategories.CHANNEL_GROUP_VISIBILITY
             SettingsSubCategories.EPG_SOURCE.name -> SettingsSubCategories.EPG_SOURCE
+            "THEME", SettingsSubCategories.UI_THEME.name -> SettingsSubCategories.UI_THEME
             SettingsSubCategories.UI_TIME_SHOW_MODE.name -> SettingsSubCategories.UI_TIME_SHOW_MODE
             SettingsSubCategories.CONTROL_KEY_ACTIONS.name -> SettingsSubCategories.CONTROL_KEY_ACTIONS
             SettingsSubCategories.SUBTITLE_TRANSLATION.name -> SettingsSubCategories.SUBTITLE_TRANSLATION
@@ -135,7 +136,8 @@ fun SettingsScreen(
             initialInlineSubCategory == SettingsSubCategories.IPTV_SOURCE ||
                 initialInlineSubCategory == SettingsSubCategories.CHANNEL_GROUP_VISIBILITY -> SettingsCategories.IPTV
             initialInlineSubCategory == SettingsSubCategories.EPG_SOURCE -> SettingsCategories.EPG
-            initialInlineSubCategory == SettingsSubCategories.UI_TIME_SHOW_MODE -> SettingsCategories.UI
+            initialInlineSubCategory == SettingsSubCategories.UI_THEME ||
+                initialInlineSubCategory == SettingsSubCategories.UI_TIME_SHOW_MODE -> SettingsCategories.UI
             initialInlineSubCategory == SettingsSubCategories.CONTROL_KEY_ACTIONS -> SettingsCategories.CONTROL
             initialInlineSubCategory == SettingsSubCategories.SUBTITLE_TRANSLATION ||
                 initialAutoOpenCorePicker -> SettingsCategories.VIDEO_PLAYER
@@ -350,6 +352,13 @@ fun SettingsScreen(
                         SettingsEpgRefreshTimeThresholdScreen(
                             timeThresholdProvider = { settingsViewModel.epgRefreshTimeThreshold },
                             onTimeThresholdChanged = { settingsViewModel.epgRefreshTimeThreshold = it },
+                            onBackPressed = { navigateBack() },
+                        )
+                    }
+
+                    composable(SettingsSubCategories.UI_THEME.name) {
+                        SettingsThemeScreen(
+                            settingsViewModel = settingsViewModel,
                             onBackPressed = { navigateBack() },
                         )
                     }
@@ -706,6 +715,13 @@ internal fun SettingsSplitScreen(
                             )
                         }
 
+                        SettingsSubCategories.UI_THEME -> {
+                            SettingsThemeScreen(
+                                settingsViewModel = settingsViewModel,
+                                onBackPressed = exitInlineSubPage,
+                            )
+                        }
+
                         SettingsSubCategories.UI_TIME_SHOW_MODE -> {
                             SettingsUiTimeShowModeScreen(
                                 timeShowModeProvider = { settingsViewModel.uiTimeShowMode },
@@ -762,6 +778,10 @@ internal fun SettingsSplitScreen(
 
                                         SettingsCategories.UI -> SettingsUiScreen(
                                             settingsViewModel = settingsViewModel,
+                                            toUiThemeScreen = {
+                                                exitSettingsOnInlineBack = false
+                                                inlineSubCategoryName = SettingsSubCategories.UI_THEME.name
+                                            },
                                             toUiTimeShowModeScreen = {
                                                 exitSettingsOnInlineBack = false
                                                 inlineSubCategoryName = SettingsSubCategories.UI_TIME_SHOW_MODE.name
@@ -789,10 +809,6 @@ internal fun SettingsSplitScreen(
                                         )
 
                                         SettingsCategories.NETWORK -> SettingsNetworkScreen(
-                                            settingsViewModel = settingsViewModel,
-                                        )
-
-                                        SettingsCategories.THEME -> SettingsThemeScreen(
                                             settingsViewModel = settingsViewModel,
                                         )
 

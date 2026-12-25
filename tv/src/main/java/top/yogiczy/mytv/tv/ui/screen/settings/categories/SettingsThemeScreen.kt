@@ -1,5 +1,6 @@
 package top.yogiczy.mytv.tv.ui.screen.settings.categories
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,9 +66,10 @@ import top.yogiczy.mytv.tv.ui.screen.components.AppScreen
 import top.yogiczy.mytv.tv.ui.screen.components.AppThemeDef
 import top.yogiczy.mytv.tv.ui.screen.components.AppThemeWrapper
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
-import top.yogiczy.mytv.tv.ui.screen.settings.components.LocalSettingsCategoryTitle
 import top.yogiczy.mytv.tv.ui.screen.settings.components.LocalSettingsRightPaneEnterRegistrar
 import top.yogiczy.mytv.tv.ui.screen.settings.components.LocalSettingsSplitPane
+import top.yogiczy.mytv.tv.ui.screen.settings.components.LocalSettingsSubPageBackRegistrar
+import top.yogiczy.mytv.tv.ui.screen.settings.components.SettingsSplitRightHeader
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import top.yogiczy.mytv.tv.ui.utils.gridColumns
@@ -84,8 +86,8 @@ fun SettingsThemeScreen(
     val resources = context.resources
     val childPadding = rememberChildPadding()
     val inSplitPane = LocalSettingsSplitPane.current
-    val categoryTitle = LocalSettingsCategoryTitle.current
     val enterRegistrar = LocalSettingsRightPaneEnterRegistrar.current
+    val subPageBackRegistrar = LocalSettingsSubPageBackRegistrar.current
 
     val allAppThemeDefGroup = remember { mutableStateListOf<AppThemeDefGroup>() }
 
@@ -111,69 +113,72 @@ fun SettingsThemeScreen(
         val scope = rememberCoroutineScope()
         val focusOptimize = settingsViewModel.uiFocusOptimize
 
-        SideEffect {
-            enterRegistrar?.invoke {
-                if (allAppThemeDefGroup.isEmpty()) {
-                    restoreDefaultRequester.saveRequestFocus()
-                    return@invoke
-                }
-                val targetGroup = if (focusOptimize && hasFocusedCard) {
-                    lastGroupIndex.coerceIn(0, allAppThemeDefGroup.lastIndex)
-                } else {
-                    0
-                }
-                val groupItems = allAppThemeDefGroup[targetGroup].list
-                if (groupItems.isEmpty()) {
-                    restoreDefaultRequester.saveRequestFocus()
-                    return@invoke
-                }
-                val targetItem = if (focusOptimize && hasFocusedCard) {
-                    lastItemIndex.coerceIn(0, groupItems.lastIndex)
-                } else {
-                    0
-                }
-                val existingRequester = cardRequesters[targetGroup to targetItem]
-                if (existingRequester?.saveRequestFocus()?.getOrDefault(false) == true) {
-                    return@invoke
-                }
-                scope.launch {
-                    columnListState.scrollToItem(targetGroup)
-                    rowStates[targetGroup]?.scrollToItem(targetItem)
-                    withFrameNanos { }
-                    cardRequesters[targetGroup to targetItem]?.saveRequestFocus()
-                }
+        val focusTargetCard: () -> Unit = focus@{
+            if (allAppThemeDefGroup.isEmpty()) {
+                restoreDefaultRequester.saveRequestFocus()
+                return@focus
             }
-        }
-        DisposableEffect(enterRegistrar) {
-            onDispose {
-                enterRegistrar?.invoke(null)
+            val targetGroup = if (focusOptimize && hasFocusedCard) {
+                lastGroupIndex.coerceIn(0, allAppThemeDefGroup.lastIndex)
+            } else {
+                0
+            }
+            val groupItems = allAppThemeDefGroup[targetGroup].list
+            if (groupItems.isEmpty()) {
+                restoreDefaultRequester.saveRequestFocus()
+                return@focus
+            }
+            val targetItem = if (focusOptimize && hasFocusedCard) {
+                lastItemIndex.coerceIn(0, groupItems.lastIndex)
+            } else {
+                0
+            }
+            val existingRequester = cardRequesters[targetGroup to targetItem]
+            if (existingRequester?.saveRequestFocus()?.getOrDefault(false) == true) {
+                return@focus
+            }
+            scope.launch {
+                columnListState.scrollToItem(targetGroup)
+                rowStates[targetGroup]?.scrollToItem(targetItem)
+                withFrameNanos { }
+                cardRequesters[targetGroup to targetItem]?.saveRequestFocus()
             }
         }
 
-        Column(modifier = modifier.fillMaxSize()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 12.dp, end = childPadding.end, bottom = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CompositionLocalProvider(
-                    LocalTextStyle provides MaterialTheme.typography.titleLarge,
-                ) {
-                    Text(categoryTitle ?: "主题")
-                }
-                AppScaffoldHeaderBtn(
-                    modifier = Modifier
-                        .focusRequester(restoreDefaultRequester)
-                        .onPreviewKeyEvent { event ->
-                            event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight
-                        },
-                    title = "恢复默认",
-                    imageVector = Icons.Default.DoNotDisturb,
-                    onSelect = { settingsViewModel.themeAppCurrent = null },
-                )
+        SideEffect {
+            enterRegistrar?.invoke(focusTargetCard)
+            subPageBackRegistrar?.invoke(onBackPressed)
+        }
+        DisposableEffect(enterRegistrar, subPageBackRegistrar) {
+            onDispose {
+                enterRegistrar?.invoke(null)
+                subPageBackRegistrar?.invoke(null)
             }
+        }
+        LaunchedEffect(allAppThemeDefGroup.isEmpty(), focusOptimize) {
+            if (focusOptimize && allAppThemeDefGroup.isNotEmpty()) {
+                withFrameNanos { }
+                focusTargetCard()
+            }
+        }
+        BackHandler(onBack = onBackPressed)
+
+        Column(modifier = modifier.fillMaxSize()) {
+            SettingsSplitRightHeader(
+                title = "界面 / 应用主题",
+                headerExtra = {
+                    AppScaffoldHeaderBtn(
+                        modifier = Modifier
+                            .focusRequester(restoreDefaultRequester)
+                            .onPreviewKeyEvent { event ->
+                                event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight
+                            },
+                        title = "恢复默认",
+                        imageVector = Icons.Default.DoNotDisturb,
+                        onSelect = { settingsViewModel.themeAppCurrent = null },
+                    )
+                },
+            )
 
             PaddedLazyColumn(
                 modifier = Modifier.weight(1f),

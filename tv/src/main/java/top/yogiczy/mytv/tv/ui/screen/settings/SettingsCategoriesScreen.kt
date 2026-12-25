@@ -24,7 +24,6 @@ import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.CloudSync
-import androidx.compose.material.icons.outlined.ColorLens
 import androidx.compose.material.icons.outlined.ControlCamera
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.DisplaySettings
@@ -210,7 +209,6 @@ enum class SettingsCategories(
     // FAVORITE(Icons.Outlined.FavoriteBorder, "收藏"),
     // EPG_RESERVE(Icons.Default.BookmarkBorder, "预约"),
     NETWORK(Icons.Outlined.Wifi, "网络"),
-    THEME(Icons.Outlined.ColorLens, "主题"),
     CLOUD_SYNC(Icons.Outlined.CloudSync, "云同步"),
     DEBUG(Icons.Outlined.BugReport, "调试"),
     LOG(Icons.AutoMirrored.Outlined.FormatListBulleted, "日志"),
@@ -220,6 +218,7 @@ enum class SettingsCategories(
     companion object {
         fun fromRoute(name: String?): SettingsCategories = when (name) {
             "UPDATE", "UPDATE_CHANNEL" -> ABOUT
+            "THEME" -> UI
             else -> entries.firstOrNull { it.name == name } ?: APP
         }
     }
@@ -233,6 +232,7 @@ enum class SettingsSubCategories {
     IPTV_HYBRID_MODE,
     EPG_SOURCE,
     EPG_REFRESH_TIME_THRESHOLD,
+    UI_THEME,
     UI_TIME_SHOW_MODE,
     UI_SCREEN_AUTO_CLOSE_DELAY,
     UI_DENSITY_SCALE_RATIO,
