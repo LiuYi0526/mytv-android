@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.plus
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
@@ -76,7 +77,6 @@ internal fun mobileSheetContentPadding(
     headerPadding: PaddingValues,
     extraTop: Dp = 0.dp,
     extraBottom: Dp = 16.dp,
-    horizontal: Dp = 0.dp,
 ): PaddingValues {
     val hasBackdrop = LocalMobileGlassScene.current != null
     val navBottom = if (hasBackdrop) {
@@ -84,12 +84,7 @@ internal fun mobileSheetContentPadding(
     } else {
         0.dp
     }
-    return PaddingValues(
-        start = horizontal,
-        end = horizontal,
-        top = headerPadding.calculateTopPadding() + extraTop,
-        bottom = navBottom + extraBottom,
-    )
+    return headerPadding + PaddingValues(top = extraTop, bottom = navBottom + extraBottom)
 }
 
 @Composable
@@ -154,7 +149,6 @@ internal fun MobileGlassBottomSheet(
     progressiveBlur: Boolean = true,
     headerBottomContent: @Composable () -> Unit = {},
     scrollOffset: (() -> Float)? = null,
-    insideMargin: DpSize = GlassBottomSheetDefaults.InsideMargin,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val available = LocalPlaybackSheetHeight.current
@@ -170,15 +164,20 @@ internal fun MobileGlassBottomSheet(
             onDispose { scene.openOverlays-- }
         }
     }
+    // Keep the scrollbar viewport full width. Only the pinned controls and scrolling
+    // content share the sheet inset, so the thumb stays outside the cards.
+    val contentInset = PaddingValues(horizontal = GlassBottomSheetDefaults.InsideMargin.width)
     GlassBottomSheet(
         show = show,
         title = title,
         // Constrain the panel including the handle, header and system insets, not just its body.
         modifier = if (limit != null) Modifier.heightIn(max = limit) else Modifier,
         backdrop = scene?.backdrop,
-        insideMargin = insideMargin,
+        insideMargin = DpSize.Zero,
         progressiveBlur = progressiveBlur && scene != null,
-        headerBottomContent = headerBottomContent,
+        headerBottomContent = {
+            Box(Modifier.padding(contentInset)) { headerBottomContent() }
+        },
         scrollOffset = scrollOffset,
         onDismissRequest = onDismissRequest,
         onDismissFinished = { keepBackdrop = false },
@@ -187,7 +186,7 @@ internal fun MobileGlassBottomSheet(
             LocalMobileGlassScene provides scene,
             LocalPlaybackSheetHeight provides available,
         ) {
-            content(padding)
+            content(padding + contentInset)
         }
     }
 }

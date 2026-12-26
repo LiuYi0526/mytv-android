@@ -21,7 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.Instant
@@ -42,7 +41,6 @@ import top.yogiczy.mytv.tv.ui.screensold.channelline.lineDetails
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
@@ -64,8 +62,6 @@ internal fun MobileChannelDetailsSheet(
     MobileGlassBottomSheet(
         show = target != null,
         title = "频道详情",
-        // Keep the scrollbar at the sheet edge and inset only the list items.
-        insideMargin = DpSize.Zero,
         scrollOffset = state::sheetScrollOffset,
         onDismissRequest = onDismiss,
     ) { headerPadding ->
@@ -98,9 +94,7 @@ internal fun MobileChannelDetailsSheet(
             state = state,
             modifier = Modifier.fillMaxWidth().heightIn(max = LocalConfiguration.current.screenHeightDp.dp * .78f)
                 .mobileSheetScrollBar(state, headerPadding),
-            contentPadding = mobileSheetContentPadding(
-                headerPadding, extraTop = 6.dp, horizontal = GlassBottomSheetDefaults.InsideMargin.width,
-            ),
+            contentPadding = mobileSheetContentPadding(headerPadding, extraTop = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {

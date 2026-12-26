@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.plus
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -702,17 +703,12 @@ internal fun MobileEpgMatchSheet(
         onDismissRequest = onDismiss,
     ) { headerPadding ->
         val details = content()
-        val basePadding = mobileSheetContentPadding(headerPadding)
         LazyColumn(
             state = matchListState,
             modifier = Modifier.fillMaxWidth().heightIn(max = matchSheetMaxHeight)
                 .mobileSheetScrollBar(matchListState, headerPadding, interactive = false),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = basePadding.calculateTopPadding() + 4.dp,
-                bottom = basePadding.calculateBottomPadding(),
-            ),
+            contentPadding = mobileSheetContentPadding(headerPadding, extraTop = 4.dp) +
+                PaddingValues(horizontal = 16.dp),
         ) {
             item {
                 Text(
