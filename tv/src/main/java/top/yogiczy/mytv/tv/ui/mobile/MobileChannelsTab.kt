@@ -72,6 +72,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.BitmapImage
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.yield
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelFavoriteList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList
@@ -79,7 +81,7 @@ import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList.Companion.ch
 import top.yogiczy.mytv.core.data.entities.channel.ChannelList
 import top.yogiczy.mytv.core.data.entities.epg.EpgDisplaySchedule
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
-import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.displayGuide
+import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.currentProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme.Companion.progress
 import top.yogiczy.mytv.core.data.utils.ChannelPlayback
@@ -102,9 +104,25 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import java.util.Collections
+import java.util.IdentityHashMap
 
 private const val GROUP_RECENT = MobileRecentGroups.VIRTUAL_GROUP_RECENT
 private const val GROUP_ALL = MobileRecentGroups.VIRTUAL_GROUP_ALL
+private const val CONTENT_TYPE_CHANNEL_ROW = "channel_row"
+private const val CONTENT_TYPE_CHANNEL_GRID_CARD = "channel_grid_card"
+
+private val channelLineBadgeFlagsCache: MutableMap<Channel, Int> =
+    Collections.synchronizedMap(IdentityHashMap())
+
+private fun Channel.cachedBadgeFlags(): Int {
+    channelLineBadgeFlagsCache[this]?.let { return it }
+    var flags = 0
+    if (lineList.any(ChannelPlayback::isSupported)) flags = flags or 1
+    if (lineList.firstOrNull()?.url?.isIPv6() == true) flags = flags or 2
+    channelLineBadgeFlagsCache[this] = flags
+    return flags
+}
 
 @Composable
 internal fun MobileChannelsTab(
@@ -129,44 +147,81 @@ internal fun MobileChannelsTab(
     var pendingHideGroupName by remember { mutableStateOf<String?>(null) }
     val showHideGroupConfirm = remember { mutableStateOf(false) }
     val groupChipsState = rememberLazyListState()
-    // Restore both offsets on return. Only switching groups creates fresh scroll states.
-    val channelListState = key(selectedGroupKey) { rememberLazyListState() }
-    val channelGridState = key(selectedGroupKey) { rememberLazyGridState() }
+    // Keep one list/grid state alive so switching groups reuses item subcompositions in place;
+    // return from playback still restores offsets, while explicit group changes reset to top.
+    val channelListState = rememberLazyListState()
+    val channelGridState = rememberLazyGridState()
+    var pendingRecentGroupRecord by remember { mutableStateOf<String?>(null) }
 
-    val hasRecent = recentChannels.isNotEmpty()
-    LaunchedEffect(hasRecent, filteredChannelGroupList) {
-        if (filteredChannelGroupList.isEmpty()) return@LaunchedEffect
-        if (selectedGroupKey == GROUP_RECENT && !hasRecent) {
-            selectedGroupKey = GROUP_ALL
-        } else if (selectedGroupKey != GROUP_ALL && selectedGroupKey != GROUP_RECENT &&
-            filteredChannelGroupList.none { it.name == selectedGroupKey }
-        ) {
-            selectedGroupKey = GROUP_ALL
+    val groupChannelsByName = remember(filteredChannelGroupList) {
+        HashMap<String, ChannelList>(filteredChannelGroupList.size).apply {
+            for (group in filteredChannelGroupList) {
+                put(group.name, group.channelList)
+            }
+        }
+    }
+    val groupIndexByName = remember(filteredChannelGroupList) {
+        HashMap<String, Int>(filteredChannelGroupList.size).apply {
+            filteredChannelGroupList.forEachIndexed { idx, group ->
+                put(group.name, idx)
+            }
         }
     }
 
-    LaunchedEffect(selectedGroupKey, hasRecent, filteredChannelGroupList) {
+    val hasRecent = recentChannels.isNotEmpty()
+    LaunchedEffect(hasRecent, groupChannelsByName) {
+        if (groupChannelsByName.isEmpty()) return@LaunchedEffect
+        if (selectedGroupKey == GROUP_RECENT && !hasRecent) {
+            selectedGroupKey = GROUP_ALL
+            channelListState.requestScrollToItem(0)
+            channelGridState.requestScrollToItem(0)
+        } else if (selectedGroupKey != GROUP_ALL && selectedGroupKey != GROUP_RECENT &&
+            selectedGroupKey !in groupChannelsByName
+        ) {
+            selectedGroupKey = GROUP_ALL
+            channelListState.requestScrollToItem(0)
+            channelGridState.requestScrollToItem(0)
+        }
+    }
+
+    LaunchedEffect(selectedGroupKey, hasRecent, groupIndexByName) {
         val recentOffset = if (hasRecent) 1 else 0
         val targetChipIndex = when (selectedGroupKey) {
             GROUP_RECENT -> 0
             GROUP_ALL -> recentOffset
-            else -> {
-                val idx = filteredChannelGroupList.indexOfFirst { it.name == selectedGroupKey }
-                if (idx >= 0) recentOffset + 1 + idx else -1
-            }
+            else -> groupIndexByName[selectedGroupKey]?.let { recentOffset + 1 + it } ?: -1
         }
         if (targetChipIndex >= 0) {
-            groupChipsState.animateScrollToItem((targetChipIndex - 1).coerceAtLeast(0))
+            val layoutInfo = groupChipsState.layoutInfo
+            val visibleChip = layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetChipIndex }
+            val fullyInView = visibleChip != null &&
+                visibleChip.offset >= layoutInfo.viewportStartOffset + 16 &&
+                visibleChip.offset + visibleChip.size <= layoutInfo.viewportEndOffset - 16
+            if (!fullyInView) {
+                groupChipsState.animateScrollToItem((targetChipIndex - 1).coerceAtLeast(0))
+            }
         }
     }
 
+    LaunchedEffect(pendingRecentGroupRecord) {
+        val groupKey = pendingRecentGroupRecord ?: return@LaunchedEffect
+        yield()
+        delay(120)
+        val updated = MobileRecentGroups.record(settingsViewModel.uiMobileRecentGroups, groupKey)
+        if (updated != settingsViewModel.uiMobileRecentGroups) {
+            settingsViewModel.uiMobileRecentGroups = updated
+        }
+        pendingRecentGroupRecord = null
+    }
+
     fun selectGroup(groupKey: String) {
-        selectedGroupKey = groupKey
+        if (selectedGroupKey != groupKey) {
+            selectedGroupKey = groupKey
+            channelListState.requestScrollToItem(0)
+            channelGridState.requestScrollToItem(0)
+        }
         if (MobileRecentGroups.isRealGroup(groupKey)) {
-            settingsViewModel.uiMobileRecentGroups = MobileRecentGroups.record(
-                settingsViewModel.uiMobileRecentGroups,
-                groupKey,
-            )
+            pendingRecentGroupRecord = groupKey
         }
     }
 
@@ -308,6 +363,7 @@ internal fun MobileChannelsTab(
             searchQuery,
             selectedGroupKey,
             filteredChannelGroupList,
+            groupChannelsByName,
             recentChannels,
             epgList,
             nowMillis / 60_000L,
@@ -318,17 +374,13 @@ internal fun MobileChannelsTab(
                     ch.name.contains(trimmed, ignoreCase = true) ||
                         ch.standardName.contains(trimmed, ignoreCase = true) ||
                         ch.epgName.contains(trimmed, ignoreCase = true) ||
-                        EpgDisplaySchedule.recent(
-                            epgList.displayGuide(ch, nowMillis).programmeList,
-                            nowMillis,
-                        ).now?.title?.contains(trimmed, ignoreCase = true) == true
+                        epgList.currentProgramme(ch, nowMillis)?.title?.contains(trimmed, ignoreCase = true) == true
                 }
             } else {
                 when (selectedGroupKey) {
                     GROUP_RECENT -> recentChannels
                     GROUP_ALL -> filteredChannelGroupList.channelList
-                    else -> filteredChannelGroupList.firstOrNull { it.name == selectedGroupKey }?.channelList
-                        ?: ChannelList()
+                    else -> groupChannelsByName[selectedGroupKey] ?: ChannelList()
                 }
             }
         }
@@ -399,6 +451,16 @@ internal fun MobileChannelsTab(
             )
         }
 
+        val favoriteEnabled = settingsViewModel.iptvChannelFavoriteEnable
+        val showLogo = settingsViewModel.uiShowChannelLogo
+        val overrideLogo = settingsViewModel.iptvChannelLogoOverride
+        val logoProvider = settingsViewModel.iptvChannelLogoProvider
+        val showProgress = settingsViewModel.uiShowEpgProgrammeProgress
+        val lastPlayedChannel = settingsViewModel.iptvChannelLastPlay
+        val openChannelDetails: (Channel) -> Unit = remember {
+            { ch -> details = ChannelDetailsTarget(ch) }
+        }
+
         if (displayedChannels.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxSize().padding(24.dp),
@@ -423,9 +485,11 @@ internal fun MobileChannelsTab(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                // Positional keys keep visible card nodes, squircle layers, and AsyncImagePainters
+                // mounted in-place across group switches instead of detaching and rebuilding all slots.
                 items(
                     items = displayedChannels,
-                    key = { ch -> "grid-${ch.groupName}-${ch.index}-${ch.name}-${ch.lineList.firstOrNull()?.url.orEmpty()}" },
+                    contentType = { CONTENT_TYPE_CHANNEL_GRID_CARD },
                 ) { channel ->
                     val isFav = channel in favoriteChannelSet
                     MobileChannelGridCard(
@@ -433,17 +497,17 @@ internal fun MobileChannelsTab(
                         isPlaying = channel == currentChannel,
                         isLastPlayed = currentChannel == Channel.EMPTY &&
                             channel != Channel.EMPTY &&
-                            channel == settingsViewModel.iptvChannelLastPlay,
+                            channel == lastPlayedChannel,
                         isFavorite = isFav,
-                        favoriteEnabled = settingsViewModel.iptvChannelFavoriteEnable,
-                        showLogo = settingsViewModel.uiShowChannelLogo,
-                        overrideLogo = settingsViewModel.iptvChannelLogoOverride,
-                        logoProvider = settingsViewModel.iptvChannelLogoProvider,
-                        showProgress = settingsViewModel.uiShowEpgProgrammeProgress,
+                        favoriteEnabled = favoriteEnabled,
+                        showLogo = showLogo,
+                        overrideLogo = overrideLogo,
+                        logoProvider = logoProvider,
+                        showProgress = showProgress,
                         epgList = epgList,
                         nowMillis = nowMillis,
                         onClick = { onSelectChannel(channel) },
-                        onLongPress = { details = ChannelDetailsTarget(channel) },
+                        onLongPress = { openChannelDetails(channel) },
                         onToggleFavorite = { onToggleFavorite(channel) },
                     )
                 }
@@ -462,7 +526,7 @@ internal fun MobileChannelsTab(
             ) {
                 items(
                     items = displayedChannels,
-                    key = { ch -> "${ch.groupName}-${ch.index}-${ch.name}-${ch.lineList.firstOrNull()?.url.orEmpty()}" },
+                    contentType = { CONTENT_TYPE_CHANNEL_ROW },
                 ) { channel ->
                     val isFav = channel in favoriteChannelSet
                     MobileChannelCard(
@@ -470,17 +534,17 @@ internal fun MobileChannelsTab(
                         isPlaying = channel == currentChannel,
                         isLastPlayed = currentChannel == Channel.EMPTY &&
                             channel != Channel.EMPTY &&
-                            channel == settingsViewModel.iptvChannelLastPlay,
+                            channel == lastPlayedChannel,
                         isFavorite = isFav,
-                        favoriteEnabled = settingsViewModel.iptvChannelFavoriteEnable,
-                        showLogo = settingsViewModel.uiShowChannelLogo,
-                        overrideLogo = settingsViewModel.iptvChannelLogoOverride,
-                        logoProvider = settingsViewModel.iptvChannelLogoProvider,
-                        showProgress = settingsViewModel.uiShowEpgProgrammeProgress,
+                        favoriteEnabled = favoriteEnabled,
+                        showLogo = showLogo,
+                        overrideLogo = overrideLogo,
+                        logoProvider = logoProvider,
+                        showProgress = showProgress,
                         epgList = epgList,
                         nowMillis = nowMillis,
                         onClick = { onSelectChannel(channel) },
-                        onLongPress = { details = ChannelDetailsTarget(channel) },
+                        onLongPress = { openChannelDetails(channel) },
                         onToggleFavorite = { onToggleFavorite(channel) },
                     )
                 }
@@ -545,13 +609,6 @@ private fun MobileGroupPickerSheet(
         if (!show.value) groupQuery = ""
     }
 
-    val visibleRecentGroups = remember(recentGroupNames, filteredChannelGroupList) {
-        MobileRecentGroups.visibleRecent(recentGroupNames, filteredChannelGroupList)
-    }
-    val matchingGroups = remember(filteredChannelGroupList, groupQuery) {
-        MobileRecentGroups.filterGroups(filteredChannelGroupList, groupQuery)
-    }
-    val isFiltering = groupQuery.isNotBlank()
     val gridState = rememberLazyGridState()
     val maxSheetHeight = LocalConfiguration.current.screenHeightDp.dp * 0.72f
 
@@ -570,6 +627,14 @@ private fun MobileGroupPickerSheet(
         scrollOffset = gridState::sheetScrollOffset,
         onDismissRequest = { show.value = false },
     ) { headerPadding ->
+        val visibleRecentGroups = remember(recentGroupNames, filteredChannelGroupList) {
+            MobileRecentGroups.visibleRecent(recentGroupNames, filteredChannelGroupList)
+        }
+        val matchingGroups = remember(filteredChannelGroupList, groupQuery) {
+            MobileRecentGroups.filterGroups(filteredChannelGroupList, groupQuery)
+        }
+        val isFiltering = groupQuery.isNotBlank()
+
         if (isFiltering && matchingGroups.isEmpty()) {
             Box(
                 modifier = Modifier
@@ -1069,14 +1134,12 @@ internal fun MobileChannelGridCard(
     val context = LocalContext.current
     val darkTheme = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val liveProgramme = remember(epgList, channel, nowMillis / 15_000L) {
-        EpgDisplaySchedule.recent(
-            epgList.displayGuide(channel, nowMillis).programmeList,
-            nowMillis,
-        ).now
+        epgList.currentProgramme(channel, nowMillis)
     }
     val programmeTitle = liveProgramme?.title?.takeIf { it.isNotBlank() } ?: EpgDisplaySchedule.UNKNOWN_TITLE
-    val hasReplay = remember(channel) { channel.lineList.any(ChannelPlayback::isSupported) }
-    val isIpv6 = remember(channel) { channel.lineList.firstOrNull()?.url?.isIPv6() == true }
+    val badgeFlags = channel.cachedBadgeFlags()
+    val hasReplay = (badgeFlags and 1) != 0
+    val isIpv6 = (badgeFlags and 2) != 0
     val primaryColor = MiuixTheme.colorScheme.primary
 
     val preferredUrl = remember(channel, overrideLogo, logoProvider) {
@@ -1145,7 +1208,7 @@ internal fun MobileChannelGridCard(
                     } else {
                         AsyncImage(
                             model = remember(context, activeUrl) { channelLogoRequest(context, activeUrl) },
-                            contentDescription = channel.name,
+                            contentDescription = null,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize(),
                             onSuccess = { state ->
@@ -1400,10 +1463,7 @@ internal fun MobileChannelCard(
     onToggleFavorite: () -> Unit,
 ) {
     val liveProgramme = remember(epgList, channel, nowMillis / 15_000L) {
-        EpgDisplaySchedule.recent(
-            epgList.displayGuide(channel, nowMillis).programmeList,
-            nowMillis,
-        ).now
+        epgList.currentProgramme(channel, nowMillis)
     }
     val colors = MiuixTheme.colorScheme
     Card(
@@ -1572,7 +1632,7 @@ internal fun MobileChannelLogo(
         } else {
             AsyncImage(
                 model = remember(context, activeUrl) { channelLogoRequest(context, activeUrl) },
-                contentDescription = channel.name,
+                contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
                 onSuccess = { state ->

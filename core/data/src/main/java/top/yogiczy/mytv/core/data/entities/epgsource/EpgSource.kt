@@ -1,5 +1,6 @@
 package top.yogiczy.mytv.core.data.entities.epgsource
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 import top.yogiczy.mytv.core.data.utils.Globals
 import java.io.File
@@ -8,6 +9,7 @@ import java.io.File
  * 节目单来源
  */
 @Serializable
+@Immutable
 data class EpgSource(
     /**
      * 名称

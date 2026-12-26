@@ -1,5 +1,6 @@
 package top.yogiczy.mytv.core.data.entities.channel
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 import top.yogiczy.mytv.core.data.network.HttpUrlHeaders
 
@@ -7,6 +8,7 @@ import top.yogiczy.mytv.core.data.network.HttpUrlHeaders
  * 频道线路
  */
 @Serializable
+@Immutable
 data class ChannelLine(
     val url: String = "",
     val httpUserAgent: String? = null,

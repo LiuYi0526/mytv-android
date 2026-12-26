@@ -1,11 +1,13 @@
 package top.yogiczy.mytv.core.data.entities.channel
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 
 /**
  * 频道分组
  */
 @Serializable
+@Immutable
 data class ChannelGroup(
     /**
      * 分组名称

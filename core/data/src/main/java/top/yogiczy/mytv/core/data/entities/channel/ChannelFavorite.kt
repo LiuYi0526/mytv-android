@@ -1,8 +1,10 @@
 package top.yogiczy.mytv.core.data.entities.channel
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 
 @Serializable
+@Immutable
 data class ChannelFavorite(
     val channel: Channel,
     val iptvSourceName: String,

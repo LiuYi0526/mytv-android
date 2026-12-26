@@ -68,6 +68,7 @@ import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList.Companion.ch
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList.Companion.channelList
 import top.yogiczy.mytv.core.data.entities.epg.EpgDisplaySchedule
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
+import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.currentProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.displayGuide
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
@@ -309,9 +310,12 @@ internal fun MobilePlaybackScreen(
                                     modifier = Modifier.fillMaxSize().mobileScrollBar(state, gestureInset),
                                     contentPadding = listPadding,
                                 ) {
-                                    itemsIndexed(channels) { _, entry ->
+                                    itemsIndexed(
+                                        items = channels,
+                                        contentType = { _, _ -> "playback_channel_row" },
+                                    ) { _, entry ->
                                         val live = remember(epgList, entry, nowMillis / 15_000L) {
-                                            EpgDisplaySchedule.recent(epgList.displayGuide(entry, nowMillis).programmeList, nowMillis).now
+                                            epgList.currentProgramme(entry, nowMillis)
                                         }
                                         PlaybackListRow(
                                             title = entry.name,

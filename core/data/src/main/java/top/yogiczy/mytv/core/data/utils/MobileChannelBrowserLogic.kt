@@ -1,6 +1,7 @@
 package top.yogiczy.mytv.core.data.utils
 
 import android.graphics.Bitmap
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroup
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList
@@ -80,6 +81,7 @@ object MobileRecentGroups {
     }
 }
 
+@Immutable
 data class LogoBackdropColors(
     val startArgb: Int,
     val endArgb: Int,
@@ -89,7 +91,7 @@ data class LogoBackdropColors(
 object LogoBackdropPalette {
     private const val MAX_SAMPLE_GRID = 24
     private const val HUE_BINS = 12
-    private const val CACHE_LIMIT = 384
+    private const val CACHE_LIMIT = 2048
 
     // Bump key prefix when palette rules change so in-process lookups never mix old entries.
     private fun buildCacheKey(cacheKey: String, darkTheme: Boolean): String =
@@ -134,18 +136,41 @@ object LogoBackdropPalette {
         }
     }
 
+    fun prewarmFromBitmap(
+        cacheKey: String?,
+        bitmap: Bitmap,
+    ) {
+        if (cacheKey.isNullOrBlank()) return
+        val darkKey = buildCacheKey(cacheKey, darkTheme = true)
+        val lightKey = buildCacheKey(cacheKey, darkTheme = false)
+        if (cache.containsKey(darkKey) && cache.containsKey(lightKey)) return
+        if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
+            bitmap.config == Bitmap.Config.HARDWARE
+        ) return
+        val samples = sampleBitmapPixels(bitmap)
+        if (!cache.containsKey(darkKey)) {
+            cache[darkKey] = analyzePixels(samples, darkTheme = true)
+        }
+        if (!cache.containsKey(lightKey)) {
+            cache[lightKey] = analyzePixels(samples, darkTheme = false)
+        }
+    }
+
     private fun sampleBitmapPixels(bitmap: Bitmap): IntArray {
         val w = bitmap.width
         val h = bitmap.height
         val cols = min(w, MAX_SAMPLE_GRID)
         val rows = min(h, MAX_SAMPLE_GRID)
         val out = IntArray(cols * rows)
+        val rowBuffer = IntArray(w)
         var idx = 0
         for (ry in 0 until rows) {
             val y = ((ry + 0.5f) * h / rows).toInt().coerceIn(0, h - 1)
+            bitmap.getPixels(rowBuffer, 0, w, 0, y, w, 1)
             for (cx in 0 until cols) {
                 val x = ((cx + 0.5f) * w / cols).toInt().coerceIn(0, w - 1)
-                out[idx++] = bitmap.getPixel(x, y)
+                out[idx++] = rowBuffer[x]
             }
         }
         return out

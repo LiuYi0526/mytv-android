@@ -49,6 +49,10 @@ data class EpgList(
         }
     }
 
+    private val candidatesByChannel by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        java.util.Collections.synchronizedMap(java.util.IdentityHashMap<Channel, List<Epg>>())
+    }
+
     companion object {
         fun EpgList.recentProgramme(channel: Channel, playback: EpgProgramme? = null): EpgProgrammeRecent? {
             if (playback != null) return EpgProgrammeRecent(
@@ -62,6 +66,12 @@ data class EpgList(
                 return EpgProgrammeRecent(now = EpgDisplaySchedule.LOADING_PROGRAMME)
             }
             return displayGuide(channel).recentProgramme()
+        }
+
+        fun EpgList.currentProgramme(channel: Channel, at: Long = System.currentTimeMillis()): EpgProgramme? {
+            if (awaitingSnapshot || isEmpty()) return null
+            val actual = match(channel, at) ?: return null
+            return actual.programmeAt(at)?.takeUnless { EpgDisplaySchedule.isPlaceholderTitle(it.title) }
         }
 
         fun EpgList.displayGuide(channel: Channel, at: Long = System.currentTimeMillis()): Epg {
@@ -92,8 +102,13 @@ data class EpgList(
         ).joinToString("\u0000")
 
         // Projections must retain all namesakes: the best match can change at midnight.
-        internal fun EpgList.candidates(channel: Channel): List<Epg> =
-            lookup(channel) { _, choices -> choices }
+        internal fun EpgList.candidates(channel: Channel): List<Epg> {
+            if (isEmpty()) return emptyList()
+            candidatesByChannel[channel]?.let { return it }
+            return lookup(channel) { _, choices -> choices }.also { resolved ->
+                candidatesByChannel[channel] = resolved
+            }
+        }
 
         // Diagnostics and playback must use exactly the same priority and tie breaker.
         internal inline fun <T> EpgList.lookup(

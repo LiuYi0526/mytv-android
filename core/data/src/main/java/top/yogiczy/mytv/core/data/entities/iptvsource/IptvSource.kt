@@ -1,5 +1,6 @@
 package top.yogiczy.mytv.core.data.entities.iptvsource
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 import top.yogiczy.mytv.core.data.utils.Globals
 import java.io.File
@@ -8,6 +9,7 @@ import java.io.File
  *  直播源
  */
 @Serializable
+@Immutable
 data class IptvSource(
     /**
      * 名称

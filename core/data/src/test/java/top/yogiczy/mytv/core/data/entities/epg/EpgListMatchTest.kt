@@ -5,6 +5,7 @@ import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
 import top.yogiczy.mytv.core.data.entities.channel.Channel
+import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.currentProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.match
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.recentProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.displayGuide
@@ -123,5 +124,45 @@ class EpgListMatchTest {
         assertEquals(original, Json.decodeFromString<EpgList>(json))
         assertEquals("", Json.decodeFromString<Channel>("""{"name":"Old channel"}""").epgId)
         assertNull(Json.decodeFromString<Epg>("""{"channelList":["Old channel"]}""").channelId)
+    }
+
+    @Test
+    fun currentProgrammeResolvesActiveBroadcastAndReturnsNullForGapsOrMissingGuides() {
+        val cctv1 = Channel(name = "CCTV-1 综合", epgName = "CCTV1")
+        val p1 = EpgProgramme(1_000L, 2_000L, "早间新闻")
+        val p2 = EpgProgramme(3_000L, 4_000L, "午间新闻")
+        val guide = EpgList(
+            listOf(
+                Epg(
+                    channelList = listOf("CCTV1"),
+                    programmeList = EpgProgrammeList(listOf(p1, p2)),
+                )
+            )
+        )
+
+        assertEquals(p1, guide.currentProgramme(cctv1, 1_500L))
+        assertNull("Gap between programmes should return null without building hourly schedule", guide.currentProgramme(cctv1, 2_500L))
+        assertEquals(p2, guide.currentProgramme(cctv1, 3_000L))
+        assertNull("Missing channel should return null immediately", guide.currentProgramme(Channel(name = "未知台"), 1_500L))
+        assertNull("Empty EpgList should return null immediately", EpgList().currentProgramme(cctv1, 1_500L))
+    }
+
+    @Test
+    fun currentProgrammeHandlesUnsortedOrOverlappingProgrammesConsistentlyWithFillGaps() {
+        val ch = Channel(name = "体育台")
+        val longer = EpgProgramme(1_000L, 4_000L, "赛事直播")
+        val overlap = EpgProgramme(1_500L, 2_000L, "插播短讯")
+        val later = EpgProgramme(4_000L, 5_000L, "赛后集锦")
+        val guide = EpgList(
+            listOf(
+                Epg(
+                    channelList = listOf("体育台"),
+                    programmeList = EpgProgrammeList(listOf(later, overlap, longer)),
+                )
+            )
+        )
+
+        assertEquals(longer, guide.currentProgramme(ch, 1_200L))
+        assertEquals(later, guide.currentProgramme(ch, 4_100L))
     }
 }

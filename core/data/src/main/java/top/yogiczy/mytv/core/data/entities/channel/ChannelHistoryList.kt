@@ -1,13 +1,16 @@
 package top.yogiczy.mytv.core.data.entities.channel
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceUrl
 
 @Serializable
+@Immutable
 data class ChannelHistoryItem(val sourceName: String, val sourceUrl: String, val channel: Channel)
 
 @Serializable
+@Immutable
 data class ChannelHistoryList(val value: List<ChannelHistoryItem> = emptyList()) {
     fun updateSource(old: IptvSource, updated: IptvSource) = ChannelHistoryList(value.map { entry ->
         if (entry.sourceName == old.name && entry.sourceUrl == IptvSourceUrl.parse(old.url).requestUrl) {

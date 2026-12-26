@@ -1,11 +1,13 @@
 package top.yogiczy.mytv.core.data.entities.channel
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 
 /**
  * 频道
  */
 @Serializable
+@Immutable
 data class Channel(
     /**
      * 频道名称
@@ -68,6 +70,7 @@ data class Channel(
     fun isEmptyOrElse(defaultValue: () -> Channel) = if (this == EMPTY) defaultValue() else this
 
     override fun equals(other: Any?): Boolean {
+        if (this === other) return true
         if (other !is Channel) return false
 
         return name == other.name && lineList == other.lineList

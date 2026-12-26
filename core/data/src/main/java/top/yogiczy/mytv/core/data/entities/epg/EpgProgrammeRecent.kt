@@ -1,8 +1,11 @@
 package top.yogiczy.mytv.core.data.entities.epg
 
+import androidx.compose.runtime.Immutable
+
 /**
  * 频道当前节目/下一个节目
  */
+@Immutable
 data class EpgProgrammeRecent(
     /**
      * 当前正在播放

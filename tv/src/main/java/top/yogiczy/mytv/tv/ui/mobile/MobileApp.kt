@@ -363,15 +363,18 @@ fun MobileApp(
     val navBarSystemBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomFloatingBarPadding = navBarSystemBottom + 68.dp
 
-    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    // Browse tabs only need 15s EPG ticks; keep the 1Hz clock isolated to active playback so
+    // MobileApp never recomposes the root browse tree every second.
+    var browseNowMillis by remember {
+        mutableLongStateOf((System.currentTimeMillis() / 15_000L) * 15_000L)
+    }
     LaunchedEffect(Unit) {
         while (true) {
-            delay(1_000L - (nowMillis % 1_000L))
-            nowMillis = System.currentTimeMillis()
+            val now = System.currentTimeMillis()
+            delay(15_000L - (now % 15_000L))
+            browseNowMillis = (System.currentTimeMillis() / 15_000L) * 15_000L
         }
     }
-    // Browse tabs only render minute/15s EPG state and a 3dp programme bar; avoid 1 Hz list & blur churn.
-    val browseNowMillis = (nowMillis / 15_000L) * 15_000L
 
     val tabularTextStyles = remember { tabularMiuixTextStyles() }
     val colorSchemeMode = remember(settingsViewModel.uiMobileDarkMode, settingsViewModel.uiMobileMonetEnabled) {
@@ -850,6 +853,14 @@ fun MobileApp(
                                     )
                                 }
                                 if (playerOpen || inPictureInPicture) {
+                                    var playbackNowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                                    LaunchedEffect(Unit) {
+                                        while (true) {
+                                            val current = System.currentTimeMillis()
+                                            delay(1_000L - (current % 1_000L))
+                                            playbackNowMillis = System.currentTimeMillis()
+                                        }
+                                    }
                                     Box(Modifier.fillMaxSize().mobileBackPreview(playerBackPreview)) {
                                         MobilePlaybackScreen(
                                             videoPlayerState = videoPlayerState,
@@ -862,7 +873,7 @@ fun MobileApp(
                                             isScreenLocked = isPlayerScreenLocked,
                                             revealLockTrigger = revealLockTrigger,
                                             inPictureInPicture = inPictureInPicture,
-                                            nowMillis = nowMillis,
+                                            nowMillis = playbackNowMillis,
                                             onToggleFavorite = { toggleFavorite(mainContentState.currentChannel) },
                                             onToggleFullscreen = onFullscreenChange,
                                             onToggleScreenLock = { isPlayerScreenLocked = !isPlayerScreenLocked },
