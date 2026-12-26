@@ -133,7 +133,7 @@ fun SettingsIptvSourceDetailScreen(
                 title = "订阅源链接", value = url, hint = "请输入订阅源链接",
                 compact = original == null,
                 description = "订阅源的链接地址，支持网络链接或本地文件路径。",
-                uri = true, onChange = { url = it },
+                uri = true, allowPaste = true, onChange = { url = it },
             )
         }
         item {
@@ -320,6 +320,7 @@ internal fun SourceEditField(
     modifier: Modifier = Modifier,
     title: String, value: String, hint: String, description: String,
     multiline: Boolean = false, uri: Boolean = false,
+    allowPaste: Boolean = false,
     compact: Boolean = false,
     onChange: (String) -> Unit,
 ) {
@@ -352,7 +353,15 @@ internal fun SourceEditField(
         trailingIcon = Icons.Default.ChevronRight, onSelect = open,
     )
     SimplePopup(visibleProvider = { visible }, onDismissRequest = { visible = false }) {
-        SettingsTextEditor(title, value, multiline, uri, onDismiss = { visible = false }, onConfirm = { onChange(it); visible = false })
+        SettingsTextEditor(
+            title = title,
+            initial = value,
+            multiline = multiline,
+            uri = uri,
+            allowPaste = allowPaste,
+            onDismiss = { visible = false },
+            onConfirm = { onChange(it); visible = false },
+        )
     }
 }
 

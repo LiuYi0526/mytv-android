@@ -1,6 +1,9 @@
 package top.yogiczy.mytv.tv.ui.screen.settings.components
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -59,6 +62,8 @@ internal fun SettingsTextEditor(
     uri: Boolean = false,
     description: String? = null,
     secret: Boolean = false,
+    allowPaste: Boolean = false,
+    clipboardTextProvider: (() -> String?)? = null,
     onScanQrCode: (() -> Unit)? = null,
     validationError: (String) -> String? = { null },
     onDismiss: () -> Unit,
@@ -71,6 +76,7 @@ internal fun SettingsTextEditor(
         stateSaver = TextFieldValue.Saver, init = initialValue,
     )
     var error by rememberSaveable { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
     val textFieldRequester = remember { FocusRequester() }
     val confirmRequester = remember { FocusRequester() }
@@ -81,10 +87,25 @@ internal fun SettingsTextEditor(
             onConfirm(fieldValue.text)
         }
     }
+    val pasteFromClipboard: () -> Unit = {
+        val pasted = if (clipboardTextProvider != null) {
+            normalizeClipboardEditorText(clipboardTextProvider(), multiline = multiline)
+        } else {
+            readClipboardEditorText(context, multiline = multiline)
+        }
+        if (pasted == null) {
+            error = "剪贴板为空"
+        } else {
+            fieldValue = TextFieldValue(text = pasted, selection = TextRange(pasted.length))
+            error = null
+            keyboard?.hide()
+            confirmRequester.saveRequestFocus()
+        }
+    }
     LaunchedEffect(Unit) {
         textFieldRequester.saveRequestFocus()
     }
-    val activity = LocalContext.current as? Activity
+    val activity = context as? Activity
     DisposableEffect(activity) {
         val window = activity?.window
         val previous = window?.attributes?.softInputMode
@@ -163,12 +184,44 @@ internal fun SettingsTextEditor(
             ) {
                 EditorButton("确定", modifier = Modifier.focusRequester(confirmRequester), onClick = confirm)
                 EditorButton("取消", onClick = { keyboard?.hide(); onDismiss() })
+                if (allowPaste) {
+                    EditorButton("粘贴自剪贴板", onClick = pasteFromClipboard)
+                }
                 onScanQrCode?.let { scan ->
                     EditorButton("扫码修改", onClick = { keyboard?.hide(); scan() })
                 }
             }
         }
     }
+}
+
+internal fun normalizeClipboardEditorText(raw: CharSequence?, multiline: Boolean): String? {
+    val text = raw?.toString() ?: return null
+    val normalized = if (multiline) {
+        text.trim()
+    } else {
+        text.trim().replace(Regex("\\s*[\\r\\n]+\\s*"), " ")
+    }
+    return normalized.takeIf { it.isNotEmpty() }
+}
+
+internal fun extractClipDataEditorText(clip: ClipData?, multiline: Boolean): String? {
+    if (clip == null) return null
+    for (i in 0 until clip.itemCount) {
+        val item = clip.getItemAt(i) ?: continue
+        val normalized = normalizeClipboardEditorText(
+            raw = item.text ?: item.uri?.toString(),
+            multiline = multiline,
+        )
+        if (normalized != null) return normalized
+    }
+    return null
+}
+
+internal fun readClipboardEditorText(context: Context, multiline: Boolean): String? {
+    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return null
+    val clip = runCatching { clipboard.primaryClip }.getOrNull() ?: return null
+    return extractClipDataEditorText(clip, multiline = multiline)
 }
 
 @Composable
