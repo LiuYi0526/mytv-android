@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,7 +30,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Info
@@ -52,6 +52,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -118,6 +120,9 @@ internal fun MobilePlaybackScreen(
         if (groupName != null) groupName = playingGroup?.name
     }
     var showInfo by remember { mutableStateOf(false) }
+    var details by remember(settingsViewModel.iptvSourceCurrent, isFullscreen, inPictureInPicture) {
+        mutableStateOf<ChannelDetailsTarget?>(null)
+    }
     var trackMenu by remember { mutableStateOf<MobileTrackMenu?>(null) }
     val trackMenuAnchors = rememberMobileTrackMenuAnchors()
     var translationMode by rememberSaveable { mutableStateOf(SubtitleTranslationMode.OFF) }
@@ -314,6 +319,7 @@ internal fun MobilePlaybackScreen(
                                             showProgress = settingsViewModel.uiShowEpgProgrammeProgress,
                                             nowMillis = nowMillis,
                                             selected = entry === current,
+                                            onLongPress = { details = ChannelDetailsTarget(entry) },
                                             leading = {
                                                 if (settingsViewModel.uiShowChannelLogo) {
                                                     MobileChannelLogo(
@@ -385,6 +391,17 @@ internal fun MobilePlaybackScreen(
         }
 
         if (!inPictureInPicture) {
+            MobileChannelDetailsSheet(
+                details, settingsViewModel, epgList, nowMillis,
+                onPlay = { entry ->
+                    if (entry == channel) {
+                        mainContentState.changeCurrentChannel(entry, lineIndex, forceReload = mainContentState.playbackStatus != null)
+                    } else {
+                        mainContentState.changeCurrentChannel(entry)
+                    }
+                },
+                onDismiss = { details = null },
+            )
             MobilePlaybackInfoSheet(
                 show = showInfo,
                 channel = channel,
@@ -445,6 +462,7 @@ private fun PlaybackListRow(
     showProgress: Boolean,
     nowMillis: Long,
     selected: Boolean,
+    onLongPress: () -> Unit,
     leading: @Composable () -> Unit = {},
     onClick: () -> Unit,
 ) {
@@ -453,7 +471,8 @@ private fun PlaybackListRow(
         Row(
             modifier = Modifier.fillMaxWidth()
                 .background(if (selected) colors.primary.copy(alpha = .12f) else Color.Transparent)
-                .selectable(selected, onClick = onClick)
+                .semantics { this.selected = selected }
+                .combinedClickable(onClick = onClick, onLongClick = onLongPress, onLongClickLabel = "频道详情")
                 .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),

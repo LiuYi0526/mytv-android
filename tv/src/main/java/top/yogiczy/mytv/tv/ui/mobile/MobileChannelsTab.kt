@@ -124,6 +124,7 @@ internal fun MobileChannelsTab(
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedGroupKey by rememberSaveable { mutableStateOf(GROUP_ALL) }
+    var details by remember(settingsViewModel.iptvSourceCurrent) { mutableStateOf<ChannelDetailsTarget?>(null) }
     val showGroupSheet = remember { mutableStateOf(false) }
     var pendingHideGroupName by remember { mutableStateOf<String?>(null) }
     val showHideGroupConfirm = remember { mutableStateOf(false) }
@@ -442,6 +443,7 @@ internal fun MobileChannelsTab(
                         epgList = epgList,
                         nowMillis = nowMillis,
                         onClick = { onSelectChannel(channel) },
+                        onLongPress = { details = ChannelDetailsTarget(channel) },
                         onToggleFavorite = { onToggleFavorite(channel) },
                     )
                 }
@@ -478,12 +480,15 @@ internal fun MobileChannelsTab(
                         epgList = epgList,
                         nowMillis = nowMillis,
                         onClick = { onSelectChannel(channel) },
+                        onLongPress = { details = ChannelDetailsTarget(channel) },
                         onToggleFavorite = { onToggleFavorite(channel) },
                     )
                 }
             }
         }
     }
+
+    MobileChannelDetailsSheet(details, settingsViewModel, epgList, nowMillis, onSelectChannel) { details = null }
 
     MobileGroupPickerSheet(
         show = showGroupSheet,
@@ -807,6 +812,7 @@ internal fun MobileFavoritesTab(
     onClearFavorites: () -> Unit,
 ) {
     val confirmClear = remember { mutableStateOf(false) }
+    var details by remember(settingsViewModel.iptvSourceCurrent) { mutableStateOf<ChannelDetailsTarget?>(null) }
     val viewMode = settingsViewModel.uiMobileChannelViewMode
     val gridState = rememberLazyGridState()
     val listState = rememberLazyListState()
@@ -961,6 +967,7 @@ internal fun MobileFavoritesTab(
                             epgList = epgList,
                             nowMillis = nowMillis,
                             onClick = { onSelectChannel(resolved) },
+                            onLongPress = { details = ChannelDetailsTarget(resolved, fav) },
                             onToggleFavorite = { onToggleFavorite(fav.channel) },
                         )
                     }
@@ -1013,6 +1020,7 @@ internal fun MobileFavoritesTab(
                             epgList = epgList,
                             nowMillis = nowMillis,
                             onClick = { onSelectChannel(resolved) },
+                            onLongPress = { details = ChannelDetailsTarget(resolved, fav) },
                             onToggleFavorite = { onToggleFavorite(fav.channel) },
                         )
                     }
@@ -1020,6 +1028,8 @@ internal fun MobileFavoritesTab(
             }
         }
     }
+
+    MobileChannelDetailsSheet(details, settingsViewModel, epgList, nowMillis, onSelectChannel) { details = null }
 
     MobileGlassDialog(
         show = confirmClear.value,
@@ -1053,6 +1063,7 @@ internal fun MobileChannelGridCard(
     epgList: EpgList,
     nowMillis: Long,
     onClick: () -> Unit,
+    onLongPress: () -> Unit,
     onToggleFavorite: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -1096,6 +1107,7 @@ internal fun MobileChannelGridCard(
             ),
         insideMargin = PaddingValues(0.dp),
         onClick = onClick,
+        onLongPress = onLongPress,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Box(
@@ -1380,6 +1392,7 @@ internal fun MobileChannelCard(
     epgList: EpgList,
     nowMillis: Long,
     onClick: () -> Unit,
+    onLongPress: () -> Unit,
     onToggleFavorite: () -> Unit,
 ) {
     val liveProgramme = remember(epgList, channel, nowMillis / 15_000L) {
@@ -1393,6 +1406,7 @@ internal fun MobileChannelCard(
         modifier = Modifier.fillMaxWidth(),
         insideMargin = PaddingValues(start = 6.dp, end = 2.dp, top = 7.dp, bottom = 7.dp),
         onClick = onClick,
+        onLongPress = onLongPress,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),

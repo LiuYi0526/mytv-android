@@ -59,6 +59,7 @@ import top.yogiczy.mytv.core.data.entities.channel.ChannelList
 import top.yogiczy.mytv.core.data.entities.epg.EpgDisplaySchedule
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.displayGuide
+import top.yogiczy.mytv.core.data.entities.epg.EpgMatchDetails
 import top.yogiczy.mytv.core.data.entities.epg.matchDetails
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeReserveList
@@ -334,51 +335,10 @@ internal fun MobileEpgTab(
         }
     }
 
-    val matchListState = rememberLazyListState()
-    val matchSheetMaxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.72f
-    MobileGlassBottomSheet(
-        show = showMatch,
-        title = "节目单匹配详情",
-        scrollOffset = matchListState::sheetScrollOffset,
-        onDismissRequest = { showMatch = false },
-    ) { headerPadding ->
+    MobileEpgMatchSheet(showMatch, onDismiss = { showMatch = false }) {
         val enabled = settingsViewModel.epgEnable
-        val details = remember(epgList, selectedChannel, enabled, nowMillis / 60_000L) {
+        remember(epgList, selectedChannel, enabled, nowMillis / 60_000L) {
             epgList.matchDetails(selectedChannel, enabled, nowMillis, zoneId)
-        }
-        val basePadding = mobileSheetContentPadding(headerPadding)
-        LazyColumn(
-            state = matchListState,
-            modifier = Modifier.fillMaxWidth().heightIn(max = matchSheetMaxHeight)
-                .mobileSheetScrollBar(matchListState, headerPadding, interactive = false),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = basePadding.calculateTopPadding() + 4.dp,
-                bottom = basePadding.calculateBottomPadding(),
-            ),
-        ) {
-            item {
-                Text(
-                    details.summary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
-                    color = MiuixTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 16.dp),
-                )
-            }
-            items(details.rows) { (name, value, missed) ->
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    Text(
-                        name, modifier = Modifier.width(90.dp), fontSize = 14.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                    Text(
-                        value, modifier = Modifier.weight(1f), fontSize = 15.sp,
-                        color = if (missed) Color(0xFFE08824) else Color.Unspecified,
-                    )
-                }
-            }
         }
     }
 
@@ -727,7 +687,59 @@ internal fun MobileChannelPickerSheet(
     }
 }
 
-private fun formatTimeRange(programme: EpgProgramme, zoneId: ZoneId): String {
+@Composable
+internal fun MobileEpgMatchSheet(
+    show: Boolean,
+    onDismiss: () -> Unit,
+    content: @Composable () -> EpgMatchDetails,
+) {
+    val matchListState = rememberLazyListState()
+    val matchSheetMaxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.72f
+    MobileGlassBottomSheet(
+        show = show,
+        title = "节目单匹配详情",
+        scrollOffset = matchListState::sheetScrollOffset,
+        onDismissRequest = onDismiss,
+    ) { headerPadding ->
+        val details = content()
+        val basePadding = mobileSheetContentPadding(headerPadding)
+        LazyColumn(
+            state = matchListState,
+            modifier = Modifier.fillMaxWidth().heightIn(max = matchSheetMaxHeight)
+                .mobileSheetScrollBar(matchListState, headerPadding, interactive = false),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = basePadding.calculateTopPadding() + 4.dp,
+                bottom = basePadding.calculateBottomPadding(),
+            ),
+        ) {
+            item {
+                Text(
+                    details.summary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                    color = MiuixTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 16.dp),
+                )
+            }
+            items(details.rows) { (name, value, missed) ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Text(
+                        name, modifier = Modifier.width(90.dp), fontSize = 14.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                    Text(
+                        value, modifier = Modifier.weight(1f), fontSize = 15.sp,
+                        color = if (missed) Color(0xFFE08824) else Color.Unspecified,
+                    )
+                }
+            }
+        }
+    }
+}
+
+internal fun formatTimeRange(programme: EpgProgramme, zoneId: ZoneId): String {
     val start = formatProgrammeTime(programme.startAt, zoneId)
     val end = formatProgrammeTime(programme.endAt, zoneId)
     return "$start-$end"

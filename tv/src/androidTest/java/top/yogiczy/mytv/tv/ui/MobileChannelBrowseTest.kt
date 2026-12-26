@@ -13,9 +13,15 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
@@ -37,9 +43,12 @@ import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLineList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelList
+import top.yogiczy.mytv.core.data.entities.epg.Epg
 import top.yogiczy.mytv.core.data.entities.epg.EpgDisplaySchedule
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
+import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeList
+import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
 import top.yogiczy.mytv.core.data.utils.MobileChannelViewMode
 import top.yogiczy.mytv.core.data.utils.SP
 import top.yogiczy.mytv.tv.ui.mobile.MobileChannelText
@@ -128,6 +137,84 @@ class MobileChannelBrowseTest {
             compose.mainClock.autoAdvance = true
         }
         compose.onNodeWithText("测试频道0").assertIsNotDisplayed()
+    }
+
+    @Test fun longPressListShowsGuideAndOnlyPlaysOnConfirmation() = verifyDetails(MobileChannelViewMode.LIST)
+
+    @Test fun longPressGridOpensLineWithoutPlaying() = verifyDetails(MobileChannelViewMode.GRID)
+
+    private fun verifyDetails(mode: MobileChannelViewMode) {
+        val now = System.currentTimeMillis()
+        val channel = Channel(name = "测试新闻", index = 3, groupName = "本地", epgId = "local",
+            lineList = ChannelLineList(listOf(ChannelLine("https://example.invalid/live.m3u8", name = "高清主线"))))
+        val groups = ChannelGroupList(listOf(ChannelGroup("本地", ChannelList(listOf(channel)))))
+        val guide = EpgList(listOf(Epg(channelId = "local", channelList = listOf("测试新闻"),
+            programmeList = EpgProgrammeList(listOf(
+                EpgProgramme(now - 60_000, now + 60_000, "新闻播报"),
+                EpgProgramme(now + 60_000, now + 120_000, "天气看点"),
+            )))))
+        val settings = SettingsViewModel().apply {
+            iptvSourceCurrent = IptvSource("示例订阅")
+            uiMobileChannelViewMode = mode
+            uiShowChannelLogo = false
+            epgEnable = true
+        }
+        val selections = mutableListOf<Channel>()
+        compose.setContent {
+            MiuixTheme(colors = lightColorScheme()) {
+                Scaffold {
+                    MobileChannelsTab(MainUiState.Ready(groups, groups), groups, ChannelList(),
+                        guide, Channel.EMPTY, ChannelFavoriteList(), settings, now,
+                        onSelectChannel = { selections.add(it) }, onToggleFavorite = {},
+                        onOpenSourceSettings = {}, onReload = {})
+                }
+            }
+        }
+        compose.onNodeWithText(channel.name).performTouchInput { longClick() }
+        compose.onNodeWithText("频道详情").assertIsDisplayed()
+        compose.onNodeWithText("04 · 示例订阅 · 本地").assertIsDisplayed()
+        compose.onNodeWithText("天气看点").assertIsDisplayed()
+        compose.runOnIdle { assertTrue(selections.isEmpty()) }
+        if (mode == MobileChannelViewMode.LIST) {
+            compose.onNodeWithText("观看直播").performClick()
+            compose.runOnIdle { assertEquals(listOf(channel), selections) }
+        } else {
+            val line = compose.onNodeWithText("高清主线").performScrollTo()
+            val viewport = compose.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasText("高清主线")))
+                .getUnclippedBoundsInRoot()
+            val card = line.getUnclippedBoundsInRoot()
+            // The scrollbar needs its own gutter outside the actionable row on either layout direction.
+            assertTrue(card.left - viewport.left >= 11.dp && viewport.right - card.right >= 11.dp)
+            line.performClick()
+            compose.onNodeWithText("线路详情").assertIsDisplayed()
+            compose.onNodeWithText("流媒体格式").assertIsDisplayed()
+            compose.runOnIdle { assertTrue(selections.isEmpty()) }
+        }
+    }
+
+    @Test fun favoriteFromAnotherSubscriptionDoesNotUseActiveGuide() {
+        val channel = Channel(name = "新闻台", index = 5, epgId = "news")
+        val favorites = ChannelFavoriteList(listOf(ChannelFavorite(channel, "原订阅", "资讯")))
+        val settings = SettingsViewModel().apply {
+            iptvSourceCurrent = IptvSource("当前订阅")
+            uiMobileChannelViewMode = MobileChannelViewMode.LIST
+            uiShowChannelLogo = false
+            epgEnable = true
+        }
+        val guide = EpgList(listOf(Epg(channelId = "news", channelList = listOf("新闻台"),
+            programmeList = EpgProgrammeList(listOf(EpgProgramme(0, 60_000, "同名频道节目"))))))
+        compose.setContent {
+            MiuixTheme(colors = lightColorScheme()) {
+                Scaffold {
+                    MobileFavoritesTab(favorites, ChannelList(), guide, Channel.EMPTY, settings, 1000L,
+                        onSelectChannel = { error("长按不应播放") }, onToggleFavorite = {}, onClearFavorites = {})
+                }
+            }
+        }
+        compose.onNodeWithText(channel.name).performTouchInput { longClick() }
+        compose.onNodeWithText("06 · 原订阅 · 资讯").assertIsDisplayed()
+        compose.onNodeWithText("切换到原订阅源后可查看节目单").assertIsDisplayed()
+        compose.onNodeWithText("节目单匹配").assertDoesNotExist()
     }
 
     @Test fun favoritesKeepNumberAndLastPlayedWithoutLineBadges() {

@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -45,6 +46,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
+import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.glass.GlassTransformPopup
@@ -74,6 +76,7 @@ internal fun mobileSheetContentPadding(
     headerPadding: PaddingValues,
     extraTop: Dp = 0.dp,
     extraBottom: Dp = 16.dp,
+    horizontal: Dp = 0.dp,
 ): PaddingValues {
     val hasBackdrop = LocalMobileGlassScene.current != null
     val navBottom = if (hasBackdrop) {
@@ -82,6 +85,8 @@ internal fun mobileSheetContentPadding(
         0.dp
     }
     return PaddingValues(
+        start = horizontal,
+        end = horizontal,
         top = headerPadding.calculateTopPadding() + extraTop,
         bottom = navBottom + extraBottom,
     )
@@ -139,6 +144,7 @@ internal fun MobileGlassBottomSheet(
     progressiveBlur: Boolean = true,
     headerBottomContent: @Composable () -> Unit = {},
     scrollOffset: (() -> Float)? = null,
+    insideMargin: DpSize = GlassBottomSheetDefaults.InsideMargin,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val available = LocalPlaybackSheetHeight.current
@@ -160,6 +166,7 @@ internal fun MobileGlassBottomSheet(
         // Constrain the panel including the handle, header and system insets, not just its body.
         modifier = if (limit != null) Modifier.heightIn(max = limit) else Modifier,
         backdrop = scene?.backdrop,
+        insideMargin = insideMargin,
         progressiveBlur = progressiveBlur && scene != null,
         headerBottomContent = headerBottomContent,
         scrollOffset = scrollOffset,
