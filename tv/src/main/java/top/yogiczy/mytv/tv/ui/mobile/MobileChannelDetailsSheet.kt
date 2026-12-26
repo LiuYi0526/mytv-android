@@ -44,6 +44,8 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
 import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -123,14 +125,20 @@ internal fun MobileChannelDetailsSheet(
             }
             if (channel.lineList.isNotEmpty()) {
                 item {
-                    TextButton(
-                        text = "观看直播", modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                    GlassDialogButton(
                         onClick = {
                             onDismiss()
                             onPlay(channel)
                         },
-                    )
+                        modifier = Modifier.fillMaxWidth(),
+                        role = GlassDialogButtonRole.Primary,
+                    ) {
+                        Text(
+                            text = "观看直播",
+                            style = MiuixTheme.textStyles.button,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
             item {

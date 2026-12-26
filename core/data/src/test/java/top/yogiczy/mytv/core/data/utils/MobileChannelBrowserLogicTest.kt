@@ -98,4 +98,45 @@ class MobileChannelBrowserLogicTest {
         )
         assertNotEquals(light.startArgb, light.endArgb)
     }
+
+    @Test
+    fun logoBackdropPalette_treatsWhiteLogoWithDropShadowAndGrayPillConsistentlyAcrossChannels() {
+        // Simulates CCTV-8..15 style PNGs: 36% white/silver strokes, 34% soft black drop-shadow,
+        // 20% translucent gray number pill, and 10% transparent margin, plus tiny cool-silver bevel noise.
+        val silverWhite = 0xF0E6ECF0.toInt()
+        val dropShadow = 0x50101010
+        val grayPill = 0x58888888
+        val transparent = 0x00000000
+        val pixels = IntArray(100) { idx ->
+            when {
+                idx < 36 -> silverWhite
+                idx < 70 -> dropShadow
+                idx < 90 -> grayPill
+                else -> transparent
+            }
+        }
+
+        val cctv8 = LogoBackdropPalette.analyzePixels(pixels, darkTheme = false, fallbackSeed = "CCTV-8 电视剧")
+        val cctv10 = LogoBackdropPalette.analyzePixels(pixels, darkTheme = false, fallbackSeed = "CCTV-10 科教")
+        val cctv12 = LogoBackdropPalette.analyzePixels(pixels, darkTheme = false, fallbackSeed = "CCTV-12 社会与法")
+
+        assertTrue(cctv8.isPredominantlyLightLogo)
+        assertEquals(cctv10, cctv8)
+        assertEquals(cctv10, cctv12)
+        assertTrue(LogoBackdropPalette.relativeLuminance(cctv8.startArgb) < 0.45f)
+    }
+
+    @Test
+    fun logoBackdropPalette_usesNeutralBackdropInsteadOfChannelNameRainbowForDarkAchromaticLogos() {
+        val black = 0xFF1A1A1A.toInt()
+        val transparent = 0x00000000
+        val pixels = IntArray(100) { idx -> if (idx < 40) black else transparent }
+
+        val chA = LogoBackdropPalette.analyzePixels(pixels, darkTheme = false, fallbackSeed = "Channel Alpha")
+        val chB = LogoBackdropPalette.analyzePixels(pixels, darkTheme = false, fallbackSeed = "Channel Beta")
+
+        assertFalse(chA.isPredominantlyLightLogo)
+        assertEquals("Dark monochrome logos should share a clean neutral backdrop", chA, chB)
+        assertTrue(LogoBackdropPalette.relativeLuminance(chA.startArgb) > 0.85f)
+    }
 }

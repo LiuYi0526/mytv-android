@@ -1083,13 +1083,21 @@ internal fun MobileChannelGridCard(
         channel.resolveLogo(overrideLogo, logoProvider)?.takeIf { it.isNotBlank() }
     }
     val fallbackUrl = channel.logo?.takeIf { it.isNotBlank() && it != preferredUrl }
+    var useFallback by remember(preferredUrl, fallbackUrl) { mutableStateOf(false) }
+    val activeUrl = if (!useFallback) preferredUrl ?: fallbackUrl else fallbackUrl
+    var loadFailed by remember(activeUrl) { mutableStateOf(false) }
+    val hasLogoToRender = showLogo && activeUrl != null && !loadFailed
 
-    var backdrop by remember(preferredUrl, fallbackUrl, channel.name, darkTheme) {
-        mutableStateOf<LogoBackdropColors>(
+    var extractedBackdrop by remember(preferredUrl, fallbackUrl, darkTheme) {
+        mutableStateOf<LogoBackdropColors?>(
             LogoBackdropPalette.peekCached(preferredUrl, darkTheme)
                 ?: LogoBackdropPalette.peekCached(fallbackUrl, darkTheme)
-                ?: LogoBackdropPalette.fallbackColors(channel.name, darkTheme)
         )
+    }
+    val backdrop = when {
+        !hasLogoToRender -> LogoBackdropPalette.fallbackColors(channel.name, darkTheme)
+        extractedBackdrop != null -> extractedBackdrop!!
+        else -> LogoBackdropPalette.neutralPlaceholderColors(darkTheme)
     }
 
     val cardShape = RoundedCornerShape(14.dp)
@@ -1129,11 +1137,7 @@ internal fun MobileChannelGridCard(
                         .fillMaxHeight(0.58f),
                     contentAlignment = Alignment.Center,
                 ) {
-                    var useFallback by remember(preferredUrl, fallbackUrl) { mutableStateOf(false) }
-                    val activeUrl = if (!useFallback) preferredUrl ?: fallbackUrl else fallbackUrl
-                    var loadFailed by remember(activeUrl) { mutableStateOf(false) }
-
-                    if (!showLogo || activeUrl == null || loadFailed) {
+                    if (!hasLogoToRender) {
                         MobileStageMonogramText(
                             name = channel.name,
                             lightText = stageIsDark,
@@ -1147,7 +1151,7 @@ internal fun MobileChannelGridCard(
                             onSuccess = { state ->
                                 val cached = LogoBackdropPalette.peekCached(activeUrl, darkTheme)
                                 if (cached != null) {
-                                    if (backdrop != cached) backdrop = cached
+                                    if (extractedBackdrop != cached) extractedBackdrop = cached
                                 } else {
                                     (state.result.image as? BitmapImage)?.bitmap?.let { bmp ->
                                         val extracted = LogoBackdropPalette.extractFromBitmap(
@@ -1156,7 +1160,7 @@ internal fun MobileChannelGridCard(
                                             darkTheme = darkTheme,
                                             fallbackSeed = channel.name,
                                         )
-                                        if (backdrop != extracted) backdrop = extracted
+                                        if (extractedBackdrop != extracted) extractedBackdrop = extracted
                                     }
                                 }
                             },

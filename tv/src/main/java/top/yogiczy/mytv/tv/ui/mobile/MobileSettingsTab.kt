@@ -103,6 +103,8 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
@@ -995,13 +997,18 @@ private fun MobileGitHubMirrorSheet(
                     latencies.isNotEmpty() -> "重新测试各镜像耗时"
                     else -> "测试各镜像耗时"
                 }
-                TextButton(
-                    text = buttonLabel,
-                    enabled = !testing,
+                GlassDialogButton(
                     onClick = settingsViewModel::testUpdateSources,
+                    enabled = !testing,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
+                    role = GlassDialogButtonRole.Primary,
+                ) {
+                    Text(
+                        text = buttonLabel,
+                        style = MiuixTheme.textStyles.button,
+                        maxLines = 1,
+                    )
+                }
             }
 
             item(key = "mirror-sources-card") {

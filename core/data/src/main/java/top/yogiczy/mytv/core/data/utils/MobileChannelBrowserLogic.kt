@@ -91,6 +91,10 @@ object LogoBackdropPalette {
     private const val HUE_BINS = 12
     private const val CACHE_LIMIT = 384
 
+    // Bump key prefix when palette rules change so in-process lookups never mix old entries.
+    private fun buildCacheKey(cacheKey: String, darkTheme: Boolean): String =
+        "v2|${if (darkTheme) "D" else "L"}|$cacheKey"
+
     private val cache: MutableMap<String, LogoBackdropColors> = Collections.synchronizedMap(
         object : LinkedHashMap<String, LogoBackdropColors>(128, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, LogoBackdropColors>?): Boolean =
@@ -103,7 +107,7 @@ object LogoBackdropPalette {
         darkTheme: Boolean,
     ): LogoBackdropColors? {
         if (cacheKey.isNullOrBlank()) return null
-        return cache["${if (darkTheme) "D" else "L"}|$cacheKey"]
+        return cache[buildCacheKey(cacheKey, darkTheme)]
     }
 
     fun extractFromBitmap(
@@ -112,16 +116,16 @@ object LogoBackdropPalette {
         darkTheme: Boolean,
         fallbackSeed: String = cacheKey,
     ): LogoBackdropColors {
-        val fullKey = "${if (darkTheme) "D" else "L"}|$cacheKey"
+        val fullKey = buildCacheKey(cacheKey, darkTheme)
         cache[fullKey]?.let { return it }
 
         if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
-            return fallbackColors(fallbackSeed, darkTheme)
+            return neutralPlaceholderColors(darkTheme)
         }
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
             bitmap.config == Bitmap.Config.HARDWARE
         ) {
-            return fallbackColors(fallbackSeed, darkTheme)
+            return neutralPlaceholderColors(darkTheme)
         }
 
         val samples = sampleBitmapPixels(bitmap)
@@ -150,10 +154,12 @@ object LogoBackdropPalette {
     fun analyzePixels(
         pixels: IntArray,
         darkTheme: Boolean,
-        fallbackSeed: String = "",
+        @Suppress("UNUSED_PARAMETER") fallbackSeed: String = "",
     ): LogoBackdropColors {
         var visibleCount = 0
-        var lightLowSatCount = 0
+        var hasTransparency = false
+        var totalOpacityWeight = 0f
+        var lightAchromaticWeight = 0f
 
         val binWeights = FloatArray(HUE_BINS)
         val binCos = FloatArray(HUE_BINS)
@@ -162,8 +168,16 @@ object LogoBackdropPalette {
 
         for (argb in pixels) {
             val alpha = (argb ushr 24) and 0xFF
-            if (alpha < 48) continue
+            if (alpha < 245) {
+                hasTransparency = true
+            }
+            if (alpha < 32) continue
             visibleCount++
+
+            val alphaFactor = alpha / 255f
+            // Square alpha so opaque logo strokes dominate over faint drop-shadows and translucent pills.
+            val opacityWeight = alphaFactor * alphaFactor
+            totalOpacityWeight += opacityWeight
 
             val r = ((argb ushr 16) and 0xFF) / 255f
             val g = ((argb ushr 8) and 0xFF) / 255f
@@ -174,18 +188,16 @@ object LogoBackdropPalette {
             val delta = maxC - minC
             val lum = 0.2126f * r + 0.7152f * g + 0.0722f * b
             val lightness = (maxC + minC) * 0.5f
-            val sat = if (delta < 1e-4f) {
-                0f
-            } else {
-                delta / (1f - abs(2f * lightness - 1f)).coerceAtLeast(1e-4f)
+            val hsvSat = if (maxC < 1e-4f) 0f else delta / maxC
+
+            if (lum >= 0.68f && (delta < 0.10f || hsvSat <= 0.22f)) {
+                lightAchromaticWeight += opacityWeight
             }
 
-            if (lum >= 0.78f && sat <= 0.20f) {
-                lightLowSatCount++
-            }
+            // Require true RGB chroma spread (delta >= 0.10f) so silver/white bevels with 2-5 bit noise aren't treated as colored hues.
+            if (delta < 0.10f || hsvSat < 0.16f || lum < 0.07f || lum > 0.94f) continue
 
-            if (sat < 0.14f || lum < 0.07f || lum > 0.94f) continue
-
+            val hslSat = (delta / (1f - abs(2f * lightness - 1f)).coerceAtLeast(1e-4f)).coerceIn(0f, 1f)
             val rawHue = when (maxC) {
                 r -> 60f * (((g - b) / delta) % 6f)
                 g -> 60f * (((b - r) / delta) + 2f)
@@ -193,22 +205,21 @@ object LogoBackdropPalette {
             }
             val hue = ((rawHue % 360f) + 360f) % 360f
             val bin = ((hue / (360f / HUE_BINS)).toInt()) % HUE_BINS
-            val alphaFactor = alpha / 255f
             val midToneBoost = 1f - (abs(lightness - 0.5f) * 0.8f).coerceIn(0f, 0.5f)
-            val weight = alphaFactor * (0.25f + sat * 1.75f) * midToneBoost
+            val weight = opacityWeight * (0.25f + hslSat * 1.75f) * midToneBoost
 
             val rad = Math.toRadians(hue.toDouble())
             binWeights[bin] += weight
             binCos[bin] += (cos(rad) * weight).toFloat()
             binSin[bin] += (sin(rad) * weight).toFloat()
-            binSatSum[bin] += sat * weight
+            binSatSum[bin] += hslSat * weight
         }
 
-        if (visibleCount == 0) {
-            return fallbackColors(fallbackSeed, darkTheme)
+        if (visibleCount == 0 || totalOpacityWeight <= 0f) {
+            return neutralPlaceholderColors(darkTheme)
         }
 
-        val isLightLogo = lightLowSatCount.toFloat() / visibleCount.toFloat() >= 0.62f
+        val isLightLogo = hasTransparency && (lightAchromaticWeight / totalOpacityWeight >= 0.45f)
 
         var bestBin = -1
         var bestClusterWeight = 0f
@@ -223,8 +234,8 @@ object LogoBackdropPalette {
         }
 
         val totalChromaWeight = binWeights.sum()
-        if (bestBin < 0 || totalChromaWeight < visibleCount * 0.04f) {
-            return achromaticBackdrop(fallbackSeed, darkTheme, isLightLogo)
+        if (bestBin < 0 || totalChromaWeight < totalOpacityWeight * 0.08f) {
+            return achromaticLogoBackdrop(darkTheme, isLightLogo)
         }
 
         val prev = (bestBin + HUE_BINS - 1) % HUE_BINS
@@ -240,13 +251,36 @@ object LogoBackdropPalette {
         return synthesizeGradient(meanHue, meanSat, darkTheme, isLightLogo)
     }
 
+    fun neutralPlaceholderColors(darkTheme: Boolean): LogoBackdropColors =
+        achromaticLogoBackdrop(darkTheme = darkTheme, isLightLogo = false)
+
+    /** Used only for text-only monogram cards when no logo image is available. */
     fun fallbackColors(
         seed: String,
         darkTheme: Boolean,
-    ): LogoBackdropColors = achromaticBackdrop(seed, darkTheme, isLightLogo = false)
+    ): LogoBackdropColors {
+        val trimmed = seed.trim()
+        if (trimmed.isEmpty()) {
+            return neutralPlaceholderColors(darkTheme)
+        }
+        val hash = trimmed.fold(5381) { acc, ch -> ((acc shl 5) + acc) xor ch.code }
+        val hue = ((hash and 0x7FFFFFFF) % 360).toFloat()
+        return if (darkTheme) {
+            LogoBackdropColors(
+                startArgb = hslToArgb(hue, 0.20f, 0.21f),
+                endArgb = hslToArgb((hue + 16f) % 360f, 0.18f, 0.14f),
+                isPredominantlyLightLogo = false,
+            )
+        } else {
+            LogoBackdropColors(
+                startArgb = hslToArgb(hue, 0.24f, 0.92f),
+                endArgb = hslToArgb((hue + 16f) % 360f, 0.20f, 0.86f),
+                isPredominantlyLightLogo = false,
+            )
+        }
+    }
 
-    private fun achromaticBackdrop(
-        seed: String,
+    private fun achromaticLogoBackdrop(
         darkTheme: Boolean,
         isLightLogo: Boolean,
     ): LogoBackdropColors {
@@ -265,28 +299,10 @@ object LogoBackdropPalette {
                 )
             }
         }
-        val trimmed = seed.trim()
-        if (trimmed.isEmpty()) {
-            return if (darkTheme) {
-                LogoBackdropColors(0xFF232933.toInt(), 0xFF181D25.toInt(), false)
-            } else {
-                LogoBackdropColors(0xFFEDF1F7.toInt(), 0xFFE2E8F0.toInt(), false)
-            }
-        }
-        val hash = trimmed.fold(5381) { acc, ch -> ((acc shl 5) + acc) xor ch.code }
-        val hue = ((hash and 0x7FFFFFFF) % 360).toFloat()
         return if (darkTheme) {
-            LogoBackdropColors(
-                startArgb = hslToArgb(hue, 0.20f, 0.21f),
-                endArgb = hslToArgb((hue + 16f) % 360f, 0.18f, 0.14f),
-                isPredominantlyLightLogo = false,
-            )
+            LogoBackdropColors(0xFF232933.toInt(), 0xFF181D25.toInt(), false)
         } else {
-            LogoBackdropColors(
-                startArgb = hslToArgb(hue, 0.24f, 0.92f),
-                endArgb = hslToArgb((hue + 16f) % 360f, 0.20f, 0.86f),
-                isPredominantlyLightLogo = false,
-            )
+            LogoBackdropColors(0xFFEDF1F7.toInt(), 0xFFE2E8F0.toInt(), false)
         }
     }
 

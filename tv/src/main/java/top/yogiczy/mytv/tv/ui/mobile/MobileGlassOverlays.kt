@@ -40,14 +40,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.DropdownArrowEndAction
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
 import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.glass.GlassTransformPopup
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
@@ -116,22 +116,32 @@ internal fun MobileDialogButtonRow(
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        TextButton(
-            text = dismissText,
-            enabled = dismissEnabled,
+        GlassDialogButton(
             onClick = onDismiss,
+            enabled = dismissEnabled,
             modifier = Modifier.weight(1f),
-        )
-        if (confirmText != null && onConfirm != null) {
-            TextButton(
-                text = confirmText,
-                enabled = confirmEnabled,
-                onClick = onConfirm,
-                modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+        ) {
+            Text(
+                text = dismissText,
+                style = MiuixTheme.textStyles.button,
+                maxLines = 1,
             )
+        }
+        if (confirmText != null && onConfirm != null) {
+            GlassDialogButton(
+                onClick = onConfirm,
+                enabled = confirmEnabled,
+                modifier = Modifier.weight(1f),
+                role = GlassDialogButtonRole.Primary,
+            ) {
+                Text(
+                    text = confirmText,
+                    style = MiuixTheme.textStyles.button,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
