@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,6 +64,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList
@@ -198,6 +200,7 @@ internal fun MobileSettingsTab(
     updateViewModel: UpdateViewModel,
     onOpenSourceSettings: () -> Unit,
     bottomContentPadding: Dp = 0.dp,
+    isActiveTab: Boolean = true,
     onReload: () -> Unit,
     onOpenEpgSources: () -> Unit,
     onCheckUpdate: () -> Unit,
@@ -231,7 +234,14 @@ internal fun MobileSettingsTab(
     val translationSettings = remember(context) { SubtitleTranslationSettings.get(context) }
 
     var totalCacheBytes by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(Unit) {
+    var cacheSizeInitialized by remember { mutableStateOf(false) }
+    var cacheRefreshRevision by remember { mutableIntStateOf(0) }
+    LaunchedEffect(isActiveTab, cacheRefreshRevision) {
+        if (!isActiveTab) return@LaunchedEffect
+        if (cacheSizeInitialized && cacheRefreshRevision == 0) {
+            // Let the tab transition render cleanly before re-statting cache directories.
+            delay(160)
+        }
         runCatching {
             combine(
                 FsUtil.getDirSizeFlow(Globals.cacheDir),
@@ -239,7 +249,10 @@ internal fun MobileSettingsTab(
                 FsUtil.getDirSizeFlow(EpgSource.guideDir),
             ) { temporary, channels, guides ->
                 temporary + channels + guides
-            }.collect { totalCacheBytes = it }
+            }.collect { sum ->
+                if (totalCacheBytes != sum) totalCacheBytes = sum
+                cacheSizeInitialized = true
+            }
         }
     }
 
@@ -574,6 +587,7 @@ internal fun MobileSettingsTab(
                     top.yogiczy.mytv.tv.ui.screensold.channelline.LinePlaybackCache.shared.clear()
                     IptvRepository.clearAllCache()
                     EpgRepository.clearAllCache()
+                    cacheRefreshRevision++
                     Snackbar.show("缓存已清除")
                     onReload()
                 }

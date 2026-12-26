@@ -67,7 +67,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.BitmapImage
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImage
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelFavoriteList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList
@@ -341,6 +341,13 @@ internal fun MobileChannelsTab(
             }
         }
         val viewMode = settingsViewModel.uiMobileChannelViewMode
+        val favoriteChannelSet = remember(favoriteChannels, settingsViewModel.iptvChannelFavoriteEnable) {
+            if (!settingsViewModel.iptvChannelFavoriteEnable || favoriteChannels.isEmpty()) {
+                emptySet()
+            } else {
+                favoriteChannels.mapTo(HashSet(favoriteChannels.size)) { it.channel }
+            }
+        }
 
         Row(
             modifier = Modifier
@@ -415,8 +422,7 @@ internal fun MobileChannelsTab(
                     items = displayedChannels,
                     key = { ch -> "grid-${ch.groupName}-${ch.index}-${ch.name}-${ch.lineList.firstOrNull()?.url.orEmpty()}" },
                 ) { channel ->
-                    val isFav = settingsViewModel.iptvChannelFavoriteEnable &&
-                        favoriteChannels.any { it.channel == channel }
+                    val isFav = channel in favoriteChannelSet
                     MobileChannelGridCard(
                         channel = channel,
                         isPlaying = channel == currentChannel,
@@ -452,8 +458,7 @@ internal fun MobileChannelsTab(
                     items = displayedChannels,
                     key = { ch -> "${ch.groupName}-${ch.index}-${ch.name}-${ch.lineList.firstOrNull()?.url.orEmpty()}" },
                 ) { channel ->
-                    val isFav = settingsViewModel.iptvChannelFavoriteEnable &&
-                        favoriteChannels.any { it.channel == channel }
+                    val isFav = channel in favoriteChannelSet
                     MobileChannelCard(
                         channel = channel,
                         isPlaying = channel == currentChannel,
@@ -873,6 +878,20 @@ internal fun MobileFavoritesTab(
         val multiSource = remember(orderedFavorites) {
             orderedFavorites.map { it.iptvSourceName }.distinct().size > 1
         }
+        val channelByGroupAndName = remember(allChannels) {
+            HashMap<Pair<String, String>, Channel>(allChannels.size).apply {
+                for (ch in allChannels) {
+                    putIfAbsent(ch.groupName to ch.name, ch)
+                }
+            }
+        }
+        val channelByIdentity = remember(allChannels) {
+            HashMap<Channel, Channel>(allChannels.size).apply {
+                for (ch in allChannels) {
+                    putIfAbsent(ch, ch)
+                }
+            }
+        }
         val grouped = remember(orderedFavorites, multiSource) {
             orderedFavorites.groupBy { fav ->
                 if (multiSource && fav.iptvSourceName.isNotBlank()) {
@@ -910,10 +929,10 @@ internal fun MobileFavoritesTab(
                         items = sectionItems,
                         key = { fav -> "fav-grid-${fav.iptvSourceName}-${fav.groupName}-${fav.channel.name}-${fav.channel.lineList.firstOrNull()?.url.orEmpty()}" },
                     ) { fav ->
-                        val resolved = remember(fav, allChannels, settingsViewModel.iptvSourceCurrent) {
+                        val resolved = remember(fav, channelByGroupAndName, channelByIdentity, settingsViewModel.iptvSourceCurrent) {
                             if (fav.iptvSourceName == settingsViewModel.iptvSourceCurrent.name) {
-                                allChannels.firstOrNull { it.groupName == fav.groupName && it.name == fav.channel.name }
-                                    ?: allChannels.firstOrNull { it == fav.channel }
+                                channelByGroupAndName[fav.groupName to fav.channel.name]
+                                    ?: channelByIdentity[fav.channel]
                                     ?: fav.channel
                             } else {
                                 fav.channel
@@ -961,10 +980,10 @@ internal fun MobileFavoritesTab(
                         items = sectionItems,
                         key = { fav -> "fav-${fav.iptvSourceName}-${fav.groupName}-${fav.channel.name}-${fav.channel.lineList.firstOrNull()?.url.orEmpty()}" },
                     ) { fav ->
-                        val resolved = remember(fav, allChannels, settingsViewModel.iptvSourceCurrent) {
+                        val resolved = remember(fav, channelByGroupAndName, channelByIdentity, settingsViewModel.iptvSourceCurrent) {
                             if (fav.iptvSourceName == settingsViewModel.iptvSourceCurrent.name) {
-                                allChannels.firstOrNull { it.groupName == fav.groupName && it.name == fav.channel.name }
-                                    ?: allChannels.firstOrNull { it == fav.channel }
+                                channelByGroupAndName[fav.groupName to fav.channel.name]
+                                    ?: channelByIdentity[fav.channel]
                                     ?: fav.channel
                             } else {
                                 fav.channel
@@ -1089,56 +1108,42 @@ internal fun MobileChannelGridCard(
                         .fillMaxHeight(0.58f),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (!showLogo || preferredUrl == null) {
+                    var useFallback by remember(preferredUrl, fallbackUrl) { mutableStateOf(false) }
+                    val activeUrl = if (!useFallback) preferredUrl ?: fallbackUrl else fallbackUrl
+                    var loadFailed by remember(activeUrl) { mutableStateOf(false) }
+
+                    if (!showLogo || activeUrl == null || loadFailed) {
                         MobileStageMonogramText(
                             name = channel.name,
                             lightText = stageIsDark,
                         )
                     } else {
-                        SubcomposeAsyncImage(
-                            model = remember(context, preferredUrl) { channelLogoRequest(context, preferredUrl) },
+                        AsyncImage(
+                            model = remember(context, activeUrl) { channelLogoRequest(context, activeUrl) },
                             contentDescription = channel.name,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize(),
                             onSuccess = { state ->
-                                (state.result.image as? BitmapImage)?.bitmap?.let { bmp ->
-                                    backdrop = LogoBackdropPalette.extractFromBitmap(
-                                        cacheKey = preferredUrl,
-                                        bitmap = bmp,
-                                        darkTheme = darkTheme,
-                                        fallbackSeed = channel.name,
-                                    )
+                                val cached = LogoBackdropPalette.peekCached(activeUrl, darkTheme)
+                                if (cached != null) {
+                                    if (backdrop != cached) backdrop = cached
+                                } else {
+                                    (state.result.image as? BitmapImage)?.bitmap?.let { bmp ->
+                                        val extracted = LogoBackdropPalette.extractFromBitmap(
+                                            cacheKey = activeUrl,
+                                            bitmap = bmp,
+                                            darkTheme = darkTheme,
+                                            fallbackSeed = channel.name,
+                                        )
+                                        if (backdrop != extracted) backdrop = extracted
+                                    }
                                 }
                             },
-                            error = {
-                                if (fallbackUrl != null) {
-                                    SubcomposeAsyncImage(
-                                        model = remember(context, fallbackUrl) { channelLogoRequest(context, fallbackUrl) },
-                                        contentDescription = channel.name,
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier.fillMaxSize(),
-                                        onSuccess = { state ->
-                                            (state.result.image as? BitmapImage)?.bitmap?.let { bmp ->
-                                                backdrop = LogoBackdropPalette.extractFromBitmap(
-                                                    cacheKey = fallbackUrl,
-                                                    bitmap = bmp,
-                                                    darkTheme = darkTheme,
-                                                    fallbackSeed = channel.name,
-                                                )
-                                            }
-                                        },
-                                        error = {
-                                            MobileStageMonogramText(
-                                                name = channel.name,
-                                                lightText = stageIsDark,
-                                            )
-                                        },
-                                    )
+                            onError = {
+                                if (!useFallback && preferredUrl != null && fallbackUrl != null) {
+                                    useFallback = true
                                 } else {
-                                    MobileStageMonogramText(
-                                        name = channel.name,
-                                        lightText = stageIsDark,
-                                    )
+                                    loadFailed = true
                                 }
                             },
                         )
@@ -1520,45 +1525,41 @@ internal fun MobileChannelLogo(
             .padding(horizontal = 4.dp, vertical = 3.dp),
         contentAlignment = Alignment.Center,
     ) {
-        if (preferredUrl == null) {
+        var useFallback by remember(preferredUrl, fallbackUrl) { mutableStateOf(false) }
+        val activeUrl = if (!useFallback) preferredUrl ?: fallbackUrl else fallbackUrl
+        var loadFailed by remember(activeUrl) { mutableStateOf(false) }
+
+        if (activeUrl == null || loadFailed) {
             MobileLogoFallbackText(channel.name)
         } else {
-            SubcomposeAsyncImage(
-                model = remember(context, preferredUrl) { channelLogoRequest(context, preferredUrl) },
+            AsyncImage(
+                model = remember(context, activeUrl) { channelLogoRequest(context, activeUrl) },
                 contentDescription = channel.name,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
                 onSuccess = { state ->
-                    (state.result.image as? BitmapImage)?.bitmap?.let { bmp ->
-                        isLightLogo = LogoBackdropPalette.extractFromBitmap(
-                            cacheKey = preferredUrl,
-                            bitmap = bmp,
-                            darkTheme = darkTheme,
-                            fallbackSeed = channel.name,
-                        ).isPredominantlyLightLogo
+                    val cached = LogoBackdropPalette.peekCached(activeUrl, darkTheme)
+                    if (cached != null) {
+                        if (isLightLogo != cached.isPredominantlyLightLogo) {
+                            isLightLogo = cached.isPredominantlyLightLogo
+                        }
+                    } else {
+                        (state.result.image as? BitmapImage)?.bitmap?.let { bmp ->
+                            val light = LogoBackdropPalette.extractFromBitmap(
+                                cacheKey = activeUrl,
+                                bitmap = bmp,
+                                darkTheme = darkTheme,
+                                fallbackSeed = channel.name,
+                            ).isPredominantlyLightLogo
+                            if (isLightLogo != light) isLightLogo = light
+                        }
                     }
                 },
-                error = {
-                    if (fallbackUrl != null) {
-                        SubcomposeAsyncImage(
-                            model = remember(context, fallbackUrl) { channelLogoRequest(context, fallbackUrl) },
-                            contentDescription = channel.name,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize(),
-                            onSuccess = { state ->
-                                (state.result.image as? BitmapImage)?.bitmap?.let { bmp ->
-                                    isLightLogo = LogoBackdropPalette.extractFromBitmap(
-                                        cacheKey = fallbackUrl,
-                                        bitmap = bmp,
-                                        darkTheme = darkTheme,
-                                        fallbackSeed = channel.name,
-                                    ).isPredominantlyLightLogo
-                                }
-                            },
-                            error = { MobileLogoFallbackText(channel.name) },
-                        )
+                onError = {
+                    if (!useFallback && preferredUrl != null && fallbackUrl != null) {
+                        useFallback = true
                     } else {
-                        MobileLogoFallbackText(channel.name)
+                        loadFailed = true
                     }
                 },
             )

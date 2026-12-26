@@ -8,24 +8,24 @@ import java.io.File
 
 object FsUtil {
     /**
-     * 递归计算文件夹大小
+     * 递归计算文件夹大小（后台汇总后单次发射总字节数，避免逐文件发射触发主线程高频重组）
      */
     fun getDirSizeFlow(dir: File): Flow<Long> = flow {
-        if (dir.exists() && dir.isDirectory) {
-            val totalSize = calculateDirSize(dir) { size -> emit(size) }
-            emit(totalSize)
-        } else emit(0L)
+        val totalSize = if (dir.exists() && dir.isDirectory) {
+            calculateDirSize(dir)
+        } else {
+            0L
+        }
+        emit(totalSize)
     }.flowOn(Dispatchers.IO)
 
-    private suspend fun calculateDirSize(file: File, onFileSize: suspend (Long) -> Unit): Long {
+    private fun calculateDirSize(file: File): Long {
         var totalSize = 0L
         file.listFiles()?.forEach { child ->
             if (child.isFile) {
-                val size = child.length()
-                totalSize += size
-                onFileSize(size)
+                totalSize += child.length()
             } else if (child.isDirectory) {
-                totalSize += calculateDirSize(child, onFileSize)
+                totalSize += calculateDirSize(child)
             }
         }
         return totalSize

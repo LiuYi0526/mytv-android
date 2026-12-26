@@ -2,6 +2,7 @@ package top.yogiczy.mytv.core.data.entities.channel
 
 import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 /**
  * 频道分组列表
@@ -11,6 +12,11 @@ import kotlinx.serialization.Serializable
 data class ChannelGroupList(
     val value: List<ChannelGroup> = emptyList(),
 ) : List<ChannelGroup> by value {
+    @Transient
+    private val cachedChannelList: ChannelList by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        ChannelList(value.asSequence().flatMap { it.channelList.asSequence() }.toList())
+    }
+
     companion object {
         val EXAMPLE = ChannelGroupList(List(20) { groupIdx ->
             ChannelGroup(
@@ -44,7 +50,7 @@ data class ChannelGroupList(
         fun ChannelGroupList.channelLastOrNull() = this.lastOrNull()?.channelList?.lastOrNull()
 
         val ChannelGroupList.channelList: ChannelList
-            get() = ChannelList(this.asSequence().flatMap { it.channelList.asSequence() }.toList())
+            get() = this.cachedChannelList
     }
 
     fun channelsWithGroups(): Sequence<Pair<String, Channel>> = asSequence().flatMap { group ->
