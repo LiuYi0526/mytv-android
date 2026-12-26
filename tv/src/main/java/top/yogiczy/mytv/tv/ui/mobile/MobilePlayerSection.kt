@@ -39,7 +39,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
@@ -1265,7 +1264,11 @@ internal fun MobilePlaybackLines(
     var detailsIndex by remember(channel.lineList, source) { mutableIntStateOf(-1) }
     LazyColumn(
         state = state,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().mobileScrollBar(
+            state = state,
+            topInset = contentPadding.calculateTopPadding(),
+            bottomInset = contentPadding.calculateBottomPadding(),
+        ),
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -1377,8 +1380,7 @@ private fun MobilePlayerMoreSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = maxSheetHeight)
-                .verticalScroll(scrollState)
-                .mobileSheetScrollPadding(headerPadding),
+                .mobileSheetScroll(scrollState, headerPadding),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Card(modifier = Modifier.fillMaxWidth()) {

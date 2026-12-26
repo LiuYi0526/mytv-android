@@ -224,10 +224,12 @@ internal fun MobileEpgSourcesPage(
                             }
                         }
                     } else {
+                        val listState = if (linkedOnly) linkedList else allList
+                        val padding = sourceListContentPadding()
                         LazyColumn(
-                            state = if (linkedOnly) linkedList else allList,
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = sourceListContentPadding(),
+                            state = listState,
+                            modifier = Modifier.fillMaxSize().mobileScrollBar(listState, padding.calculateBottomPadding()),
+                            contentPadding = padding,
                         ) {
                             itemsIndexed(visible, key = { _, source -> source.url }) { index, source ->
                                 val updating = progress[source.url]

@@ -31,7 +31,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -174,9 +173,16 @@ private fun SettingsScaffold(
         },
     ) { innerPadding ->
         Box(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
+            val listState = rememberLazyListState()
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
+                    .mobileScrollBar(
+                        state = listState,
+                        topInset = innerPadding.calculateTopPadding(),
+                        bottomInset = innerPadding.calculateBottomPadding() + bottomContentPadding,
+                    )
                     .then(if (scrollEndHaptic) Modifier.scrollEndHaptic() else Modifier)
                     .overScrollVertical(onOffsetChanged = { scroll.state.overscrollOffset = it })
                     .nestedScroll(scroll.nestedScrollConnection),
@@ -614,8 +620,7 @@ private fun MobilePlaybackLabelsSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = maxSheetHeight)
-                .verticalScroll(scrollState)
-                .mobileSheetScrollPadding(headerPadding),
+                .mobileSheetScroll(scrollState, headerPadding),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Card(modifier = Modifier.fillMaxWidth()) {
@@ -792,7 +797,8 @@ private fun MobileChannelGroupVisibilitySheet(
                 state = listState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = maxSheetHeight),
+                    .heightIn(max = maxSheetHeight)
+                    .mobileSheetScrollBar(listState, headerPadding),
                 contentPadding = mobileSheetContentPadding(headerPadding),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -978,7 +984,8 @@ private fun MobileGitHubMirrorSheet(
             state = listState,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = maxSheetHeight),
+                .heightIn(max = maxSheetHeight)
+                .mobileSheetScrollBar(listState, headerPadding),
             contentPadding = mobileSheetContentPadding(headerPadding),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {

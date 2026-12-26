@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,8 +66,7 @@ internal fun MobilePlaybackInfoSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = contentMaxHeight)
-                .verticalScroll(scrollState)
-                .mobileSheetScrollPadding(headerPadding),
+                .mobileSheetScroll(scrollState, headerPadding),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Column(
@@ -133,7 +131,7 @@ internal fun MobileLineDetailsSheet(
     ) { headerPadding ->
         Column(
             Modifier.fillMaxWidth().heightIn(max = maxHeight)
-                .verticalScroll(scroll).mobileSheetScrollPadding(headerPadding),
+                .mobileSheetScroll(scroll, headerPadding),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             groups.forEach { group ->

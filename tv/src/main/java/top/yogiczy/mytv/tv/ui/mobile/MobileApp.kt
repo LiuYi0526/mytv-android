@@ -32,10 +32,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarViewDay
 import androidx.compose.material.icons.outlined.LiveTv
@@ -1028,7 +1026,7 @@ private fun MobileUpdateAvailableDialog(
                         .heightIn(max = 220.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                        .verticalScroll(rememberScrollState())
+                        .mobileReadingScroll()
                         .padding(12.dp),
                 ) {
                     Text(
@@ -1131,7 +1129,7 @@ private fun MobileAgreementContent(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState()),
+                    .mobileReadingScroll(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(

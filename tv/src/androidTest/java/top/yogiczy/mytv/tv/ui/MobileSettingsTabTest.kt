@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -160,7 +162,9 @@ class MobileSettingsTabTest {
         compose.onNodeWithText("主题设置").assertIsDisplayed().performClick()
         compose.onNodeWithText("浅色模式").assertIsDisplayed()
         compose.onNodeWithText("深色模式").assertIsDisplayed()
-        compose.onNodeWithText("跟随系统").assertIsDisplayed()
+        // The settings list underneath can also show “跟随系统” as the theme summary.
+        val themeList = hasScrollToIndexAction() and hasAnyDescendant(hasText("浅色模式"))
+        compose.onNode(hasText("跟随系统") and hasAnyAncestor(themeList)).assertIsDisplayed()
         compose.onNodeWithText("Monet 动态取色").assertIsDisplayed()
         val subList = compose.onAllNodes(hasScrollToIndexAction())[1]
         subList.performScrollToNode(hasText("预测性返回"))

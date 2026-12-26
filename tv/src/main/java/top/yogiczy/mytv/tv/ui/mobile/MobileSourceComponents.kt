@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,7 +35,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
@@ -238,10 +236,15 @@ internal fun <T> SourceOrderList(
         }
     }
 
+    val padding = sourceListContentPadding()
     LazyColumn(
         state = state,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = sourceListContentPadding(),
+        modifier = Modifier.fillMaxSize().mobileScrollBar(
+            state = state,
+            bottomInset = padding.calculateBottomPadding(),
+            interactive = false, // The trailing handle owns drag gestures while sorting.
+        ),
+        contentPadding = padding,
     ) {
         itemsIndexed(preview, key = { _, source -> source.name }) { index, source ->
             val moving = source == dragging
@@ -461,9 +464,7 @@ internal fun <A> SourceActionsSheet(
         val colors = MiuixTheme.colorScheme
         Column(
             Modifier.fillMaxWidth().heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.85f)
-                .verticalScroll(scrollState).padding(headerPadding)
-                .then(if (LocalMobileGlassScene.current != null) Modifier.navigationBarsPadding() else Modifier)
-                .padding(bottom = 16.dp),
+                .mobileSheetScroll(scrollState, headerPadding),
         ) {
             Column(Modifier.sourceGroupRow(0, 3 + extraDetails.size).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(addressLabel, color = colors.onSurfaceVariantSummary, fontSize = 13.sp)
@@ -562,10 +563,7 @@ internal fun SourceEditorForm(
     val colors = MiuixTheme.colorScheme
     Column(
         Modifier.fillMaxWidth().heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.9f)
-            .verticalScroll(rememberScrollState())
-            .padding(headerPadding)
-            .then(if (LocalMobileGlassScene.current != null) Modifier.navigationBarsPadding() else Modifier)
-            .padding(bottom = 16.dp),
+            .mobileSheetScroll(rememberScrollState(), headerPadding),
     ) {
         val group = Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(20.dp))
         Column(group) {

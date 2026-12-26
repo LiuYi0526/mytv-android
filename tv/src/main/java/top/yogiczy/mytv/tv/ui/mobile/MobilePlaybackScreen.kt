@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
@@ -241,6 +242,7 @@ internal fun MobilePlaybackScreen(
                     // Draw behind the visible system gesture handle. Only the end of the list needs clearance.
                     val gestureInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                     val listPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = gestureInset)
+                    val groupGridState = rememberLazyGridState()
                     AnimatedContent(
                         targetState = panel,
                         modifier = Modifier.weight(1f).fillMaxWidth().zIndex(1f).background(colors.surface),
@@ -249,8 +251,9 @@ internal fun MobilePlaybackScreen(
                     ) { activePanel ->
                         when (activePanel) {
                             PlaybackPanel.Groups -> LazyVerticalGrid(
+                                state = groupGridState,
                                 columns = GridCells.Fixed(2),
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier.fillMaxSize().mobileScrollBar(groupGridState, gestureInset),
                                 contentPadding = listPadding,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -296,11 +299,15 @@ internal fun MobilePlaybackScreen(
                                         state.scrollToItem(currentIndex)
                                     }
                                 }
-                                LazyColumn(state = state, contentPadding = listPadding) {
+                                LazyColumn(
+                                    state = state,
+                                    modifier = Modifier.fillMaxSize().mobileScrollBar(state, gestureInset),
+                                    contentPadding = listPadding,
+                                ) {
                                     itemsIndexed(channels) { _, entry ->
                                         val live = remember(epgList, entry, nowMillis / 15_000L) {
                                             EpgDisplaySchedule.recent(epgList.displayGuide(entry, nowMillis).programmeList, nowMillis).now
-                                        }?.takeUnless { it.title == EpgDisplaySchedule.UNKNOWN_TITLE }
+                                        }
                                         PlaybackListRow(
                                             title = entry.name,
                                             programme = live,
@@ -452,19 +459,14 @@ private fun PlaybackListRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             leading()
-            Column(Modifier.weight(1f)) {
-                Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                    color = if (selected) colors.primary else colors.onSurface,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val programmeTitle = programme?.title.orEmpty()
-                if (programmeTitle.isNotBlank()) {
-                    Text(programmeTitle, color = colors.onSurfaceVariantSummary, fontSize = 12.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                if (showProgress) {
-                    MobileProgrammeProgress(programme, nowMillis)
-                }
-            }
+            MobileChannelText(
+                title = title,
+                programme = programme,
+                showProgress = showProgress,
+                nowMillis = nowMillis,
+                isPlaying = selected,
+                modifier = Modifier.weight(1f),
+            )
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.onSurface.copy(alpha = .08f)))
     }

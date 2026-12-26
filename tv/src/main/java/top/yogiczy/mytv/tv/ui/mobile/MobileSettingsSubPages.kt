@@ -293,9 +293,16 @@ private fun MobileSettingsSubPageScaffold(
                 },
             ) { innerPadding ->
                 Box(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
+                    val listState = rememberLazyListState()
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier
                             .fillMaxSize()
+                            .mobileScrollBar(
+                                state = listState,
+                                topInset = innerPadding.calculateTopPadding(),
+                                bottomInset = innerPadding.calculateBottomPadding() + navBottom,
+                            )
                             .then(if (scrollEndHaptic) Modifier.scrollEndHaptic() else Modifier)
                             .overScrollVertical(onOffsetChanged = { scroll.state.overscrollOffset = it })
                             .nestedScroll(scroll.nestedScrollConnection),
@@ -757,7 +764,8 @@ private fun MobileSourceAdvancedPage(
             ) { headerPadding ->
                 LazyColumn(
                     state = cacheListState,
-                    modifier = Modifier.fillMaxWidth().heightIn(max = cacheSheetMaxHeight),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = cacheSheetMaxHeight)
+                        .mobileSheetScrollBar(cacheListState, headerPadding),
                     contentPadding = mobileSheetContentPadding(headerPadding),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -1093,7 +1101,8 @@ private fun MobileLanguagePickerSheet(
     ) { headerPadding ->
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxWidth().heightIn(max = maxSheetHeight),
+            modifier = Modifier.fillMaxWidth().heightIn(max = maxSheetHeight)
+                .mobileSheetScrollBar(listState, headerPadding),
             contentPadding = mobileSheetContentPadding(headerPadding),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -1762,7 +1771,8 @@ private fun MobileAboutPage(
                 }
                 LazyColumn(
                     state = notesListState,
-                    modifier = Modifier.fillMaxWidth().heightIn(max = notesMaxHeight),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = notesMaxHeight)
+                        .mobileSheetScrollBar(notesListState, headerPadding, interactive = false),
                     contentPadding = mobileSheetContentPadding(headerPadding),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {

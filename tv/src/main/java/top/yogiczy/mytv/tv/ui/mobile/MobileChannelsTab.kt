@@ -4,13 +4,14 @@ import androidx.compose.animation.animateColorAsState
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -47,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -62,7 +64,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -124,11 +128,13 @@ internal fun MobileChannelsTab(
     var pendingHideGroupName by remember { mutableStateOf<String?>(null) }
     val showHideGroupConfirm = remember { mutableStateOf(false) }
     val groupChipsState = rememberLazyListState()
-    val channelListState = rememberLazyListState()
-    val channelGridState = rememberLazyGridState()
+    // Restore both offsets on return. Only switching groups creates fresh scroll states.
+    val channelListState = key(selectedGroupKey) { rememberLazyListState() }
+    val channelGridState = key(selectedGroupKey) { rememberLazyGridState() }
 
     val hasRecent = recentChannels.isNotEmpty()
     LaunchedEffect(hasRecent, filteredChannelGroupList) {
+        if (filteredChannelGroupList.isEmpty()) return@LaunchedEffect
         if (selectedGroupKey == GROUP_RECENT && !hasRecent) {
             selectedGroupKey = GROUP_ALL
         } else if (selectedGroupKey != GROUP_ALL && selectedGroupKey != GROUP_RECENT &&
@@ -149,10 +155,8 @@ internal fun MobileChannelsTab(
             }
         }
         if (targetChipIndex >= 0) {
-            runCatching { groupChipsState.animateScrollToItem((targetChipIndex - 1).coerceAtLeast(0)) }
+            groupChipsState.animateScrollToItem((targetChipIndex - 1).coerceAtLeast(0))
         }
-        runCatching { channelListState.scrollToItem(0) }
-        runCatching { channelGridState.scrollToItem(0) }
     }
 
     fun selectGroup(groupKey: String) {
@@ -408,7 +412,7 @@ internal fun MobileChannelsTab(
             LazyVerticalGrid(
                 state = channelGridState,
                 columns = GridCells.Adaptive(minSize = 156.dp),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().mobileScrollBar(channelGridState, bottomContentPadding),
                 contentPadding = PaddingValues(
                     start = 12.dp,
                     top = 4.dp,
@@ -445,7 +449,7 @@ internal fun MobileChannelsTab(
         } else {
             LazyColumn(
                 state = channelListState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().mobileScrollBar(channelListState, bottomContentPadding),
                 contentPadding = PaddingValues(
                     start = 12.dp,
                     top = 4.dp,
@@ -581,7 +585,8 @@ private fun MobileGroupPickerSheet(
                 columns = GridCells.Fixed(2),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = maxSheetHeight),
+                    .heightIn(max = maxSheetHeight)
+                    .mobileSheetScrollBar(gridState, headerPadding),
                 contentPadding = mobileSheetContentPadding(headerPadding),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -803,6 +808,8 @@ internal fun MobileFavoritesTab(
 ) {
     val confirmClear = remember { mutableStateOf(false) }
     val viewMode = settingsViewModel.uiMobileChannelViewMode
+    val gridState = rememberLazyGridState()
+    val listState = rememberLazyListState()
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -904,8 +911,9 @@ internal fun MobileFavoritesTab(
 
         if (viewMode == MobileChannelViewMode.GRID) {
             LazyVerticalGrid(
+                state = gridState,
                 columns = GridCells.Adaptive(minSize = 156.dp),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().mobileScrollBar(gridState, bottomContentPadding),
                 contentPadding = PaddingValues(
                     start = 12.dp,
                     top = 4.dp,
@@ -960,7 +968,8 @@ internal fun MobileFavoritesTab(
             }
         } else {
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                state = listState,
+                modifier = Modifier.fillMaxSize().mobileScrollBar(listState, bottomContentPadding),
                 contentPadding = PaddingValues(
                     start = 12.dp,
                     top = 6.dp,
@@ -1379,88 +1388,55 @@ internal fun MobileChannelCard(
             nowMillis,
         ).now
     }
-    val programmeTitle = liveProgramme?.title?.takeIf { it.isNotBlank() } ?: EpgDisplaySchedule.UNKNOWN_TITLE
-    val hasReplay = remember(channel) { channel.lineList.any(ChannelPlayback::isSupported) }
-    val isIpv6 = remember(channel) { channel.lineList.firstOrNull()?.url?.isIPv6() == true }
-    val primaryColor = MiuixTheme.colorScheme.primary
-
+    val colors = MiuixTheme.colorScheme
     Card(
         modifier = Modifier.fillMaxWidth(),
-        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        insideMargin = PaddingValues(start = 6.dp, end = 2.dp, top = 7.dp, bottom = 7.dp),
         onClick = onClick,
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (showLogo) {
-                MobileChannelLogo(
-                    channel = channel,
-                    overrideLogo = overrideLogo,
-                    logoProvider = logoProvider,
-                    modifier = Modifier.size(width = 56.dp, height = 38.dp),
-                )
-            }
-
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (isPlaying) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(primaryColor),
+            if (showLogo || channel.index >= 0 || isLastPlayed) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (showLogo) {
+                        MobileChannelLogo(
+                            channel = channel,
+                            overrideLogo = overrideLogo,
+                            logoProvider = logoProvider,
+                            modifier = Modifier.size(width = 52.dp, height = 30.dp),
                         )
                     }
-                    if (channel.index >= 0) {
-                        Text(
-                            text = channel.no,
-                            fontSize = 12.sp,
-                            color = if (isPlaying) primaryColor else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            fontWeight = FontWeight.Medium,
-                            style = MiuixTheme.textStyles.main,
-                        )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        if (channel.index >= 0) {
+                            Text(
+                                text = channel.no,
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
+                                color = if (isPlaying) colors.primary else colors.onSurfaceVariantSummary,
+                                fontWeight = FontWeight.Medium,
+                                style = MiuixTheme.textStyles.main,
+                            )
+                        }
+                        if (isLastPlayed) {
+                            Text("上次", fontSize = 10.sp, lineHeight = 15.sp, color = colors.primary)
+                        }
                     }
-                    Text(
-                        text = channel.name,
-                        fontSize = 15.sp,
-                        fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isPlaying) primaryColor else MiuixTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (isIpv6) {
-                        MobileMiniBadge(text = "IPv6")
-                    }
-                    if (channel.lineList.size > 1) {
-                        MobileMiniBadge(text = "${channel.lineList.size}线")
-                    }
-                    if (hasReplay) {
-                        MobileMiniBadge(text = "回看", highlight = true)
-                    }
-                    if (isLastPlayed) {
-                        MobileMiniBadge(text = "上次", highlight = true)
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = programmeTitle,
-                    fontSize = 12.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-
-                if (showProgress) {
-                    MobileProgrammeProgress(liveProgramme, nowMillis)
                 }
             }
+            MobileChannelText(
+                title = channel.name,
+                programme = liveProgramme,
+                showProgress = showProgress,
+                nowMillis = nowMillis,
+                isPlaying = isPlaying,
+                modifier = Modifier.weight(1f),
+            )
 
             if (favoriteEnabled) {
                 IconButton(onClick = onToggleFavorite) {
@@ -1472,6 +1448,50 @@ internal fun MobileChannelCard(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun MobileChannelText(
+    title: String,
+    programme: EpgProgramme?,
+    showProgress: Boolean,
+    nowMillis: Long,
+    isPlaying: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MiuixTheme.colorScheme
+    val named = programme?.takeUnless { EpgDisplaySchedule.isPlaceholderTitle(it.title) }
+    val nameStyle = MiuixTheme.textStyles.main.copy(
+        fontSize = 15.sp,
+        fontWeight = if (isPlaying) FontWeight.SemiBold else FontWeight.Medium,
+        color = if (isPlaying) colors.primary else colors.onSurface,
+    )
+    Column(modifier) {
+        if (isPlaying && named == null) {
+            // Only measure the active row. Keep a two-line name still whenever it fits.
+            BoxWithConstraints {
+                val measurer = rememberTextMeasurer()
+                val width = constraints.maxWidth
+                val scroll = remember(title, nameStyle, measurer, width) {
+                    measurer.measure(title, style = nameStyle, maxLines = 2,
+                        constraints = Constraints(maxWidth = width)).hasVisualOverflow
+                }
+                Text(title, style = nameStyle, maxLines = if (scroll) 1 else 2,
+                    modifier = if (scroll) Modifier.basicMarquee() else Modifier,
+                    overflow = TextOverflow.Ellipsis)
+            }
+        } else {
+            Text(title, style = nameStyle, maxLines = if (named == null) 2 else 1,
+                modifier = if (isPlaying) Modifier.basicMarquee() else Modifier,
+                overflow = TextOverflow.Ellipsis)
+        }
+        if (named != null) {
+            Spacer(Modifier.height(3.dp))
+            Text(named.title, fontSize = 12.sp, color = colors.onSurfaceVariantSummary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (showProgress) MobileProgrammeProgress(named, nowMillis)
         }
     }
 }

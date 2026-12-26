@@ -28,7 +28,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -281,7 +280,7 @@ internal fun MobileEpgTab(
         } else {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().mobileScrollBar(listState, bottomContentPadding),
                 contentPadding = PaddingValues(
                     start = 12.dp,
                     top = 8.dp,
@@ -350,7 +349,8 @@ internal fun MobileEpgTab(
         val basePadding = mobileSheetContentPadding(headerPadding)
         LazyColumn(
             state = matchListState,
-            modifier = Modifier.fillMaxWidth().heightIn(max = matchSheetMaxHeight),
+            modifier = Modifier.fillMaxWidth().heightIn(max = matchSheetMaxHeight)
+                .mobileSheetScrollBar(matchListState, headerPadding, interactive = false),
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
@@ -438,8 +438,7 @@ internal fun MobileEpgTab(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(detailScrollState)
-                    .mobileSheetScrollPadding(headerPadding),
+                    .mobileSheetScroll(detailScrollState, headerPadding),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
@@ -687,7 +686,8 @@ internal fun MobileChannelPickerSheet(
             state = listState,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = maxSheetHeight),
+                .heightIn(max = maxSheetHeight)
+                .mobileSheetScrollBar(listState, headerPadding),
             contentPadding = mobileSheetContentPadding(headerPadding),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {

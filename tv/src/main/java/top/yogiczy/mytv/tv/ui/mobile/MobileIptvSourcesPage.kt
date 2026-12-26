@@ -302,10 +302,12 @@ internal fun MobileIptvSourcesPage(
                             }
                         }
                     } else {
+                        val listState = if (archived) archivedListState else activeListState
+                        val padding = sourceListContentPadding()
                         LazyColumn(
-                            state = if (archived) archivedListState else activeListState,
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = sourceListContentPadding(),
+                            state = listState,
+                            modifier = Modifier.fillMaxSize().mobileScrollBar(listState, padding.calculateBottomPadding()),
+                            contentPadding = padding,
                         ) {
                             itemsIndexed(visible, key = { _, source -> source.name }) { index, source ->
                                 val revision = refresh.revision(source)
