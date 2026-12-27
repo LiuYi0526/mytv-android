@@ -107,12 +107,12 @@ fun String.headersValid(): Boolean {
     }
 }
 
-fun Int.humanizeBitrate(base: Int = 1000): String {
+fun Int.humanizeBitrate(base: Int = 1000, unitSeparator: String = ""): String {
     return when (val value = max(0, this)) {
-        in 0..<base -> "${value}bps"
-        in base..<base * base -> "${value / base}Kbps"
+        in 0..<base -> "$value${unitSeparator}bps"
+        in base..<base * base -> "${value / base}${unitSeparator}Kbps"
 
-        else -> "${String.format(Locale.getDefault(), "%.2f", value.toFloat() / base / base)}Mbps"
+        else -> "${String.format(Locale.getDefault(), "%.2f", value.toFloat() / base / base)}${unitSeparator}Mbps"
     }
 }
 

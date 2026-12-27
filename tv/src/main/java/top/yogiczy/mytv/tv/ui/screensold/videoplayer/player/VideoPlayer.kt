@@ -10,7 +10,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
 import top.yogiczy.mytv.core.data.media.PlaybackRange
-import top.yogiczy.mytv.core.util.utils.humanizeAudioChannels
 import top.yogiczy.mytv.core.util.utils.humanizeBitrate
 import top.yogiczy.mytv.core.util.utils.humanizeLanguage
 import top.yogiczy.mytv.tv.ui.utils.Configs
@@ -381,11 +380,10 @@ abstract class VideoPlayer(
 
             val shortLabel: String
                 get() = listOfNotNull(
-                    channelsLabel ?: channels?.humanizeAudioChannels(),
-                    mimeType?.substringAfter("/"),
-                    bitrate?.takeIf { nnBitrate -> nnBitrate > 0 }?.humanizeBitrate(),
-                    language?.humanizeLanguage(),
-                ).joinToString(", ")
+                    audioTrackCodecLabel(),
+                    bitrate?.takeIf { it > 0 }?.humanizeBitrate(unitSeparator = " "),
+                    language?.takeIf { it.isNotBlank() && !it.equals("und", ignoreCase = true) }?.humanizeLanguage(),
+                ).joinToString(" · ").ifBlank { index?.let { "音轨 ${it + 1}" }.orEmpty() }
         }
 
         data class Subtitle(

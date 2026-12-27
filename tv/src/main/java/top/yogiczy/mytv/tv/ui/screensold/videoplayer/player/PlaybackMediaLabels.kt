@@ -94,29 +94,7 @@ internal fun VideoPlayer.Metadata.Audio.playbackLabels(
     }
 
     val codec = mimeType.codecSubtype()
-    val codecLabel = when (codec) {
-        "mp4a-latm", "aac", "aac_latm" -> "AAC"
-        "av3a" -> "AV3A"
-        "ac3" -> "AC-3"
-        "eac3", "eac3-joc" -> "E-AC-3"
-        "ac4" -> "AC-4"
-        "true-hd", "truehd" -> "TrueHD"
-        "vnd.dts", "dts" -> "DTS"
-        "vnd.dts.hd" -> "DTS-HD"
-        "vnd.dts.hd;profile=lbr" -> "DTS Express"
-        "vnd.dts.uhd;profile=p2" -> "DTS:X"
-        "mpeg", "mp3" -> "MP3"
-        "mpeg-l1", "mp1" -> "MP1"
-        "mpeg-l2", "mp2" -> "MP2"
-        "opus" -> "Opus"
-        "vorbis" -> "Vorbis"
-        "flac" -> "FLAC"
-        "alac" -> "ALAC"
-        "raw" -> "PCM"
-        "mha1", "mhm1" -> "MPEG-H"
-        else -> if (codec?.startsWith("pcm_") == true) "PCM" else null
-    }
-
+    val codecLabel = audioCodecName(codec)
     val dolbyLabel = when (codec) {
         "ac3" -> "Dolby Digital"
         "eac3" -> "Dolby Digital+"
@@ -128,6 +106,38 @@ internal fun VideoPlayer.Metadata.Audio.playbackLabels(
     if (PlaybackLabelKind.AUDIO_CODEC !in hidden && !showDolby) codecLabel?.let { add(it) }
     if (PlaybackLabelKind.DOLBY !in hidden && dolbyLabel != null) add(dolbyLabel)
 }
+
+internal fun VideoPlayer.Metadata.Audio.audioTrackCodecLabel(): String? {
+    val codec = mimeType.codecSubtype()
+    return when (codec) {
+        "mpeg" -> "MPEG 音频"
+        else -> audioCodecName(codec) ?: mimeType?.substringAfter('/')?.takeIf { it.isNotBlank() }
+    }
+}
+
+private fun audioCodecName(codec: String?): String? =
+    when (codec) {
+        "mp4a-latm", "aac", "aac_latm" -> "AAC"
+        "av3a" -> "AV3A"
+        "ac3" -> "AC-3"
+        "eac3", "eac3-joc" -> "E-AC-3"
+        "ac4" -> "AC-4"
+        "true-hd", "truehd" -> "TrueHD"
+        "vnd.dts", "dts" -> "DTS"
+        "vnd.dts.hd" -> "DTS-HD"
+        "vnd.dts.hd;profile=lbr" -> "DTS Express"
+        "vnd.dts.uhd;profile=p2" -> "DTS:X"
+        "mpeg", "mpeg-l3", "mp3" -> "MP3"
+        "mpeg-l1", "mp1" -> "MP1"
+        "mpeg-l2", "mp2" -> "MP2"
+        "opus" -> "Opus"
+        "vorbis" -> "Vorbis"
+        "flac" -> "FLAC"
+        "alac" -> "ALAC"
+        "raw" -> "PCM"
+        "mha1", "mhm1" -> "MPEG-H"
+        else -> if (codec?.startsWith("pcm_") == true) "PCM" else null
+    }
 
 internal fun Int.toAudioChannelBadgeLabel(): String = when (this) {
     1 -> "1.0"
