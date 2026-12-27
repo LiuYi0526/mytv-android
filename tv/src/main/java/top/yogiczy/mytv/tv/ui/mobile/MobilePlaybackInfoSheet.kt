@@ -100,7 +100,7 @@ internal fun MobilePlaybackInfoSheet(
                 ),
                 stackValues = true,
             )
-            PlaybackInfoGroup("附加请求头", metadata.additionalHeaders.toList())
+            PlaybackInfoGroup("请求头", metadata.additionalHeaders.toList())
             if (details.video.isEmpty() && details.audio.isEmpty() && metadata.originalAddress == null &&
                 metadata.additionalHeaders.isEmpty()) {
                 Text("暂无播放信息", modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,

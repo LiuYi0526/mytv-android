@@ -473,9 +473,12 @@ class Media3VideoPlayer(
         }
         val addressRequestId = ++playbackAddressRequestId
         val entryHttpUrl = uri.toString().substringBefore('#').toHttpUrlOrNull()
-        val entryHeaders = currentChannelLine.diagnosticHeaders(
+        val userAgent = currentChannelLine.httpUserAgent ?: Configs.videoPlayerUserAgent
+        val entryHeaders = if (resolvedContentType == C.CONTENT_TYPE_RTSP && uri.scheme.equals("rtsp", true)) {
+            mapOf("User-Agent" to userAgent)
+        } else currentChannelLine.diagnosticHeaders(
             currentChannelLine.httpRequestHeaders(Configs.videoPlayerHeaders.toHeaders()),
-            currentChannelLine.httpUserAgent ?: Configs.videoPlayerUserAgent,
+            userAgent,
         )
         val sessionHeaders = redirectHeaders
         val mediaSource = getMediaSource(resolvedContentType, uri) { responseUri ->

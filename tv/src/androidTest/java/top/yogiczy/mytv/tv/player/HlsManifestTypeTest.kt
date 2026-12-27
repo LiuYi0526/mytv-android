@@ -5,6 +5,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsManifest
 import androidx.media3.exoplayer.dash.manifest.DashManifest
@@ -18,6 +19,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
 import top.yogiczy.mytv.core.data.utils.SP
+import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.Media3VideoPlayer
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.IjkVideoPlayer
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
@@ -38,6 +40,35 @@ import kotlin.concurrent.thread
 /** Real HTTP/source preparation with synthetic tracks; does not claim audio/video decoding. */
 @OptIn(UnstableApi::class)
 class HlsManifestTypeTest {
+    @Test fun blankPlayerAgentRestoresTheGeneratedValueWithoutPinningIt() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val expected = Util.getUserAgent(instrumentation.targetContext, "LiuguangTV")
+        instrumentation.runOnMainSync {
+            val prefs = SP.getInstance(instrumentation.context)
+            prefs.edit().clear().commit()
+            SP.init(instrumentation.context)
+            try {
+                val settings = SettingsViewModel()
+                assertEquals(expected, settings.videoPlayerUserAgent)
+                settings.videoPlayerUserAgent = " okhttp "
+                assertEquals("okhttp", Configs.toPartial().videoPlayerUserAgent)
+                settings.videoPlayerUserAgent = "  "
+                assertEquals(expected, settings.videoPlayerUserAgent)
+                settings.videoPlayerUserAgent = settings.videoPlayerUserAgent
+                assertEquals("", Configs.toPartial().videoPlayerUserAgent)
+                Configs.fromPartial(Configs.Partial(videoPlayerUserAgent = "Custom/2"))
+                settings.refresh()
+                assertEquals("Custom/2", settings.videoPlayerUserAgent)
+                Configs.fromPartial(Configs.Partial(videoPlayerUserAgent = ""))
+                settings.refresh()
+                assertEquals(expected, settings.videoPlayerUserAgent)
+            } finally {
+                prefs.edit().clear().commit()
+                SP.init(instrumentation.targetContext)
+            }
+        }
+    }
+
     @Test fun redirectSuffixOverridesAcrossTwoHopsAndReachesHlsChildrenWithoutProbing() =
         checkPreparation(null, redirect = true, expectedPrepares = 2, master = true,
             headerMode = HeaderMode.REDIRECT, followingPlainChannel = true)
@@ -89,7 +120,11 @@ class HlsManifestTypeTest {
                     main {
                         val suffix = if (inline && hasOptions) kodiSuffix else ""
                         player!!.prepare(ChannelLine(server.url().substringBefore("/entry.ts") + marker + suffix,
-                            httpUserAgent = if (inline && hasOptions) "LowerPriority/1" else "ManifestTest/1",
+                            httpUserAgent = when {
+                                !hasOptions -> null
+                                inline -> "LowerPriority/1"
+                                else -> "ManifestTest/1"
+                            },
                             httpReferrer = if (hasOptions) "https://channel.test/" else null,
                             httpOrigin = if (hasOptions) "https://channel.test" else null))
                     }
@@ -103,12 +138,13 @@ class HlsManifestTypeTest {
                     val site = if (hasOptions) "channel" else "global"
                     val shown = metadata.get().additionalHeaders
                     assertEquals("https://$site.test/", shown.entries.single { it.key.equals("Referer", true) }.value)
-                    assertEquals("ManifestTest/1", shown["User-Agent"])
+                    val expectedAgent = if (hasOptions) "ManifestTest/1" else Configs.videoPlayerUserAgent
+                    assertEquals(expectedAgent, shown["User-Agent"])
                     assertEquals(if (inline && hasOptions) "••••" else null, shown["X-Pipe-Token"])
                     assertEquals("https://$site.test/", captured!!.headers["referer"])
                     assertEquals("https://$site.test", captured!!.headers["origin"])
                     assertEquals("preserved", captured!!.headers["x-manifest-test"])
-                    assertEquals("ManifestTest/1", captured!!.headers["user-agent"])
+                    assertEquals(shown["User-Agent"], captured!!.headers["user-agent"])
                     if (inline) assertEquals(if (hasOptions) "a=b&c+token" else null, captured!!.headers["x-pipe-token"])
                 }
             } finally {
@@ -326,19 +362,19 @@ class HlsManifestTypeTest {
                     assertFalse(nextHeaders.containsKey("Cookie"))
                     assertFalse(nextHeaders.containsKey("X-Pipe-Token"))
                     assertFalse(nextHeaders.containsKey("X-From-Redirect"))
-                    assertFalse(nextHeaders.containsKey("User-Agent"))
+                    assertEquals(Configs.defaultVideoPlayerUserAgent, nextHeaders["User-Agent"])
                     if (headerMode == HeaderMode.REDIRECT) {
                         assertEquals("$host/plain", metadata.get().originalAddress)
                         assertNull("The new channel inherited the last redirect", metadata.get().redirectedAddress)
                     }
                     nextRequests.forEach {
+                        assertEquals(Util.getUserAgent(instrumentation.targetContext, "LiuguangTV"), it.headers["user-agent"])
                         assertEquals("https://global.test/", it.headers["referer"])
                         assertEquals("https://global.test", it.headers["origin"])
                         if (headerMode in listOf(HeaderMode.INLINE, HeaderMode.REDIRECT)) {
                             assertNull(it.headers["x-pipe-token"])
                             assertNull(it.headers["x-from-redirect"])
                             assertFalse(it.headers["cookie"].orEmpty().contains("custom=one"))
-                            assertEquals(Configs.videoPlayerUserAgent, it.headers["user-agent"])
                         }
                     }
                 }

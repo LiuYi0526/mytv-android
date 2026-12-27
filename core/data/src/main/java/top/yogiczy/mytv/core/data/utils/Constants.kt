@@ -86,11 +86,6 @@ object Constants {
     const val NETWORK_RETRY_INTERVAL = 3000L
 
     /**
-     * 播放器 userAgent
-     */
-    const val VIDEO_PLAYER_USER_AGENT = "okhttp"
-
-    /**
      * 播放器加载超时
      */
     const val VIDEO_PLAYER_LOAD_TIMEOUT = 1000L * 15 // 15秒

@@ -1139,13 +1139,12 @@ private fun MobilePlayerNetworkPage(
             MobileTextEditDialog(
                 show = showUaDialog,
                 title = "编辑 User-Agent",
-                description = "留空保存将恢复默认 User-Agent；重新切台播放后生效。",
+                description = "留空保存可恢复自动生成的 User-Agent，重新播放后生效。",
                 initialValue = settingsViewModel.videoPlayerUserAgent,
                 multiline = false,
                 validate = { null },
                 onSave = { raw ->
-                    settingsViewModel.videoPlayerUserAgent =
-                        raw.trim().ifBlank { Constants.VIDEO_PLAYER_USER_AGENT }
+                    settingsViewModel.videoPlayerUserAgent = raw
                     Snackbar.show("User-Agent 已更新")
                 },
             )
@@ -1211,7 +1210,7 @@ private fun MobilePlayerNetworkPage(
                 endActions = {
                     MobileSettingValue(
                         if (settingsViewModel.videoPlayerUserAgent.isBlank() ||
-                            settingsViewModel.videoPlayerUserAgent == Constants.VIDEO_PLAYER_USER_AGENT
+                            settingsViewModel.videoPlayerUserAgent == Configs.defaultVideoPlayerUserAgent
                         ) "默认" else "自定义"
                     )
                 },

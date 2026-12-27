@@ -275,6 +275,8 @@ fun MainContent(
             state = videoPlayerState,
             surfaceVisible = videoSurfaceVisible,
             showMetadataProvider = { !inPictureInPicture && settingsViewModel.debugShowVideoPlayerMetadata },
+            // Keep the source name in the toolbar's top row clear of the video heading.
+            metadataTopInset = if (mainContentState.isQuickOpScreenVisible) 42.dp else 0.dp,
             subtitleTranslationMode = subtitleTranslationMode,
         )
 

@@ -23,6 +23,8 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.text.Cue
@@ -51,6 +53,7 @@ fun VideoPlayerScreen(
     surfaceVisible: Boolean = true,
     showMetadataProvider: () -> Boolean = { false },
     subtitleTranslationMode: SubtitleTranslationMode = SubtitleTranslationMode.OFF,
+    metadataTopInset: Dp = 0.dp,
 ) {
     val context = LocalContext.current
 
@@ -126,6 +129,7 @@ fun VideoPlayerScreen(
 
     VideoPlayerScreenCover(
         showMetadataProvider = showMetadataProvider,
+        metadataTopInset = metadataTopInset,
         metadataProvider = state::metadata,
         statsProvider = state.instance::realtimeStats,
         errorProvider = state::error,
@@ -136,6 +140,7 @@ fun VideoPlayerScreen(
 private fun VideoPlayerScreenCover(
     modifier: Modifier = Modifier,
     showMetadataProvider: () -> Boolean = { false },
+    metadataTopInset: Dp = 0.dp,
     metadataProvider: () -> VideoPlayer.Metadata = { VideoPlayer.Metadata() },
     statsProvider: () -> VideoPlayer.RealtimeStats = { VideoPlayer.RealtimeStats() },
     errorProvider: () -> String? = { null },
@@ -147,7 +152,7 @@ private fun VideoPlayerScreenCover(
             VideoPlayerMetadata(
                 modifier = Modifier.padding(
                     start = childPadding.start,
-                    top = childPadding.top,
+                    top = childPadding.top + metadataTopInset,
                     end = childPadding.end,
                     bottom = childPadding.bottom,
                 ),

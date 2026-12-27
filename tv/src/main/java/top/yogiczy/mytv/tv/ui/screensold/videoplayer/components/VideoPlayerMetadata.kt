@@ -2,8 +2,11 @@ package top.yogiczy.mytv.tv.ui.screensold.videoplayer.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -13,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.LocalContentColor
@@ -41,41 +45,51 @@ internal fun VideoPlayerMetadata(
         LocalTextStyle provides MaterialTheme.typography.bodySmall,
         LocalContentColor provides MaterialTheme.colorScheme.onSurface,
     ) {
-        Column(
-            modifier = modifier
+        BoxWithConstraints(modifier.widthIn(max = 720.dp)) {
+            val hasMedia = details.video.isNotEmpty() || details.audio.isNotEmpty()
+            val hasNetwork = metadata.originalAddress != null || metadata.additionalHeaders.isNotEmpty()
+            val panel = Modifier
                 .background(
-                    MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
+                    MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
                     MaterialTheme.shapes.medium,
                 )
-                .padding(8.dp)
-                .verticalScroll(scrollState, enabled = scrollState.maxValue > 0),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            PlaybackMetadataTextSection("视频", details.video)
-            PlaybackMetadataTextSection("音频", details.audio)
-
-            metadata.originalAddress?.let { original ->
-                Column(
-                    modifier = Modifier.widthIn(max = 640.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    PlaybackAddressText("原地址", original)
-                    metadata.redirectedAddress?.let { redirected ->
-                        PlaybackAddressText("跳转后地址", redirected)
+                .padding(10.dp)
+                .verticalScroll(scrollState, enabled = scrollState.maxValue > 0)
+            val spacing = Arrangement.spacedBy(10.dp)
+            if (hasMedia && hasNetwork && maxWidth >= 560.dp * LocalDensity.current.fontScale) {
+                // Keep the column boundary stable as the bitrate changes every second.
+                val mediaWidth = maxWidth * .4f
+                Row(panel, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                    Column(Modifier.width(mediaWidth), verticalArrangement = spacing) {
+                        PlaybackMediaSections(details)
+                    }
+                    Column(Modifier.weight(1f, fill = false), verticalArrangement = spacing) {
+                        PlaybackNetworkSections(metadata)
                     }
                 }
-            }
-
-            if (metadata.additionalHeaders.isNotEmpty()) {
-                Column(modifier = Modifier.widthIn(max = 640.dp)) {
-                    Text("附加请求头", style = MaterialTheme.typography.titleMedium)
-                    Column(modifier = Modifier.padding(start = 10.dp)) {
-                        metadata.additionalHeaders.forEach { (name, value) -> Text("$name: $value") }
-                    }
+            } else {
+                Column(panel, verticalArrangement = spacing) {
+                    PlaybackMediaSections(details)
+                    PlaybackNetworkSections(metadata)
                 }
             }
         }
     }
+}
+
+@Composable
+private fun PlaybackMediaSections(details: PlaybackMetadataDetails) {
+    PlaybackMetadataTextSection("视频", details.video)
+    PlaybackMetadataTextSection("音频", details.audio)
+}
+
+@Composable
+private fun PlaybackNetworkSections(metadata: VideoPlayer.Metadata) {
+    metadata.originalAddress?.let { original ->
+        PlaybackAddressText("原地址", original)
+        metadata.redirectedAddress?.let { PlaybackAddressText("跳转后地址", it) }
+    }
+    PlaybackMetadataTextSection("请求头", metadata.additionalHeaders.toList())
 }
 
 internal data class PlaybackMetadataDetails(
@@ -143,8 +157,8 @@ private fun PlaybackMetadataTextSection(title: String, entries: List<Pair<String
 @Composable
 private fun PlaybackAddressText(label: String, address: String) {
     Column {
-        Text(label)
-        Text(address)
+        Text(label, style = MaterialTheme.typography.titleMedium)
+        Text(address, modifier = Modifier.padding(start = 10.dp))
     }
 }
 

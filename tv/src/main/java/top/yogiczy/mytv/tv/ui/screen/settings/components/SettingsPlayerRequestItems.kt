@@ -15,7 +15,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
-import top.yogiczy.mytv.core.data.utils.Constants
 import top.yogiczy.mytv.core.util.utils.headersValid
 import top.yogiczy.mytv.tv.ui.material.LocalPopupManager
 import top.yogiczy.mytv.tv.ui.material.SimplePopup
@@ -27,8 +26,8 @@ internal fun SettingsUserAgentItem(value: String, onChange: (String) -> Unit) {
         title = "User-Agent",
         value = value,
         description = "设置播放器的用户代理，某些视频源需要特定的 UA 才能正常播放。",
-        editorDescription = "留空恢复默认值；重新播放后生效。",
-        onChange = { onChange(it.trim().ifBlank { Constants.VIDEO_PLAYER_USER_AGENT }) },
+        editorDescription = "留空保存可恢复自动生成的 User-Agent，重新播放后生效。",
+        onChange = onChange,
     )
 }
 

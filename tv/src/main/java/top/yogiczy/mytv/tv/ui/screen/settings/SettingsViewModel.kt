@@ -673,8 +673,8 @@ class SettingsViewModel : ViewModel() {
     var videoPlayerUserAgent: String
         get() = _videoPlayerUserAgent
         set(value) {
-            _videoPlayerUserAgent = value
             Configs.videoPlayerUserAgent = value
+            _videoPlayerUserAgent = Configs.videoPlayerUserAgent
             afterSetWhenCloudSyncAutoPull()
         }
 

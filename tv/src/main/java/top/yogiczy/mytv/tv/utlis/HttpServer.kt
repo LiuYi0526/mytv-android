@@ -308,7 +308,7 @@ object HttpServer : Loggable("HttpServer") {
     private fun handleConfigsGet(response: AsyncHttpServerResponse) {
         wrapResponse(response).apply {
             setContentType("application/json")
-            send(Globals.json.encodeToString(Configs.toPartial()))
+            send(Globals.json.encodeToString(Configs.toPartial().copy(videoPlayerUserAgent = Configs.videoPlayerUserAgent)))
         }
     }
 

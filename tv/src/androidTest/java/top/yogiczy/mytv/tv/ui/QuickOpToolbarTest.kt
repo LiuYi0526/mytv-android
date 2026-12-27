@@ -6,7 +6,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -31,18 +34,24 @@ import top.yogiczy.mytv.core.data.entities.channel.ChannelLineList
 import top.yogiczy.mytv.core.data.utils.SP
 import top.yogiczy.mytv.core.data.utils.Globals
 import top.yogiczy.mytv.tv.ui.material.PopupHandleableApplication
+import top.yogiczy.mytv.tv.ui.mobile.MobilePlaybackInfoSheet
 import top.yogiczy.mytv.tv.ui.screen.live.channels.components.LiveChannelsChannelInfo
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screen.settings.categories.SettingsUiScreen
 import top.yogiczy.mytv.tv.ui.screensold.channelline.components.ChannelLineItem
 import top.yogiczy.mytv.tv.ui.screensold.quickop.components.QuickOpBtnList
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerState
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.components.VideoPlayerMetadata
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.Media3VideoPlayer
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.PlaybackLabelKind
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoScanType
 import top.yogiczy.mytv.tv.ui.screensold.videotracks.components.VideoTrackItemList
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import top.yogiczy.mytv.tv.ui.utils.Configs
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.lightColorScheme
 
 /** Exercise the real toolbar input and lazy focus scrolling without changing user preferences. */
 @OptIn(ExperimentalTestApi::class)
@@ -69,7 +78,57 @@ class QuickOpToolbarTest {
         compose.onNodeWithText("User-Agent", substring = true, useUnmergedTree = true).assertDoesNotExist()
     }
 
-    @Test fun additionalHeadersAppearOnlyWhenConfiguredAndScrollWithTheAddresses() {
+    private val networkMetadata = allTracks.copy(
+        originalAddress = "https://example.test/live/index.m3u8",
+        redirectedAddress = "https://cdn.example.test/stream/index.m3u8?quality=hd",
+        additionalHeaders = mapOf("User-Agent" to Configs.defaultVideoPlayerUserAgent, "Cookie" to "••••"),
+    )
+
+    @Test fun tvPlaybackShowsAddressesAndUserAgentBesideMedia() {
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                MyTvTheme {
+                    VideoPlayerMetadata(Modifier.width(720.dp), metadataProvider = { networkMetadata })
+                }
+            }
+        }
+        fun bounds(text: String) = compose.onNodeWithText(text).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val videoTitle = bounds("视频")
+        val address = bounds("原地址")
+        assertEquals(videoTitle.top, address.top, 1f)
+        assertTrue(bounds("音频").top > videoTitle.top)
+        assertTrue(bounds("编码: audio/mp4a-latm").right < address.left)
+        assertTrue(bounds("请求头").top > bounds("跳转后地址").top)
+        assertTrue(bounds("User-Agent: ${Configs.defaultVideoPlayerUserAgent}").left >= address.left)
+        bounds("Cookie: ••••")
+    }
+
+    @Test fun mobilePlaybackKeepsUserAgentBelowAddresses() {
+        compose.setContent {
+            val scope = rememberCoroutineScope()
+            val player = remember {
+                VideoPlayerState(Media3VideoPlayer(instrumentation.targetContext, scope)).apply {
+                    metadata = networkMetadata
+                }
+            }
+            DisposableEffect(player) { onDispose { player.release() } }
+            MiuixTheme(colors = lightColorScheme()) {
+                Scaffold {
+                    MobilePlaybackInfoSheet(true, Channel.EMPTY, SettingsViewModel.instance!!, player) {}
+                }
+            }
+        }
+        val agent = compose.onNodeWithText(Configs.defaultVideoPlayerUserAgent)
+        agent.performScrollTo().assertIsDisplayed()
+        fun top(text: String) = compose.onNodeWithText(text).getUnclippedBoundsInRoot().top
+        assertTrue(top("视频") < top("音频"))
+        assertTrue(top("音频") < top("地址"))
+        assertTrue(top("跳转后地址") < top("请求头"))
+        assertTrue(top("请求头") < top("User-Agent"))
+        compose.onNodeWithText("附加请求头").assertDoesNotExist()
+    }
+
+    @Test fun requestHeadersScrollWithTheAddressesAndResetOnChange() {
         val header = "https://site.test/" + "path/".repeat(30)
         compose.setContent {
             MyTvTheme {
@@ -79,18 +138,18 @@ class QuickOpToolbarTest {
                 )
             }
         }
-        compose.onNodeWithText("附加请求头").assertDoesNotExist()
+        compose.onNodeWithText("请求头").assertDoesNotExist()
         compose.runOnIdle {
             metadata.value = VideoPlayer.Metadata(
                 originalAddress = "https://example.test/live",
                 additionalHeaders = mapOf("Referer" to header, "User-Agent" to "Example"),
             )
         }
-        compose.onNodeWithText("附加请求头").assertIsDisplayed()
+        compose.onNodeWithText("请求头").assertIsDisplayed()
         compose.onNodeWithText("Referer: $header").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("User-Agent: Example").performScrollTo().assertIsDisplayed()
         compose.runOnIdle { metadata.value = VideoPlayer.Metadata(originalAddress = "https://example.test/next") }
-        compose.onNodeWithText("附加请求头").assertDoesNotExist()
+        compose.onNodeWithText("请求头").assertDoesNotExist()
         compose.onNodeWithText("User-Agent: Example").assertDoesNotExist()
     }
 

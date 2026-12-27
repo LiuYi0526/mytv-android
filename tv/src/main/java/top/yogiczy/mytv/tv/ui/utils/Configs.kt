@@ -1,5 +1,9 @@
 package top.yogiczy.mytv.tv.ui.utils
 
+import android.os.Build
+import androidx.media3.common.MediaLibraryInfo
+import top.yogiczy.mytv.tv.BuildConfig
+
 import top.yogiczy.mytv.core.data.repositories.git.GitHubUpdateSource
 import top.yogiczy.mytv.core.data.repositories.epg.EpgHistoryRetention
 
@@ -698,12 +702,20 @@ object Configs {
         )
         set(value) = SP.putInt(KEY.VIDEO_PLAYER_RENDER_MODE.name, value.value)
 
-    /** 播放器 自定义ua */
+    // Match Media3 Util.getUserAgent without a Context or a package lookup on each request.
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    val defaultVideoPlayerUserAgent: String =
+        "LiuguangTV/${BuildConfig.VERSION_NAME} (Linux;Android ${Build.VERSION.RELEASE}) ${MediaLibraryInfo.VERSION_SLASHY}"
+
+    private val videoPlayerUserAgentOverride: String
+        get() = SP.getString(KEY.VIDEO_PLAYER_USER_AGENT.name, "").trim()
+
     var videoPlayerUserAgent: String
-        get() = SP.getString(KEY.VIDEO_PLAYER_USER_AGENT.name, "").ifBlank {
-            Constants.VIDEO_PLAYER_USER_AGENT
+        get() = videoPlayerUserAgentOverride.ifEmpty { defaultVideoPlayerUserAgent }
+        set(value) {
+            val custom = value.trim().takeUnless { it == defaultVideoPlayerUserAgent }.orEmpty()
+            SP.putString(KEY.VIDEO_PLAYER_USER_AGENT.name, custom)
         }
-        set(value) = SP.putString(KEY.VIDEO_PLAYER_USER_AGENT.name, value)
 
     /** 播放器 自定义headers */
     var videoPlayerHeaders: String
@@ -984,7 +996,8 @@ object Configs {
             updateChannel = updateChannel,
             videoPlayerCore = videoPlayerCore,
             videoPlayerRenderMode = videoPlayerRenderMode,
-            videoPlayerUserAgent = videoPlayerUserAgent,
+            // Sync the override only. Other devices generate their own app and Android versions.
+            videoPlayerUserAgent = videoPlayerUserAgentOverride,
             videoPlayerHeaders = videoPlayerHeaders,
             videoPlayerLoadTimeout = videoPlayerLoadTimeout,
             videoPlayerRtspTcp = videoPlayerRtspTcp,
