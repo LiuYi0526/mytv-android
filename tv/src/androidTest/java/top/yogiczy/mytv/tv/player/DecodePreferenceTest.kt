@@ -2,6 +2,7 @@ package top.yogiczy.mytv.tv.player
 
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
@@ -163,6 +164,7 @@ class DecodePreferenceTest {
     }
 
     @Test fun ijkSwitchesBetweenMediaCodecAndFfmpegWithoutResumingPausedVideo() {
+        top.yogiczy.mytv.tv.components.prepareIjkFixture()
         val surface = showSurface()
         val sample = createVideo()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -216,7 +218,13 @@ class DecodePreferenceTest {
     /** Generate a small seekable video locally; no expiring stream or user subscription is needed. */
     private fun createVideo(): File {
         val file = File.createTempFile("decode-preference-", ".mp4", instrumentation.targetContext.cacheDir)
-        val codec = MediaCodec.createEncoderByType("video/avc")
+        // Some hardware encoders reject the small, byte-buffer based fixture on recent phones.
+        val software = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.firstOrNull {
+            it.isEncoder && (it.name.startsWith("c2.android.") || it.name.startsWith("OMX.google.")) &&
+                "video/avc" in it.supportedTypes
+        }
+        val codec = software?.let { MediaCodec.createByCodecName(it.name) }
+            ?: MediaCodec.createEncoderByType("video/avc")
         val muxer = MediaMuxer(file.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         var muxerStarted = false
         try {

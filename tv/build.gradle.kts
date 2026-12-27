@@ -116,8 +116,25 @@ abstract class BundleUpdateHistory @Inject constructor(
     }
 }
 
+// Only the instrumentation APK needs an offline copy to exercise the component installer.
+val ijkTestArchive = configurations.create("ijkTestArchive")
+abstract class BundleIjkTestArchive : DefaultTask() {
+    @get:InputFiles abstract val archive: ConfigurableFileCollection
+    @get:OutputDirectory abstract val output: DirectoryProperty
+
+    @TaskAction fun bundle() {
+        archive.singleFile.copyTo(output.file("ijk-test.aar").get().asFile, overwrite = true)
+    }
+}
+
 androidComponents {
     onVariants { variant ->
+        variant.androidTest?.sources?.assets?.let { assets ->
+            val fixture = tasks.register<BundleIjkTestArchive>("bundle${variant.name.replaceFirstChar(Char::uppercaseChar)}IjkTestArchive") {
+                archive.from(ijkTestArchive)
+            }
+            assets.addGeneratedSourceDirectory(fixture, BundleIjkTestArchive::output)
+        }
         val bundleUpdateHistory = tasks.register<BundleUpdateHistory>(
             "bundle${variant.name.replaceFirstChar(Char::uppercaseChar)}UpdateHistory",
         ) {
@@ -128,6 +145,7 @@ androidComponents {
 }
 
 dependencies {
+    ijkTestArchive("io.github.carguo:gsyvideoplayer-ex_so:12.0.0") { isTransitive = false }
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(platform(libs.androidx.compose.bom))
@@ -175,8 +193,6 @@ dependencies {
     }
 
     implementation("com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-java:v10.0.0")
-    // 12.0.0 also aligns the x86_64 IJK libraries to 16 KB.
-    implementation("io.github.carguo:gsyvideoplayer-ex_so:12.0.0")
 
     // 二维码
     implementation(libs.qrose)

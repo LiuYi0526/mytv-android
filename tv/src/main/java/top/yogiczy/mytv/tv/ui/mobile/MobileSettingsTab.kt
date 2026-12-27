@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.plus
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -101,6 +102,8 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.basic.TopAppBarState
+import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
@@ -144,12 +147,14 @@ internal fun MobileSettingValue(value: String) {
 
 @Composable
 private fun SettingsScaffold(
+    listState: LazyListState,
+    barState: TopAppBarState,
     bottomContentPadding: Dp,
     blurEnabled: Boolean,
     scrollEndHaptic: Boolean,
     content: LazyListScope.() -> Unit,
 ) {
-    val scroll = MiuixScrollBehavior()
+    val scroll = MiuixScrollBehavior(state = barState)
     val version = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
     // Only record the list. The navigation backdrop also contains the top bar itself.
     val backdrop = if (blurEnabled && isRuntimeShaderSupported()) {
@@ -175,7 +180,6 @@ private fun SettingsScaffold(
         },
     ) { innerPadding ->
         Box(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
-            val listState = rememberLazyListState()
             LazyColumn(
                 state = listState,
                 modifier = Modifier
@@ -213,6 +217,8 @@ internal fun MobileSettingsTab(
     onOpenEpgSources: () -> Unit,
     onCheckUpdate: () -> Unit,
     onOpenSubPage: ((MobileSettingsSubPage) -> Unit)? = null,
+    listState: LazyListState = rememberLazyListState(),
+    barState: TopAppBarState = rememberTopAppBarState(),
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -271,6 +277,8 @@ internal fun MobileSettingsTab(
             .then(if (fallbackBackdrop != null) Modifier.layerBackdrop(fallbackBackdrop) else Modifier),
     ) {
         SettingsScaffold(
+            listState = listState,
+            barState = barState,
             bottomContentPadding = bottomContentPadding,
             blurEnabled = settingsViewModel.uiMobileBlurEnabled,
             scrollEndHaptic = settingsViewModel.uiMobileScrollEndHaptic,
@@ -374,6 +382,11 @@ internal fun MobileSettingsTab(
                     onSelectedIndexChange = { idx ->
                         settingsViewModel.videoPlayerCore = cores[idx]
                     },
+                )
+                ArrowPreference(
+                    title = "组件管理",
+                    summary = settingsViewModel.playerComponents.summary,
+                    onClick = settingsViewModel.playerComponents::manage,
                 )
 
                 val displayModes = VideoPlayerDisplayMode.entries

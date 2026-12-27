@@ -71,7 +71,10 @@ fun App(
                         }
                     },
                 )
-                if (!inPictureInPicture) TimingClosePopup()
+                if (!inPictureInPicture) {
+                    TimingClosePopup()
+                    PlayerComponentDialog(settingsViewModel.playerComponents)
+                }
             }
 
             if (!inPictureInPicture) {

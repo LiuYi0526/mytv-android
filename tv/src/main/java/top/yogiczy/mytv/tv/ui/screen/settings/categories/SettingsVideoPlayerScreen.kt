@@ -39,7 +39,7 @@ fun SettingsVideoPlayerScreen(
                 label = core.label,
                 supportingText = when (core) {
                     Configs.VideoPlayerCore.MEDIA3 -> "支持全部功能"
-                    Configs.VideoPlayerCore.IJK -> "部分功能可能无法正常使用，仅支持armeabi-v7a、arm64-v8a"
+                    Configs.VideoPlayerCore.IJK -> "部分功能可能无法正常使用"
                 },
             )
         }
@@ -72,6 +72,14 @@ fun SettingsVideoPlayerScreen(
                 initialOpen = autoOpenCorePicker,
                 onInitialOpenConsumed = onAutoOpenCorePickerConsumed,
                 onSelected = { settingsViewModel.videoPlayerCore = it },
+            )
+        }
+
+        item {
+            SettingsListItem(
+                headlineContent = "组件管理",
+                supportingContent = settingsViewModel.playerComponents.summary,
+                onSelect = settingsViewModel.playerComponents::manage,
             )
         }
 

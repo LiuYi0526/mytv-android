@@ -11,6 +11,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelFavoriteList
@@ -26,6 +28,8 @@ import top.yogiczy.mytv.core.data.repositories.git.GitHubUpdateSource
 import top.yogiczy.mytv.core.data.repositories.git.GitRepository
 import top.yogiczy.mytv.core.data.utils.Constants
 import top.yogiczy.mytv.tv.sync.CloudSyncProvider
+import top.yogiczy.mytv.tv.components.PlayerComponents
+import top.yogiczy.mytv.tv.components.download
 import top.yogiczy.mytv.tv.ui.screen.Screens
 import top.yogiczy.mytv.tv.ui.screen.components.AppThemeDef
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerDisplayMode
@@ -651,14 +655,21 @@ class SettingsViewModel : ViewModel() {
         }
     }
 
-    private var _videoPlayerCore by mutableStateOf(Configs.VideoPlayerCore.MEDIA3)
+    internal val playerComponents = PlayerComponents(
+        scope = viewModelScope,
+        install = { store, progress ->
+            val source = updateGitHubSource
+            val mirrors = preferredUpdateMirrors()
+            withContext(Dispatchers.IO) { store.download(source, mirrors, progress) }
+        },
+    ) { core ->
+        Configs.videoPlayerCore = core
+        afterSetWhenCloudSyncAutoPull()
+    }
+
     var videoPlayerCore: Configs.VideoPlayerCore
-        get() = _videoPlayerCore
-        set(value) {
-            _videoPlayerCore = value
-            Configs.videoPlayerCore = value
-            afterSetWhenCloudSyncAutoPull()
-        }
+        get() = playerComponents.core
+        set(value) = playerComponents.select(value)
 
     private var _videoPlayerRenderMode by mutableStateOf(Configs.VideoPlayerRenderMode.SURFACE_VIEW)
     var videoPlayerRenderMode: Configs.VideoPlayerRenderMode
@@ -956,7 +967,7 @@ class SettingsViewModel : ViewModel() {
         _updateForceRemind = Configs.updateForceRemind
         _updateChannel = Configs.updateChannel
         updateGitHubSource = Configs.updateGitHubSource
-        _videoPlayerCore = Configs.videoPlayerCore
+        playerComponents.restore(Configs.videoPlayerCore)
         _videoPlayerRenderMode = Configs.videoPlayerRenderMode
         _videoPlayerUserAgent = Configs.videoPlayerUserAgent
         _videoPlayerHeaders = Configs.videoPlayerHeaders
@@ -982,6 +993,11 @@ class SettingsViewModel : ViewModel() {
         _cloudSyncWebDavUrl = Configs.cloudSyncWebDavUrl
         _cloudSyncWebDavUsername = Configs.cloudSyncWebDavUsername
         _cloudSyncWebDavPassword = Configs.cloudSyncWebDavPassword
+    }
+
+    override fun onCleared() {
+        if (instance === this) instance = null
+        super.onCleared()
     }
 
     companion object {

@@ -98,6 +98,7 @@ class HlsManifestTypeTest {
     @Test fun ijkUsesKodiSuffixAndClearsItOnTheNextChannel() = checkIjkHeaders(true)
 
     private fun checkIjkHeaders(inline: Boolean) {
+        top.yogiczy.mytv.tv.components.prepareIjkFixture()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val prefs = SP.getInstance(instrumentation.context)

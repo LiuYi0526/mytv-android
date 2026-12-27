@@ -55,6 +55,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -132,6 +133,7 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
@@ -180,6 +182,9 @@ fun MobileApp(
         mutableStateOf(settingsViewModel.appStartupScreen == Screens.Live.name)
     }
     val browseState = rememberSaveableStateHolder()
+    // Switching playback components recreates the player subtree, including the settings tab.
+    val settingsListState = rememberLazyListState()
+    val settingsBarState = rememberTopAppBarState()
     var sourcesOpen by rememberSaveable { mutableStateOf(false) }
     var epgSourcesOpen by rememberSaveable { mutableStateOf(false) }
     var settingsSubPage by rememberSaveable { mutableStateOf<MobileSettingsSubPage?>(null) }
@@ -763,6 +768,8 @@ fun MobileApp(
                                                                     )
 
                                                                     else -> MobileSettingsTab(
+                                                                        listState = settingsListState,
+                                                                        barState = settingsBarState,
                                                                         channelGroupList = channelGroupList,
                                                                         settingsViewModel = settingsViewModel,
                                                                         updateViewModel = updateViewModel,
@@ -887,6 +894,20 @@ fun MobileApp(
                 }
 
                 if (!inPictureInPicture) {
+                    val components = settingsViewModel.playerComponents
+                    MobileGlassDialog(
+                        show = components.visible,
+                        title = components.title,
+                        summary = components.message,
+                        onDismissRequest = components::dismiss,
+                    ) {
+                        MobileDialogButtonRow(
+                            dismissText = components.dismissText,
+                            onDismiss = components::dismiss,
+                            confirmText = components.confirmText,
+                            onConfirm = components::confirm,
+                        )
+                    }
                     MobileRemoteEscapeDialog(
                         show = showRemoteTvPrompt,
                         onConfirmSwitchToTv = onConfirmSwitchToTv,
