@@ -1,9 +1,6 @@
 package top.yogiczy.mytv.tv.ui.screensold.main.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -17,14 +14,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
 import top.yogiczy.mytv.tv.ChannelPlaybackControls
 import top.yogiczy.mytv.tv.LocalPictureInPictureHost
-import top.yogiczy.mytv.tv.ui.rememberChildPadding
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList.Companion.channelGroupIdx
@@ -79,22 +72,6 @@ import top.yogiczy.mytv.tv.ui.screensold.videotracks.VideoTracksScreen
 import top.yogiczy.mytv.tv.ui.screensold.webview.WebViewScreen
 import top.yogiczy.mytv.tv.ui.utils.backHandler
 import top.yogiczy.mytv.tv.ui.utils.handleLiveControls
-
-@Composable
-internal fun PlaybackStatusBadge(status: PlaybackStatus?, visible: Boolean, modifier: Modifier = Modifier) {
-    if (!visible || status == null) return
-
-    val padding = rememberChildPadding()
-    Text(
-        text = status.label,
-        color = Color.White,
-        style = MaterialTheme.typography.titleLarge,
-        modifier = modifier
-            .padding(start = padding.start, bottom = padding.bottom)
-            .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-    )
-}
 
 @Composable
 fun MainContent(
@@ -297,6 +274,7 @@ fun MainContent(
         }
         PlaybackStatusBadge(
             status = mainContentState.playbackStatus,
+            surfaceSize = videoPlayerState.surfaceSize,
             visible = settingsViewModel.uiShowPlaybackStatus && showFullscreenOverlays &&
                     videoSurfaceVisible && !inPictureInPicture,
             modifier = Modifier.align(Alignment.BottomStart),

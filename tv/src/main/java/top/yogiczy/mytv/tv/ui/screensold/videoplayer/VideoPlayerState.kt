@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -49,6 +50,9 @@ class VideoPlayerState(
 
     /** 视频宽高比 */
     var aspectRatio by mutableFloatStateOf(16f / 9f)
+
+    /** 居中渲染区域的实际尺寸，用于定位播放角标。 */
+    internal var surfaceSize by mutableStateOf(IntSize.Zero)
 
     /** 错误 */
     var error by mutableStateOf<String?>(null)

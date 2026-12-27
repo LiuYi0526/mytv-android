@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
@@ -70,12 +71,14 @@ fun VideoPlayerScreen(
             VideoPlayerDisplayMode.WIDE -> Modifier.aspectRatio(2.35f / 1)
         }
 
+        val surfaceModifier = Modifier
+            .align(Alignment.Center)
+            .onSizeChanged { state.surfaceSize = it }
+            .then(displayModeModifier)
         when (settingsVM.videoPlayerRenderMode) {
             Configs.VideoPlayerRenderMode.SURFACE_VIEW -> {
                 AndroidView(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .then(displayModeModifier),
+                    modifier = surfaceModifier,
                     factory = { SurfaceView(context) },
                     update = {
                         // SurfaceView does not follow the Compose destination's alpha.
@@ -88,9 +91,7 @@ fun VideoPlayerScreen(
 
             Configs.VideoPlayerRenderMode.TEXTURE_VIEW -> {
                 AndroidView(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .then(displayModeModifier),
+                    modifier = surfaceModifier,
                     factory = { TextureView(context) },
                     update = {
                         it.visibility = if (surfaceVisible) View.VISIBLE else View.INVISIBLE

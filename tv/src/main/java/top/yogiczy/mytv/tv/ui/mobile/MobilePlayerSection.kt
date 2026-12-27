@@ -271,6 +271,8 @@ internal fun MobilePlayerSection(
 
         PlaybackStatusBadge(
             status = mainContentState.playbackStatus,
+            surfaceSize = videoPlayerState.surfaceSize,
+            mobile = true,
             visible = settingsViewModel.uiShowPlaybackStatus &&
                 !controlsVisible &&
                 videoPlayerState.error == null &&
