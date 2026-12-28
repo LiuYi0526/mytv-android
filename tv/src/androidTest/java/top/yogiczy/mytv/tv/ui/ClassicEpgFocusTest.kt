@@ -223,6 +223,19 @@ class ClassicEpgFocusTest {
         assertTrue("Focus should return to the current channel", isTextFocused(current.name))
     }
 
+    @Test fun menuOpensChannelDetailsAndBackRestoresChannel() {
+        showScreen(listOf(live, next), withPopupHost = true)
+        press(Key.Menu)
+        awaitFocused("观看直播")
+        press(Key.Back)
+        focusChannels()
+        press(Key.H)
+        awaitFocused("观看直播")
+        press(Key.Back)
+        focusChannels()
+        assertTrue(selectedLiveChannel == null)
+    }
+
     @Test fun enteringFromChannelsFocusesLiveProgramme() {
         val earlier = List(12) { index ->
             val start = now - (13 - index) * 1_800_000L

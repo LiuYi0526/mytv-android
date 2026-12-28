@@ -1,9 +1,12 @@
 package top.yogiczy.mytv.tv.ui.theme
 
+import androidx.compose.ui.graphics.Color
 import androidx.tv.material3.darkColorScheme
 import androidx.tv.material3.lightColorScheme
 import top.yogiczy.mytv.core.designsystem.theme.darkColors
 import top.yogiczy.mytv.core.designsystem.theme.lightColors
+
+internal val FavoriteStarColor = Color(0xFFFFB300)
 
 val colorSchemeForDarkMode = darkColorScheme(
     primary = darkColors.primary,

@@ -106,6 +106,8 @@ fun ChannelItemGrid(
                         key++
                         onChannelFavoriteToggle(channel)
                     },
+                    epgListProvider = epgListProvider,
+                    onUserAction = onUserAction,
                     recentEpgProgrammeProvider = { epgListProvider().recentProgramme(channel) },
                     showEpgProgrammeProgressProvider = showEpgProgrammeProgressProvider,
                     initialFocusedProvider = {

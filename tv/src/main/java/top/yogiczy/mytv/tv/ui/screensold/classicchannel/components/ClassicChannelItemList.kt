@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -25,8 +26,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -58,7 +57,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ListItemDefaults
-import androidx.tv.material3.Icon
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.LocalTextStyle
 import androidx.tv.material3.MaterialTheme
@@ -71,6 +69,8 @@ import top.yogiczy.mytv.core.data.entities.channel.ChannelGroup
 import top.yogiczy.mytv.core.data.entities.channel.ChannelList
 import top.yogiczy.mytv.core.data.entities.epg.EpgDisplaySchedule
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
+import top.yogiczy.mytv.tv.ui.screen.channels.components.FavoriteStar
+import top.yogiczy.mytv.tv.ui.screen.channels.components.channelDetails
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.recentProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme.Companion.progress
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeRecent
@@ -275,6 +275,8 @@ fun ClassicChannelItemList(
                         focusedChannel = channel
                         onChannelFocused(channel)
                     },
+                    epgListProvider = epgListProvider,
+                    onUserAction = onUserAction,
                     recentEpgProgrammeProvider = { epgListProvider().recentProgramme(channel) },
                     showEpgProgrammeProgressProvider = showEpgProgrammeProgressProvider,
                     focusRequesterProvider = { itemFocusRequesterList[index] },
@@ -296,6 +298,8 @@ private object CenteredChannelScrollSpec : BringIntoViewSpec {
 
 @Composable
 private fun ClassicChannelItem(
+    epgListProvider: () -> EpgList,
+    onUserAction: () -> Unit,
     textMeasurer: TextMeasurer,
     modifier: Modifier = Modifier,
     channelProvider: () -> Channel = { Channel() },
@@ -376,7 +380,7 @@ private fun ClassicChannelItem(
         BoxWithConstraints(modifier = modifier.clip(ListItemDefaults.shape().shape)) {
             val horizontalPadding = 12.dp
             val favorite = isFavoriteProvider()
-            val favoriteIconSize = 18.dp
+            val favoriteIconSize = 20.dp
             val nameStyle = MaterialTheme.typography.titleSmall
             val reservedWidth = with(LocalDensity.current) {
                 2 * horizontalPadding.roundToPx() + if (favorite) favoriteIconSize.roundToPx() else 0
@@ -394,6 +398,7 @@ private fun ClassicChannelItem(
                 displayedProgramme != null && displayedProgramme.endAt > displayedProgramme.startAt
             Row(
                 modifier = Modifier
+                    .channelDetails(channel, epgListProvider, onChannelSelected, onUserAction)
                     .focusRequester(focusRequester)
                     .onFocusChanged {
                         isFocused = it.isFocused || it.hasFocus
@@ -438,16 +443,10 @@ private fun ClassicChannelItem(
                             ),
                         )
                     }
-                    if (favorite) {
-                        Icon(
-                            Icons.Default.Star,
-                            contentDescription = "已收藏",
-                            tint = Color(0xFFFFB300),
-                            modifier = Modifier.width(favoriteIconSize).height(favoriteIconSize),
-                        )
-                    }
+                    if (favorite) Spacer(Modifier.width(favoriteIconSize))
                 }
             }
+            if (favorite) FavoriteStar(Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp))
 
             if (showProgress) {
                 displayedProgramme?.let { programme ->

@@ -58,6 +58,7 @@ fun DashboardHistoryList(
                     channelProvider = { channel },
                     onChannelSelected = { focus?.selected(focusKey); onChannelSelected(channel) },
                     onChannelFavoriteToggle = { onChannelFavoriteToggle(channel) },
+                    epgListProvider = epgListProvider,
                     recentEpgProgrammeProvider = { epgListProvider().recentProgramme(channel) },
                     allowTwoLineName = true,
                 )

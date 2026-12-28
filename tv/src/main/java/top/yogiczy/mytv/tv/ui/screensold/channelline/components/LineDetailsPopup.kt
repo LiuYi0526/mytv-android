@@ -37,49 +37,57 @@ internal fun LineDetailsPopup(
     onClose: () -> Unit,
 ) {
     SimplePopup(visibleProvider = { true }, onDismissRequest = onClose) {
-        Drawer(
-            modifier = Modifier.widthIn(max = 570.dp).fillMaxWidth(),
-            position = DrawerPosition.Center,
-            header = { Text("线路详情") },
-            onDismissRequest = onClose,
+        LineDetailsDrawer(groups, onClose)
+    }
+}
+
+@Composable
+internal fun LineDetailsDrawer(
+    groups: (Boolean) -> List<LineDetailGroup>,
+    onClose: () -> Unit,
+) {
+    Drawer(
+        modifier = Modifier.widthIn(max = 570.dp).fillMaxWidth(),
+        position = DrawerPosition.Center,
+        header = { Text("线路详情") },
+        onDismissRequest = onClose,
+    ) {
+        val context = LocalContext.current
+        var revealed by remember { mutableStateOf(false) }
+        val colors = MaterialTheme.colorScheme
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            val context = LocalContext.current
-            var revealed by remember { mutableStateOf(false) }
-            val colors = MaterialTheme.colorScheme
-            Column(
-                Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                groups(revealed).forEachIndexed { index, group ->
-                    Text(group.title, style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(start = 10.dp, top = 8.dp))
-                    group.rows.forEachIndexed { row, (label, value) ->
-                        var focused by remember { mutableStateOf(false) }
-                        val license = label == "license_key" && group.title == "DRM 信息"
-                        val hint = when {
-                            license -> if (revealed) " · 确认隐藏" else " · 确认显示"
-                            group.addresses -> " · 长按复制"
-                            else -> ""
-                        }
-                        Column(
-                            Modifier.fillMaxWidth()
-                                .then(if (index == 0 && row == 0) Modifier.focusOnLaunched() else Modifier)
-                                .onFocusChanged { focused = it.isFocused }
-                                .handleKeyEvents(
-                                    onSelect = if (license) ({ revealed = !revealed }) else null,
-                                    onLongSelect = if (group.addresses) ({
-                                        copyPlaybackAddress(context, label, value)
-                                    }) else null,
-                                )
-                                .focusable()
-                                .background(if (focused) colors.onSurface.copy(alpha = .16f) else Color.Transparent,
-                                    RoundedCornerShape(8.dp))
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                        ) {
-                            Text(label + hint, style = MaterialTheme.typography.labelSmall,
-                                color = colors.onSurface.copy(alpha = .68f))
-                            Text(value, style = MaterialTheme.typography.bodyMedium)
-                        }
+            groups(revealed).forEachIndexed { index, group ->
+                Text(group.title, style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(start = 10.dp, top = 8.dp))
+                group.rows.forEachIndexed { row, (label, value) ->
+                    var focused by remember { mutableStateOf(false) }
+                    val license = label == "license_key" && group.title == "DRM 信息"
+                    val hint = when {
+                        license -> if (revealed) " · 确认隐藏" else " · 确认显示"
+                        group.addresses -> " · 长按复制"
+                        else -> ""
+                    }
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .then(if (index == 0 && row == 0) Modifier.focusOnLaunched() else Modifier)
+                            .onFocusChanged { focused = it.isFocused }
+                            .handleKeyEvents(
+                                onSelect = if (license) ({ revealed = !revealed }) else null,
+                                onLongSelect = if (group.addresses) ({
+                                    copyPlaybackAddress(context, label, value)
+                                }) else null,
+                            )
+                            .focusable()
+                            .background(if (focused) colors.onSurface.copy(alpha = .16f) else Color.Transparent,
+                                RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                    ) {
+                        Text(label + hint, style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurface.copy(alpha = .68f))
+                        Text(value, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }

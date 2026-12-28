@@ -100,6 +100,7 @@ fun SearchResult(
                     channelProvider = { channel },
                     onChannelSelected = { focus.selected(focusKeys[index]); onChannelSelected(channel) },
                     onChannelFavoriteToggle = { onChannelFavoriteToggle(channel) },
+                    epgListProvider = epgListProvider,
                     recentEpgProgrammeProvider = { epgListProvider().recentProgramme(channel) },
                     allowTwoLineName = true,
                 )

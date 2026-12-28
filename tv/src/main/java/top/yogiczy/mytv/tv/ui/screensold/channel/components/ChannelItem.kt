@@ -33,6 +33,10 @@ import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import top.yogiczy.mytv.core.data.entities.channel.Channel
+import top.yogiczy.mytv.core.data.entities.epg.EpgList
+import top.yogiczy.mytv.tv.ui.screen.channels.components.FavoriteStar
+import top.yogiczy.mytv.tv.ui.screen.channels.components.channelDetails
+import top.yogiczy.mytv.tv.ui.screen.channels.components.isChannelFavorite
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme.Companion.progress
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeRecent
 import top.yogiczy.mytv.tv.ui.screen.channels.components.ChannelsChannelItemLogo
@@ -53,8 +57,11 @@ fun ChannelItem(
     showEpgProgrammeProgressProvider: () -> Boolean = { false },
     initialFocusedProvider: () -> Boolean = { false },
     onInitialFocused: () -> Unit = {},
+    epgListProvider: () -> EpgList = { EpgList() },
+    onUserAction: () -> Unit = {},
 ) {
     val initialFocused = initialFocusedProvider()
+    val favorite = isChannelFavorite(channelProvider())
 
     var isFocused by remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
@@ -84,6 +91,7 @@ fun ChannelItem(
     Box(
         modifier = modifier
             .width(124.dp)
+            .channelDetails(channelProvider(), epgListProvider, onChannelSelected, onUserAction)
             .focusRequester(focusRequester)
             .onFocusChanged { isFocused = it.isFocused || it.hasFocus }
             .focusable()
@@ -124,6 +132,7 @@ fun ChannelItem(
                         .background(containerColor)
                 ) {
                     ChannelItemContent(
+                        modifier = if (favorite && !showChannelLogoProvider()) Modifier.padding(end = 20.dp) else Modifier,
                         channelProvider = channelProvider,
                         recentEpgProgrammeProvider = recentEpgProgrammeProvider,
                         isFocusedProvider = { isFocused },
@@ -137,6 +146,7 @@ fun ChannelItem(
                     )
                 }
             }
+            if (favorite) FavoriteStar(Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp))
         }
     }
 }

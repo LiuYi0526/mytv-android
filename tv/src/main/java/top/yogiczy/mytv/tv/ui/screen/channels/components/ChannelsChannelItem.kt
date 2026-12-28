@@ -75,7 +75,9 @@ fun ChannelsChannelItem(
     onChannelFavoriteToggle: () -> Unit = {},
     recentEpgProgrammeProvider: () -> EpgProgrammeRecent? = { null },
     allowTwoLineName: Boolean = false,
+    epgListProvider: () -> EpgList = { EpgList() },
 ) {
+    val favorite = isChannelFavorite(channelProvider())
     var isFocused by remember { mutableStateOf(false) }
 
     val colorScheme = MaterialTheme.colorScheme
@@ -93,6 +95,7 @@ fun ChannelsChannelItem(
         modifier = modifier
             .onFocusChanged { isFocused = it.isFocused || it.hasFocus }
             .width(2.4f.gridColumns())
+            .channelDetails(channelProvider(), epgListProvider, onChannelSelected)
             .handleKeyEvents(
                 onSelect = onChannelSelected,
                 onLongSelect = onChannelFavoriteToggle,
@@ -113,6 +116,7 @@ fun ChannelsChannelItem(
                         .background(containerColor)
                 ) {
                     ChannelsChannelItemContent(
+                        modifier = if (favorite && !settingsVM.uiShowChannelLogo) Modifier.padding(end = 22.dp) else Modifier,
                         channelProvider = channelProvider,
                         recentEpgProgrammeProvider = recentEpgProgrammeProvider,
                         isFocusedProvider = { isFocused },
@@ -127,9 +131,10 @@ fun ChannelsChannelItem(
             }
 
             ChannelsChannelItemTagList(
+                favorite = favorite,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(8.dp),
+                    .padding(6.dp),
                 channelProvider = channelProvider,
                 isFocusedProvider = { isFocused },
             )
@@ -386,31 +391,33 @@ private fun ChannelsChannelItemTag(
 
 @Composable
 private fun ChannelsChannelItemTagList(
+    favorite: Boolean,
     modifier: Modifier = Modifier,
     channelProvider: () -> Channel = { Channel() },
     isFocusedProvider: () -> Boolean = { false },
 ) {
-    if (!settingsVM.uiShowChannelLogo) return
-
+    val showTags = settingsVM.uiShowChannelLogo
     val channel = channelProvider()
 
     Row(
         modifier,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        if (channel.lineList.size > 1) {
+        if (showTags && channel.lineList.size > 1) {
             ChannelsChannelItemTag(
                 text = "${channel.lineList.size}线路",
                 isFocusedProvider = isFocusedProvider,
             )
         }
 
-        if (channel.lineList.all { it.url.isIPv6() }) {
+        if (showTags && channel.lineList.all { it.url.isIPv6() }) {
             ChannelsChannelItemTag(
                 text = "IPV6",
                 isFocusedProvider = isFocusedProvider,
             )
         }
+        if (favorite) FavoriteStar()
     }
 }
 

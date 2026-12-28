@@ -38,7 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarViewDay
 import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -351,7 +351,7 @@ fun MobileApp(
     val navItems = remember {
         listOf(
             NavigationItem("频道", Icons.Outlined.LiveTv),
-            NavigationItem("收藏", Icons.Outlined.StarBorder),
+            NavigationItem("收藏", Icons.Rounded.StarBorder),
             NavigationItem("节目单", Icons.Outlined.CalendarViewDay),
             NavigationItem("设置", Icons.Outlined.Settings),
         )

@@ -72,6 +72,7 @@ import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.currentProgramm
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.displayGuide
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
+import top.yogiczy.mytv.tv.ui.theme.FavoriteStarColor
 import top.yogiczy.mytv.tv.ui.screensold.main.components.MainContentState
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerState
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.translation.SubtitleTranslationMode
@@ -202,7 +203,7 @@ internal fun MobilePlaybackScreen(
                                         Icon(
                                             if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                                             if (isFavorite) "取消收藏" else "收藏频道",
-                                            tint = if (isFavorite) Color(0xFFFFB300) else colors.onSurface,
+                                            tint = if (isFavorite) FavoriteStarColor else colors.onSurface,
                                         )
                                     }
                                 }

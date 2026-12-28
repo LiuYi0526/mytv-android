@@ -169,6 +169,7 @@ fun ChannelsChannelGrid(
                                 pendingRemoval = FocusedFavorite(focusKeys[index], index)
                             onChannelFavoriteToggle(channel)
                         },
+                        epgListProvider = epgListProvider,
                         recentEpgProgrammeProvider = { epgListProvider().recentProgramme(channel) },
                         allowTwoLineName = allowTwoLineName,
                     )

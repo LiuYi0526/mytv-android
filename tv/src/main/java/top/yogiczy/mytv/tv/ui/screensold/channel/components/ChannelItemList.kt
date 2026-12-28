@@ -65,6 +65,8 @@ fun ChannelItemList(
                 showChannelLogoProvider = showChannelLogoProvider,
                 onChannelSelected = { onChannelSelected(channel) },
                 onChannelFavoriteToggle = { onChannelFavoriteToggle(channel) },
+                epgListProvider = epgListProvider,
+                onUserAction = onUserAction,
                 recentEpgProgrammeProvider = { epgListProvider().recentProgramme(channel) },
                 showEpgProgrammeProgressProvider = showEpgProgrammeProgressProvider,
                 initialFocusedProvider = { channel == currentChannel && !hasItemFocused },

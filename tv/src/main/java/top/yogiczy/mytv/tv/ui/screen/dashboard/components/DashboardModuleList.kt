@@ -8,7 +8,7 @@ import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.outlined.ViewCozy
 import androidx.compose.runtime.Composable
@@ -74,7 +74,7 @@ fun DashboardModuleList(
         item {
             DashboardModuleItem(
                 modifier = Modifier.dashboardFocus("module/favorites"),
-                imageVector = Icons.Outlined.StarBorder,
+                imageVector = Icons.Rounded.StarBorder,
                 title = "我的收藏",
                 onSelected = { focus?.selected("module/favorites"); toFavoritesScreen() },
             )

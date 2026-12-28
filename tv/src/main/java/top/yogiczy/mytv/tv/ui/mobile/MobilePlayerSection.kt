@@ -107,6 +107,7 @@ import top.yogiczy.mytv.core.data.utils.isInGestureSafeZone
 import top.yogiczy.mytv.core.data.utils.lockPlayerDragAxis
 import top.yogiczy.mytv.tv.ui.material.Visibility
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
+import top.yogiczy.mytv.tv.ui.theme.FavoriteStarColor
 import top.yogiczy.mytv.tv.ui.screen.timingclose.LocalTimingCloseViewModel
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
 import top.yogiczy.mytv.tv.ui.screensold.channelline.LinePlaybackCache
@@ -782,7 +783,7 @@ private fun MobilePlayerTouchOverlay(
                             Icon(
                                 imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                                 contentDescription = "收藏",
-                                tint = if (isFavorite) Color(0xFFFFC107) else Color.White,
+                                tint = if (isFavorite) FavoriteStarColor else Color.White,
                                 modifier = Modifier.size(20.dp),
                             )
                         }

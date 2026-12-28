@@ -95,6 +95,7 @@ import top.yogiczy.mytv.tv.ui.screen.channels.components.channelLogoRequest
 import top.yogiczy.mytv.tv.ui.screen.channels.components.resolveLogo
 import top.yogiczy.mytv.tv.ui.screen.main.MainUiState
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
+import top.yogiczy.mytv.tv.ui.theme.FavoriteStarColor
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
@@ -1294,7 +1295,7 @@ internal fun MobileChannelGridCard(
                             imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                             contentDescription = if (isFavorite) "取消收藏" else "收藏频道",
                             tint = if (isFavorite) {
-                                Color(0xFFFFB300)
+                                FavoriteStarColor
                             } else if (stageIsDark) {
                                 Color.White.copy(alpha = 0.85f)
                             } else {
@@ -1521,7 +1522,7 @@ internal fun MobileChannelCard(
                     Icon(
                         imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                         contentDescription = if (isFavorite) "取消收藏" else "收藏频道",
-                        tint = if (isFavorite) Color(0xFFFFB300) else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        tint = if (isFavorite) FavoriteStarColor else MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         modifier = Modifier.size(22.dp),
                     )
                 }

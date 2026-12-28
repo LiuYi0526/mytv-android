@@ -64,6 +64,7 @@ fun DashboardFavoriteList(
                     channelProvider = { channel },
                     onChannelSelected = { focus?.selected(focusKey); onChannelSelected(channel) },
                     onChannelFavoriteToggle = { onChannelUnFavorite(channel) },
+                    epgListProvider = epgListProvider,
                     recentEpgProgrammeProvider = { epgListProvider().recentProgramme(channel) },
                     allowTwoLineName = true,
                 )
