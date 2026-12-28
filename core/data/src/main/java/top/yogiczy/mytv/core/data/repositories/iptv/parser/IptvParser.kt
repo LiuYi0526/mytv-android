@@ -54,6 +54,8 @@ interface IptvParser {
         val pltv2tvod: Boolean = true,
         val httpReferrer: String? = null,
         val httpOrigin: String? = null,
+        val timeshiftSource: String? = null,
+        val catchupWindowSeconds: Long? = null,
     ) {
         companion object {
             private fun List<ChannelItem>.toChannelList(): ChannelList {
@@ -79,6 +81,8 @@ interface IptvParser {
                                             licenseKey = it.licenseKey,
                                             catchup = it.catchup,
                                             catchupSource = it.catchupSource,
+                                            timeshiftSource = it.timeshiftSource,
+                                            catchupWindowSeconds = it.catchupWindowSeconds,
                                             pltv2tvod = it.pltv2tvod,
                                         )
                                     }

@@ -39,7 +39,18 @@ internal fun lineDetails(
         add("线路名称" to (line.name?.takeIf { it.isNotBlank() } ?: "线路 ${index + 1}"))
         if (source.name.isNotBlank()) add("订阅来源" to source.name)
         if (!protocol.isNullOrBlank()) add("流媒体格式" to protocol)
-        add("支持回看" to if (ChannelPlayback.isSupported(line)) "是" else "否")
+        val playback = line.withCachedDvr(snapshot)
+        val supported = ChannelPlayback.isSupported(playback)
+        add("支持回看" to if (supported) "是" else "否")
+        if (supported && ChannelPlayback.isNative(playback)) add("回看方式" to "原生 DVR")
+        playback.catchupWindowSeconds?.takeIf { supported && it > 0 }?.let {
+            add("回看时长" to when {
+                it % 86400 == 0L -> "${it / 86400} 天"
+                it % 3600 == 0L -> "${it / 3600} 小时"
+                it % 60 == 0L -> "${it / 60} 分钟"
+                else -> "$it 秒"
+            })
+        }
         snapshot?.let {
             if (it.best.isNotEmpty()) add("最高规格" to it.best.joinToString(" · "))
             it.played?.let { value -> add("上次实播" to value) }
@@ -51,6 +62,7 @@ internal fun lineDetails(
         add("原始地址" to if (uri.isHierarchical) uri.toDiagnosticAddress() else line.displayUrl)
         current?.redirectedAddress?.takeIf { it != line.displayUrl }?.let { add("跳转后地址" to it) }
         line.catchupSource?.takeIf { it.isNotBlank() }?.let { add("回看地址模板" to it) }
+        line.timeshiftSource?.takeIf { it.isNotBlank() }?.let { add("时移地址模板" to it) }
     }, addresses = true))
     val http = uri.scheme.equals("http", true) || uri.scheme.equals("https", true)
     val headers = request.httpRequestHeaders(if (http) Configs.videoPlayerHeaders.toHeaders() else emptyMap())

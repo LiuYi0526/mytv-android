@@ -35,6 +35,36 @@
 
 线路测速显示初始响应延迟。HTTP(S) 和 RTMP 读到首个正文／流字节，RTSP 等到媒体轨道可识别，UDP 和直接 RTP 等到首个数据包。未支持的直连协议会显示“暂不支持测速”。
 
+## M3U 回看与时移
+
+以下示例假设服务端支持用 Unix 秒数指定起止时间。请按实际接口替换地址和参数名。
+
+```m3u
+#EXTM3U catchup-days="7"
+#EXTINF:-1 catchup="append" catchup-time="10800" catchup-source="?start={b:10}&end={e:10}" timeshift-source="?start={b:10}",示例频道
+https://example.com/live.m3u8
+```
+
+- `catchup-days` 按天计算，`catchup-time` 按秒计算。频道配置优先于文件头，同一级同时指定两者时取较长值。示例频道可回看 3 小时，覆盖文件头的 7 天。时长为 0 时关闭模板回看和时移。
+- 已结束的节目使用 `catchup-source`。从直播往回拖动时优先使用 `timeshift-source`，省略时沿用回看规则。时移模板可填写完整地址，也可用 `?` 或 `&` 开头追加参数。
+- 只有后半段仍可用的节目会标为「部分回看」，播放时从可用范围内开始，节目单保留原始时间。修改 M3U 后请刷新订阅源。
+
+### 原生 DVR
+
+手机和电视的播放器设置中默认开启「自动识别原生时移」。Media3 播放 HLS 或 DASH 直播时，如果时间轴可定位到实际播出时间、允许拖动且窗口至少有 5 分钟，就能在没有其他回看规则的线路上自动启用回看和时移。播放后会按线路记住窗口时长，重新播放时以实际窗口为准。
+
+```m3u
+#EXTM3U
+#EXTINF:-1 catchup="native",使用完整直播窗口
+https://example.org/live/index.m3u8
+#EXTINF:-1 catchup="native" catchup-time="3600",最多回看一小时
+https://example.org/news/manifest.mpd
+```
+
+- 频道指定 `catchup="native"` 时，使用原直播地址，不继承文件头的回看模板和时长。关闭自动识别后仍生效，也不受 5 分钟门槛限制。可用 `catchup-time` 或 `catchup-days` 缩短窗口，无法超出源提供的范围。
+- 在同一条已播放的线路内，回看、时移和回到直播直接在时间轴上跳转。源本身必须提供可定位的直播窗口，HLS 需要节目日期时间标记（`EXT-X-PROGRAM-DATE-TIME`）。
+- 已配置的回看和时移模板优先于自动识别。要对单条线路禁用回看和时移，可设置 `catchup="none"`。
+
 ## 反馈与版本
 
 - 问题反馈：[GitHub Issues](https://github.com/LiuYi0526/mytv-android/issues)。请说明设备、系统、内核、操作步骤及可公开的日志。

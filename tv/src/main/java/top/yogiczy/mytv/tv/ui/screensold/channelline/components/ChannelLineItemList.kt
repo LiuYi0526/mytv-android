@@ -23,6 +23,7 @@ import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
 import top.yogiczy.mytv.tv.ui.screensold.channelline.LinePlaybackCache
 import top.yogiczy.mytv.tv.ui.screensold.channelline.lineCacheKey
 import top.yogiczy.mytv.tv.ui.screensold.channelline.lineDetails
+import top.yogiczy.mytv.tv.ui.screensold.channelline.withCachedDvr
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerState
 import top.yogiczy.mytv.tv.ui.utils.saveRequestFocus
 import androidx.compose.ui.Modifier
@@ -81,14 +82,15 @@ fun ChannelLineItemList(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         itemsIndexed(lineList) { index, line ->
+            val snapshot = records[remember(source, line) { source.lineCacheKey(line) }]
             ChannelLineItem(
                 modifier = Modifier.focusRequester(requesters[index]),
-                badges = records[remember(source, line) { source.lineCacheKey(line) }]?.badges.orEmpty(),
+                badges = snapshot?.badges.orEmpty(),
                 onDetails = {
                     origin = requesters[index]
                     detailsIndex = index
                 },
-                lineProvider = { line },
+                lineProvider = { line.withCachedDvr(snapshot) },
                 lineIdxProvider = { index },
                 isSelectedProvider = { line == currentLineProvider() },
                 onSelected = { onSelected(line) },

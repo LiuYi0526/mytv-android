@@ -5,6 +5,8 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
+import top.yogiczy.mytv.core.data.repositories.iptv.parser.IptvParser.ChannelItem.Companion.toChannelGroupList
+import top.yogiczy.mytv.core.data.repositories.iptv.parser.M3uIptvParser
 import top.yogiczy.mytv.core.data.utils.ChannelPlayback
 import java.util.TimeZone
 
@@ -13,6 +15,19 @@ import java.util.TimeZone
 class ChannelPlaybackAndroidTest {
     private val start = 1767225600000L
     private val end = start + 1800000L
+
+    @Test fun groupedLinesRetainSeparateWindowsAndTemplates() = kotlinx.coroutines.runBlocking {
+        val items = M3uIptvParser().parse("""
+            #EXTM3U catchup="append" catchup-source="?s={b:10}&e={e:10}" catchup-days="7" timeshift-source="?s={b:10}"
+            #EXTINF:-1 catchup-time="10800",Sports
+            https://example.test/a
+            #EXTINF:-1 timeshift-source="?from={b:10}",Sports
+            https://example.test/b
+        """.trimIndent())
+        val lines = items.toChannelGroupList().first().channelList.first().lineList
+        assertEquals(listOf(10800L, 604800L), lines.map { it.catchupWindowSeconds })
+        assertEquals(listOf("?s={b:10}", "?from={b:10}"), lines.map { it.timeshiftSource })
+    }
 
     @Test fun checkingReplayAvailabilityDoesNotCrashOnAndroid() {
         assertFalse(ChannelPlayback.isSupported(ChannelLine("https://example.test/live")))

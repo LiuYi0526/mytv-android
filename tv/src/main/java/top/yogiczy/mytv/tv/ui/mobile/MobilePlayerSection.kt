@@ -112,6 +112,7 @@ import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
 import top.yogiczy.mytv.tv.ui.screensold.channelline.LinePlaybackCache
 import top.yogiczy.mytv.tv.ui.screensold.channelline.lineCacheKey
 import top.yogiczy.mytv.tv.ui.screensold.channelline.lineDetails
+import top.yogiczy.mytv.tv.ui.screensold.channelline.withCachedDvr
 import top.yogiczy.mytv.tv.ui.screensold.channelline.components.LineProbeStatus
 import top.yogiczy.mytv.tv.ui.screensold.channelline.components.rememberProbeStatus
 import top.yogiczy.mytv.tv.ui.screensold.main.components.MainContentState
@@ -178,9 +179,7 @@ internal fun MobilePlayerSection(
     val showMoreSheet = remember { mutableStateOf(false) }
     val showQuickChannelSheet = remember { mutableStateOf(false) }
     val channel = mainContentState.currentChannel
-    val currentLine = remember(channel, mainContentState.currentChannelLineIdx) {
-        channel.lineList.getOrNull(mainContentState.currentChannelLineIdx)
-    }
+    val currentLine = channel.lineList.getOrNull(mainContentState.currentChannelLineIdx)
     val liveProgramme = remember(epgList, channel, nowMillis / 15_000L) {
         EpgDisplaySchedule.recent(
             epgList.displayGuide(channel, nowMillis).programmeList,
@@ -188,15 +187,7 @@ internal fun MobilePlayerSection(
         ).now
     }
     val activeProgramme = mainContentState.currentPlaybackEpgProgramme ?: liveProgramme
-    val timeline = PlaybackControllerTimeline.resolve(
-        position = videoPlayerState.currentPosition,
-        duration = videoPlayerState.duration,
-        nativeAbsolute = videoPlayerState.positionIsAbsolute,
-        replay = mainContentState.currentPlaybackEpgProgramme,
-        live = liveProgramme,
-        supportsReplay = currentLine?.let(ChannelPlayback::isSupported) == true,
-        now = nowMillis,
-    )
+    val timeline = mainContentState.playbackTimeline(liveProgramme, nowMillis)
 
     val anySheetOpen = showLineSheet.value || showMoreSheet.value || showQuickChannelSheet.value || trackMenu != null
     LaunchedEffect(channel, mainContentState.currentChannelLineIdx, inPictureInPicture, isFullscreen, isScreenLocked) {
@@ -343,7 +334,7 @@ internal fun MobilePlayerSection(
                     interactionTick++
                     val basePos = timeline.position
                     val target = (basePos + deltaSeconds * 1_000L).let { raw ->
-                        if (timeline.absolute) raw.coerceAtMost(nowMillis)
+                        if (timeline.absolute) raw.coerceIn(timeline.earliestSeek ?: 0L, nowMillis)
                         else raw.coerceIn(0L, timeline.range.second.coerceAtLeast(0L))
                     }
                     mainContentState.seekTo(
@@ -366,7 +357,7 @@ internal fun MobilePlayerSection(
                         channel = channel,
                         lineIdx = mainContentState.currentChannelLineIdx,
                         playbackEpgProgramme = null,
-                        forceReload = true,
+                        forceReload = mainContentState.currentPlaybackLine.dvrWindow == null,
                     )
                 },
                 onRetryCurrent = {
@@ -624,7 +615,7 @@ private fun MobilePlayerTouchOverlay(
                                             startVolume = (curVol.toFloat() / maxMusicVolume.toFloat()).coerceIn(0f, 1f)
                                         }
                                         PlayerDragAxis.HORIZONTAL_SEEK -> {
-                                            rangeStartMs = tl.range.first
+                                            rangeStartMs = maxOf(tl.range.first, tl.earliestSeek ?: tl.range.first)
                                             maxSeekEndMs = if (tl.absolute) {
                                                 minOf(currentNowMillis, tl.range.second).coerceAtLeast(rangeStartMs)
                                             } else {
@@ -910,10 +901,12 @@ private fun MobilePlayerTouchOverlay(
                             rangeEnd
                         }
                         val totalSpan = (rangeEnd - rangeStart).coerceAtLeast(1L)
+                        val minSeekable = timeline.earliestSeek?.coerceIn(rangeStart, maxSeekableEnd) ?: rangeStart
+                        val minFraction = (minSeekable - rangeStart).toFloat() / totalSpan.toFloat()
                         val maxFraction = ((maxSeekableEnd - rangeStart).toFloat() / totalSpan.toFloat())
                             .coerceIn(0f, 1f)
                         val currentFraction = if (dragging) {
-                            dragFraction
+                            dragFraction.coerceIn(minFraction, maxFraction)
                         } else {
                             ((timeline.position.coerceIn(rangeStart, maxSeekableEnd) - rangeStart).toFloat() / totalSpan.toFloat())
                                 .coerceIn(0f, 1f)
@@ -936,13 +929,13 @@ private fun MobilePlayerTouchOverlay(
                                     if (timeline.seekEnabled) {
                                         onUserInteract()
                                         dragging = true
-                                        dragFraction = fraction.coerceIn(0f, maxFraction)
+                                        dragFraction = fraction.coerceIn(minFraction, maxFraction)
                                     }
                                 },
                                 onValueChangeFinished = {
                                     if (dragging && timeline.seekEnabled) {
                                         val commitTarget = (rangeStart + (dragFraction * totalSpan).roundToLong())
-                                            .coerceIn(rangeStart, maxSeekableEnd)
+                                            .coerceIn(minSeekable, maxSeekableEnd)
                                         dragging = false
                                         onSeekTo(commitTarget)
                                     }
@@ -1279,6 +1272,7 @@ internal fun MobilePlaybackLines(
             key = { idx, line -> "$idx-${line.url}" },
         ) { idx, line ->
             val isSelected = idx == currentLineIdx
+            val snapshot = records[remember(source, line) { source.lineCacheKey(line) }]
             val probe = if (probeEnabled) rememberProbeStatus(line) else null
 
             Card(
@@ -1309,7 +1303,7 @@ internal fun MobilePlaybackLines(
                             if (line.url.startsWith("webview://")) {
                                 MobileMiniBadge(text = "混合 ${ChannelUtil.getHybridWebViewUrlProvider(line.url)}")
                             } else {
-                                if (ChannelPlayback.isSupported(line)) {
+                                if (ChannelPlayback.isSupported(line.withCachedDvr(snapshot))) {
                                     MobileMiniBadge(text = "回放", highlight = true)
                                 }
                                 when (probe) {
@@ -1323,7 +1317,7 @@ internal fun MobilePlaybackLines(
                                 }
                             }
                         }
-                        val badges = records[remember(source, line) { source.lineCacheKey(line) }]?.badges.orEmpty()
+                        val badges = snapshot?.badges.orEmpty()
                         if (badges.isNotEmpty()) {
                             Text(
                                 text = badges.joinToString(" · "),

@@ -30,7 +30,7 @@ class PlaybackControllerPositionTest {
     private val target = AtomicLong(Long.MIN_VALUE)
     private val calls = AtomicInteger()
 
-    private fun show(position: Long, range: Pair<Long, Long>, absolute: Boolean) {
+    private fun show(position: Long, range: Pair<Long, Long>, absolute: Boolean, earliest: Long? = null) {
         compose.setContent {
             MyTvTheme {
                 Box(Modifier.fillMaxWidth()) {
@@ -38,6 +38,7 @@ class PlaybackControllerPositionTest {
                         currentPositionProvider = { position },
                         durationProvider = { range },
                         positionIsAbsoluteProvider = { absolute },
+                        availableFromProvider = { earliest },
                         onSeekTo = { target.set(it); calls.incrementAndGet() },
                     )
                 }
@@ -66,6 +67,12 @@ class PlaybackControllerPositionTest {
         button.performSemanticsAction(SemanticsActions.RequestFocus) { it() }
         button.performKeyInput { pressKey(Key.DirectionCenter) }
         assertTarget(start + 600_000)
+    }
+
+    @Test fun rewindStopsAtPartialWindowBoundary() {
+        show(start + 720_000, start to start + 3_600_000, true, earliest = start + 605_000)
+        touch("后退10分钟")
+        assertTarget(start + 605_000)
     }
 
     @Test fun replayBackwardStopsAtProgrammeStart() {

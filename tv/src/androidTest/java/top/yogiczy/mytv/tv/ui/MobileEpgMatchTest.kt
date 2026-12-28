@@ -27,6 +27,8 @@ import org.junit.Rule
 import org.junit.Test
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelList
+import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
+import top.yogiczy.mytv.core.data.entities.channel.ChannelLineList
 import top.yogiczy.mytv.core.data.entities.epg.*
 import top.yogiczy.mytv.core.data.utils.SP
 import top.yogiczy.mytv.tv.ui.mobile.LocalMobileGlassScene
@@ -55,6 +57,44 @@ class MobileEpgMatchTest {
     @After fun cleanup() {
         SP.clear()
         SP.init(context)
+    }
+
+    @Test fun partialCatchupUsesSelectedLineAndPreservesProgramme() = verifyPartialProgramme(false)
+
+    @Test fun detectedDvrOverridesUnconfiguredPlayerLine() = verifyPartialProgramme(true)
+
+    private fun verifyPartialProgramme(native: Boolean) {
+        val now = java.time.LocalDate.now().atTime(10, 40).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val partial = EpgProgramme(now - 190 * 60_000, now - 160 * 60_000, "07:30节目", "部分节目简介")
+        val line = if (native) ChannelLine("https://example.test/live2")
+            else ChannelLine("https://example.test/PLTV/2", catchupWindowSeconds = 10800)
+        val detected = if (native) top.yogiczy.mytv.core.data.utils.ChannelPlayback.withDvr(
+            line, auto = true, cachedSeconds = 10800) else null
+        val channel = Channel(name = "News", epgId = "tv1",
+            lineList = ChannelLineList(listOf(ChannelLine("https://example.test/live"), line)))
+        val settings = SettingsViewModel().apply { epgEnable = true }
+        val guide = EpgList(listOf(Epg(channelId = "tv1", channelList = listOf("News"),
+            programmeList = EpgProgrammeList(listOf(
+                EpgProgramme(now - 220 * 60_000, partial.startAt, "过期节目"),
+                partial, EpgProgramme(partial.endAt, now - 60_000, "完整节目"),
+                EpgProgramme(now - 60_000, now + 60_000, "当前节目"),
+            )))), sources = listOf(GuideSource("Guide", 1, GuideStatus.CACHE)))
+        var played: EpgProgramme? = null
+        compose.setContent {
+            MiuixTheme(colors = lightColorScheme()) {
+                Scaffold {
+                    MobileEpgTab(ChannelList(listOf(channel)), channel, null, guide, EpgProgrammeReserveList(),
+                        settings, now, playerLineIndex = 1, playerLine = detected, onPlayLiveChannel = {},
+                        onPlayCatchup = { _, programme -> played = programme }, onToggleReserve = { _, _ -> })
+                }
+            }
+        }
+        compose.onNodeWithText("回看").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("过期节目").performScrollTo().performClick()
+        compose.runOnIdle { assertTrue(played == null) }
+        compose.onNodeWithText("部分回看").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(partial.title).performClick()
+        compose.runOnIdle { assertTrue(played == partial) }
     }
 
     private fun renderGuide(

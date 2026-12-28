@@ -1,6 +1,8 @@
 package top.yogiczy.mytv.tv.ui.screensold.main.components
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import top.yogiczy.mytv.tv.ui.screensold.channelline.LinePlaybackCache
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -37,6 +39,7 @@ import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeReserve
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeReserveList
 import top.yogiczy.mytv.core.data.utils.ChannelPlayback
 import top.yogiczy.mytv.core.data.media.PlaybackRange
+import top.yogiczy.mytv.core.data.media.PlaybackControllerTimeline
 import top.yogiczy.mytv.core.data.media.PlaybackContinuation
 import top.yogiczy.mytv.core.data.media.PlaybackProgrammeNavigation
 import top.yogiczy.mytv.core.data.utils.Constants
@@ -70,6 +73,7 @@ class MainContentState(
     private val epgListProvider: () -> EpgList = { EpgList() },
     private val nowProvider: () -> Long = { System.currentTimeMillis() },
     playOnInit: Boolean = true,
+    private val cachedDvrSeconds: (String) -> Long? = { LinePlaybackCache.shared.records.value[it]?.dvrSeconds },
 ) : Loggable("MainContentState") {
     // Channel equality describes stream content, while selection also has a group/index.
     private var _currentChannel by mutableStateOf(Channel(), referentialEqualityPolicy())
@@ -79,6 +83,37 @@ class MainContentState(
     val currentChannelLineIdx get() = _currentChannelLineIdx
 
     val currentChannelLine get() = _currentChannel.lineList[_currentChannelLineIdx]
+    val currentPlaybackLine get() = playbackLine(currentChannelLine)
+
+    private fun playbackLine(line: ChannelLine): ChannelLine {
+        val media = videoPlayerState.instance as? Media3VideoPlayer
+            ?: return if (ChannelPlayback.isNative(line)) line.copy(catchupWindowSeconds = 0) else line
+        val auto = settingsViewModel.videoPlayerAutoDvr
+        if (!ChannelPlayback.isNative(line) && (!auto || !ChannelPlayback.mayDetectDvr(line))) return line
+        val active = currentChannel.lineList.getOrNull(currentChannelLineIdx) == line &&
+            videoPlayerState.activeLineKey != null && videoPlayerState.tracksReady
+        return if (active) ChannelPlayback.withDvr(line, auto, media.dvrWindow, inspected = true)
+        else ChannelPlayback.withDvr(line, auto, cachedSeconds = cachedDvrSeconds(
+            settingsViewModel.iptvSourceCurrent.lineCacheKey(line)))
+    }
+
+    internal fun playbackTimeline(live: EpgProgramme?, now: Long): PlaybackControllerTimeline {
+        val line = currentChannel.lineList.getOrNull(currentChannelLineIdx)?.let(::playbackLine)
+        val earliest = line?.let { ChannelPlayback.earliestSeek(it, now) }
+        val timeline = PlaybackControllerTimeline.resolve(
+            videoPlayerState.currentPosition, videoPlayerState.duration, videoPlayerState.positionIsAbsolute,
+            currentPlaybackEpgProgramme, live, line?.let(ChannelPlayback::supportsTimeshift) == true, now, earliest,
+        )
+        if (!timeline.absolute || line == null) return timeline
+        if (line.catchup.equals("none", true) || line.catchupWindowSeconds == 0L ||
+            !settingsViewModel.videoPlayerAutoDvr && ChannelPlayback.mayDetectDvr(line)) {
+            return timeline.copy(seekEnabled = false)
+        }
+        if (line.dvrWindow != null && earliest != null && timeline.range.second <= timeline.range.first) {
+            return timeline.copy(range = earliest to now)
+        }
+        return timeline
+    }
 
     private var _currentPlaybackEpgProgramme by mutableStateOf<EpgProgramme?>(null)
     val currentPlaybackEpgProgramme get() = _currentPlaybackEpgProgramme
@@ -316,11 +351,13 @@ class MainContentState(
         forceReload: Boolean = false,
     ) {
         val selectedLineIdx = getLineIdx(channel.lineList, lineIdx)
-        val selectedLine = channel.lineList.getOrNull(selectedLineIdx) ?: return
+        val rawLine = channel.lineList.getOrNull(selectedLineIdx) ?: return
+        val selectedLine = playbackLine(rawLine)
         val playbackRequest = if (playbackEpgProgramme != null) {
             playbackEpgProgramme.archiveRequest(selectedLine, playbackEpgProgramme.startAt)
                 ?: run {
-                    Snackbar.show("无法生成回看地址，请检查直播源的回看配置")
+                    val expired = ChannelPlayback.earliestSeek(selectedLine, nowProvider())?.let { playbackEpgProgramme.endAt <= it } == true
+                    Snackbar.show(if (expired) "节目已超出回看时长" else "无法生成回看地址，请检查直播源的回看配置")
                     return
                 }
         } else null
@@ -331,6 +368,26 @@ class MainContentState(
             (!settingsViewModel.iptvChannelFavoriteEnable || channel !in favoriteChannelListProvider())
         ) {
             settingsViewModel.iptvChannelFavoriteListVisible = false
+        }
+
+        val media = videoPlayerState.instance as? Media3VideoPlayer
+        val target = playbackRequest?.range?.sourceStartAt
+        if (!forceReload && media != null && channel == currentChannel && selectedLineIdx == currentChannelLineIdx &&
+            selectedLine.dvrWindow != null && videoPlayerState.error == null &&
+            (target != null && media.canSeekTo(target) || target == null && playbackStatus != null)) {
+            cancelContinuation()
+            _currentChannel = channel
+            _currentPlaybackEpgProgramme = playbackEpgProgramme
+            playbackSessionStartAt = playbackEpgProgramme?.startAt
+            playbackStatus = playbackEpgProgramme?.let {
+                if (it.endAt <= nowProvider()) PlaybackStatus.REPLAY else PlaybackStatus.TIMESHIFT
+            }
+            if (target == null) media.seekToLiveEdge() else {
+                videoPlayerState.seekTo(target)
+                if (target > playbackRequest.range.startAt) showPartialStart(target)
+            }
+            if (!videoPlayerState.playRequested) videoPlayerState.play()
+            return
         }
 
         val positionChanged = channel.groupName != _currentChannel.groupName || channel.index != _currentChannel.index
@@ -378,6 +435,9 @@ class MainContentState(
         } else {
             playbackRequestId++
             prepareCurrentChannel(line, playbackRequest?.range)
+            playbackRequest?.range?.let { range ->
+                if (range.sourceStartAt > range.startAt) showPartialStart(range.sourceStartAt)
+            }
         }
         restoreDisplayMode()
     }
@@ -430,7 +490,7 @@ class MainContentState(
     }
 
     fun playProgrammeFromStart(programme: EpgProgramme) {
-        if (!PlaybackProgrammeNavigation.canStart(programme, currentChannelLine, nowProvider())) return
+        if (!PlaybackProgrammeNavigation.canStart(programme, currentPlaybackLine, nowProvider())) return
         val current = currentPlaybackEpgProgramme
         if (current != null && current.startAt == programme.startAt && current.endAt == programme.endAt) {
             // Reselecting the same programme normally reuses playback; restart must really seek.
@@ -440,15 +500,29 @@ class MainContentState(
         }
     }
 
+    private fun showPartialStart(startAt: Long) {
+        val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(startAt))
+        Snackbar.show("受回看时长限制，已从 $time 开始播放")
+    }
+
     fun seekTo(position: Long, liveProgramme: EpgProgramme? = null, absoluteTarget: Boolean = videoPlayerState.positionIsAbsolute) {
+        val earliest = if (absoluteTarget) ChannelPlayback.earliestSeek(currentPlaybackLine, nowProvider()) else null
+        if (earliest != null && position < earliest) {
+            if (earliest - position > 1_000L) showPartialStart(earliest)
+            seekAvailable(earliest, liveProgramme, true)
+        } else seekAvailable(position, liveProgramme, absoluteTarget)
+    }
+
+    private fun seekAvailable(position: Long, liveProgramme: EpgProgramme?, absoluteTarget: Boolean) {
         cancelContinuation()
-        // Preview debounce and second-resolution templates can leave a tiny archive
-        // request at the live edge. Use the original live line instead, even if the
-        // native DVR window claims it can seek to that timestamp.
-        if (absoluteTarget && position >= nowProvider() - LIVE_EDGE_SNAP_MS) {
+        val line = currentPlaybackLine
+        val window = line.dvrWindow
+        // A live manifest may trail wall time. Seek to its default rather than past its last segment.
+        if (absoluteTarget && (position >= nowProvider() - LIVE_EDGE_SNAP_MS ||
+                window != null && position >= window.endAt)) {
             val shouldPlay = videoPlayerState.playRequested
             val displayMode = videoPlayerState.displayMode
-            changeCurrentChannel(currentChannel, currentChannelLineIdx, forceReload = true)
+            changeCurrentChannel(currentChannel, currentChannelLineIdx, forceReload = window == null)
             videoPlayerState.displayMode = displayMode
             if (!shouldPlay) videoPlayerState.pause()
             return
@@ -460,8 +534,16 @@ class MainContentState(
                 Snackbar.show("当前播放窗口无法定位，且频道未提供可用的回看地址")
             return
         }
+        if (absoluteTarget && window != null) {
+            if (window.contains(position) && videoPlayerState.instance.canSeekTo(position)) {
+                _currentPlaybackEpgProgramme = programmeAt(position, currentPlaybackEpgProgramme ?: liveProgramme)
+                if (playbackSessionStartAt == null) playbackSessionStartAt = _currentPlaybackEpgProgramme?.startAt
+                seekInCurrentStream(position, true)
+            } else Snackbar.show("当前播放窗口无法定位")
+            return
+        }
         val startingTimeshift = currentPlaybackEpgProgramme == null && videoPlayerState.positionIsAbsolute &&
-            position < nowProvider() - 1_000 && ChannelPlayback.isSupported(currentChannelLine)
+            position < nowProvider() - 1_000 && ChannelPlayback.supportsTimeshift(line)
         val canSeek = videoPlayerState.instance.canSeekTo(position)
         if (!videoPlayerState.positionIsAbsolute ||
             (!settingsViewModel.videoPlayerPlaybackReload && canSeek && !startingTimeshift)) {
@@ -490,14 +572,15 @@ class MainContentState(
         return EpgProgramme(start, maxOf(start + 1, position + 1, nowProvider()), "时移播放")
     }
 
-    private fun EpgProgramme.archiveRequest(line: ChannelLine, position: Long) =
+    private fun EpgProgramme.archiveRequest(line: ChannelLine, position: Long, fromLive: Boolean = false) =
         ChannelPlayback.reloadRequest(line, PlaybackRange(startAt, endAt), position,
-            now = nowProvider(), continuous = true,
+            now = nowProvider(), continuous = true, fromLive = fromLive,
             hasProgrammeEnd = title != "时移播放" && !EpgDisplaySchedule.isPlaceholderTitle(title))
 
     private fun reloadPlaybackAt(position: Long, shouldPlay: Boolean, fallback: EpgProgramme? = currentPlaybackEpgProgramme): Boolean {
         val programme = programmeAt(position, fallback)
-        val request = programme.archiveRequest(currentChannelLine, position) ?: return false
+        val request = programme.archiveRequest(currentPlaybackLine, position, fromLive = playbackStatus != PlaybackStatus.REPLAY)
+            ?: return false
         val displayMode = videoPlayerState.displayMode
         if (playbackSessionStartAt == null) playbackSessionStartAt = programme.startAt
         _currentPlaybackEpgProgramme = programme
@@ -589,13 +672,8 @@ class MainContentState(
         }
     }
 
-    fun supportPlayback(
-        channel: Channel = _currentChannel,
-        lineIdx: Int? = _currentChannelLineIdx,
-    ): Boolean {
-        val currentLineIdx = getLineIdx(channel.lineList, lineIdx)
-        return channel.lineList.getOrNull(currentLineIdx)?.let(ChannelPlayback::isSupported) == true
-    }
+    fun preferredLine(channel: Channel): ChannelLine? =
+        channel.lineList.getOrNull(getLineIdx(channel.lineList))?.let(::playbackLine)
 }
 
 @Composable
@@ -611,6 +689,7 @@ fun rememberMainContentState(
     val favoriteChannelListProviderUpdated by rememberUpdatedState(favoriteChannelListProvider)
     val epgListProviderUpdated by rememberUpdatedState(epgListProvider)
 
+    val cached = LinePlaybackCache.shared.records.collectAsState()
     return remember(settingsVM.videoPlayerCore) {
         MainContentState(
             coroutineScope = coroutineScope,
@@ -620,6 +699,7 @@ fun rememberMainContentState(
             settingsViewModel = settingsViewModel,
             epgListProvider = { epgListProviderUpdated() },
             playOnInit = playOnInit,
+            cachedDvrSeconds = { cached.value[it]?.dvrSeconds },
         )
     }
 }

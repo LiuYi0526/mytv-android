@@ -135,6 +135,14 @@ fun SettingsVideoPlayerScreen(
 
         item {
             SettingsListItem(
+                headlineContent = "自动识别原生时移",
+                supportingContent = "Media3 自动识别至少 5 分钟的直播回看窗口，优先使用订阅中的回看规则。",
+                trailingContent = { Switch(settingsViewModel.videoPlayerAutoDvr, null) },
+                onSelect = { settingsViewModel.videoPlayerAutoDvr = !settingsViewModel.videoPlayerAutoDvr },
+            )
+        }
+        item {
+            SettingsListItem(
                 headlineContent = "回放重载 URL 优先",
                 supportingContent = "开启后，跳转回看进度时重新请求回看地址；关闭时优先在当前视频内跳转，超出可定位范围时尝试重载。",
                 trailingContent = { Switch(settingsViewModel.videoPlayerPlaybackReload, null) },

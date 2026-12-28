@@ -64,7 +64,9 @@ import top.yogiczy.mytv.core.data.entities.epg.EpgMatchDetails
 import top.yogiczy.mytv.core.data.entities.epg.matchDetails
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeReserveList
-import top.yogiczy.mytv.core.data.media.PlaybackProgrammeNavigation
+import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
+import top.yogiczy.mytv.core.data.utils.ChannelPlayback
+import top.yogiczy.mytv.core.data.utils.ChannelPlayback.Availability
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
@@ -91,6 +93,8 @@ internal fun MobileEpgTab(
     nowMillis: Long,
     bottomContentPadding: Dp = 0.dp,
     playerLineIndex: Int? = null,
+    playerLine: ChannelLine? = null,
+    preferredLine: (Channel) -> ChannelLine? = { it.lineList.firstOrNull() },
     onPlayLiveChannel: (Channel) -> Unit,
     onPlayCatchup: (Channel, EpgProgramme) -> Unit,
     onToggleReserve: (Channel, EpgProgramme) -> Unit,
@@ -171,9 +175,10 @@ internal fun MobileEpgTab(
         }
     }
 
-    val activeLine = remember(selectedChannel, playerLineIndex) {
-        selectedChannel.lineList.getOrNull(playerLineIndex ?: 0)
-    }
+    val activeLine = if (playerLineIndex == null) preferredLine(selectedChannel)
+        else playerLine ?: selectedChannel.lineList.getOrNull(playerLineIndex)
+    fun archive(prog: EpgProgramme) = if (prog.endAt > nowMillis) Availability.NONE
+        else ChannelPlayback.availability(activeLine, prog.startAt, prog.endAt, nowMillis)
 
     Column(modifier = Modifier.fillMaxSize()) {
         if (playerLineIndex == null) Row(
@@ -300,8 +305,8 @@ internal fun MobileEpgTab(
                         currentPlaybackProgramme != null &&
                         currentPlaybackProgramme.startAt == prog.startAt &&
                         currentPlaybackProgramme.endAt == prog.endAt
-                    val canCatchup = !isLiveNow && prog.endAt <= nowMillis && activeLine != null &&
-                        PlaybackProgrammeNavigation.canStart(prog, activeLine, nowMillis)
+                    val availability = archive(prog)
+                    val canCatchup = availability != Availability.NONE
                     val isFuture = prog.startAt > nowMillis && prog.title != EpgDisplaySchedule.UNKNOWN_TITLE
                     val isReserved = isFuture && reserveList.any { it.test(selectedChannel, prog) }
 
@@ -311,7 +316,7 @@ internal fun MobileEpgTab(
                         else formatTimeRange(prog, zoneId),
                         isLiveNow = isLiveNow,
                         isReplayingThis = isReplayingThis,
-                        canCatchup = canCatchup,
+                        availability = availability,
                         isFuture = isFuture,
                         isReserved = isReserved,
                         showDetailsIcon = playerLineIndex == null,
@@ -363,13 +368,14 @@ internal fun MobileEpgTab(
         val prog = detailProgramme
         if (prog != null) {
             val isLiveNow = nowMillis >= prog.startAt && nowMillis < prog.endAt
-            val canCatchup = !isLiveNow && prog.endAt <= nowMillis && activeLine != null &&
-                PlaybackProgrammeNavigation.canStart(prog, activeLine, nowMillis)
+            val availability = archive(prog)
+            val canCatchup = availability != Availability.NONE
             val isFuture = prog.startAt > nowMillis && prog.title != EpgDisplaySchedule.UNKNOWN_TITLE
             val isReserved = isFuture && reserveList.any { it.test(selectedChannel, prog) }
 
             val primaryActionLabel = when {
                 isLiveNow -> "观看直播"
+                availability == Availability.PARTIAL -> "部分回看"
                 canCatchup -> "回看此节目"
                 isFuture -> if (isReserved) "取消预约" else "预约节目"
                 else -> null
@@ -534,7 +540,7 @@ private fun MobileProgrammeRow(
     timeLabel: String,
     isLiveNow: Boolean,
     isReplayingThis: Boolean,
-    canCatchup: Boolean,
+    availability: Availability,
     isFuture: Boolean,
     isReserved: Boolean,
     showDetailsIcon: Boolean,
@@ -598,7 +604,8 @@ private fun MobileProgrammeRow(
             val statusText = when {
                 isReplayingThis -> "正在回看"
                 isLiveNow -> "直播中"
-                canCatchup -> "回看"
+                availability == Availability.PARTIAL -> "部分回看"
+                availability == Availability.FULL -> "回看"
                 isReserved -> "已预约"
                 isFuture -> "预约"
                 else -> null
@@ -606,7 +613,7 @@ private fun MobileProgrammeRow(
             if (statusText != null) {
                 MobileMiniBadge(
                     text = statusText,
-                    highlight = isReplayingThis || isLiveNow || canCatchup || isReserved,
+                    highlight = isReplayingThis || isLiveNow || availability != Availability.NONE || isReserved,
                 )
             }
         }

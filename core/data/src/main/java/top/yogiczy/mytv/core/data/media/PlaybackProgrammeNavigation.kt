@@ -17,6 +17,6 @@ object PlaybackProgrammeNavigation {
     }
 
     fun canStart(programme: EpgProgramme?, line: ChannelLine, now: Long = System.currentTimeMillis()): Boolean =
-        programme != null && programme.endAt > programme.startAt && programme.startAt < now &&
-            ChannelPlayback.isSupported(line)
+        programme != null && ChannelPlayback.availability(line, programme.startAt, programme.endAt, now) !=
+            ChannelPlayback.Availability.NONE
 }

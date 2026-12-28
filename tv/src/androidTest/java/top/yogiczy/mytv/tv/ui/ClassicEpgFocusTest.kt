@@ -48,6 +48,7 @@ import top.yogiczy.mytv.core.data.entities.channel.ChannelList
 import top.yogiczy.mytv.core.data.entities.epg.Epg
 import top.yogiczy.mytv.core.data.entities.epg.EpgDisplaySchedule
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
+import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeList
 import top.yogiczy.mytv.tv.ui.material.PopupContent
@@ -107,7 +108,7 @@ class ClassicEpgFocusTest {
                                         }.orEmpty())
                                     },
                                     currentPlaybackEpgProgrammeProvider = { playback },
-                                    supportPlaybackProvider = { true },
+                                    playbackLineProvider = { ChannelLine("https://example.test/PLTV/1") },
                                     onEpgProgrammePlayback = { _, _ -> playbackCount++ },
                                     onChannelSelected = { selectedLiveChannel = it },
                                     onEpgProgrammeReserve = { _, _ -> reserveCount++ },

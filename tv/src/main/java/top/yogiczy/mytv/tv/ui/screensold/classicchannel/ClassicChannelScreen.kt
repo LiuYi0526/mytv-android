@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.Composable
+import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -86,7 +87,7 @@ fun ClassicChannelScreen(
     onEpgProgrammePlayback: (Channel, EpgProgramme) -> Unit = { _, _ -> },
     onEpgProgrammeReserve: (Channel, EpgProgramme) -> Unit = { _, _ -> },
     isInTimeShiftProvider: () -> Boolean = { false },
-    supportPlaybackProvider: (Channel) -> Boolean = { false },
+    playbackLineProvider: (Channel) -> ChannelLine? = { null },
     currentPlaybackEpgProgrammeProvider: () -> EpgProgramme? = { null },
     videoPlayerMetadataProvider: () -> VideoPlayer.Metadata = { VideoPlayer.Metadata() },
     channelFavoriteEnabledProvider: () -> Boolean = { false },
@@ -298,7 +299,7 @@ fun ClassicChannelScreen(
                                 epgProgrammeReserveListProvider().filter { it.channel == focusedChannel.name }
                             )
                         },
-                        supportPlaybackProvider = { supportPlaybackProvider(focusedChannel) },
+                        playbackLineProvider = { playbackLineProvider(focusedChannel) },
                         currentPlaybackEpgProgrammeProvider = {
                             if (focusedChannel == currentChannelProvider()) currentPlaybackEpgProgrammeProvider() else null
                         },

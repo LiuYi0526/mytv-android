@@ -7,7 +7,13 @@ import android.os.Looper
 import android.view.SurfaceView
 import android.view.TextureView
 import androidx.annotation.OptIn
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.media3.common.C
+import androidx.media3.exoplayer.dash.manifest.DashManifest
+import top.yogiczy.mytv.core.data.entities.channel.NativeDvrWindow
+import top.yogiczy.mytv.core.data.utils.ChannelPlayback
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Metadata as Media3Metadata
@@ -112,6 +118,26 @@ class Media3VideoPlayer(
     private var initialHlsResponse = HlsInitialResponse()
     private val contentTypeAttempts = mutableMapOf<Int, Boolean>()
     private var updatePositionJob: Job? = null
+    internal var dvrWindow by mutableStateOf<NativeDvrWindow?>(null)
+        private set
+
+    private fun updateDvrWindow() {
+        val window = playbackWindow()
+        val manifest = window?.manifest
+        val start = window?.startAtOrNull()
+        // Archive URLs, VOD, unclocked playlists and non-seekable windows cannot serve EPG seeks.
+        dvrWindow = if (window != null && window.isLive && window.isDynamic && window.isSeekable &&
+            !window.isPlaceholder && start != null && start > 0 && window.durationMs > 0 &&
+            (manifest is DashManifest || manifest is HlsManifest && manifest.mediaPlaylist.hasProgramDateTime) &&
+            (playbackRange == null || ChannelPlayback.isNative(currentChannelLine))) {
+            NativeDvrWindow(start, start + window.durationMs)
+        } else null
+    }
+
+    internal fun seekToLiveEdge() {
+        videoPlayer.seekToDefaultPosition()
+    }
+
     private var playbackRange: PlaybackRange? = null
     private var playbackPositionAt: Long? = null
     private var pendingPlaybackPositionAt: Long? = null
@@ -497,7 +523,8 @@ class Media3VideoPlayer(
                 }
             }
         }?.let {
-            SampleStatsMediaSource(it, ::subtitlePreviewFor, playbackRange)
+            // The live default must remain intact for returning from native DVR to live.
+            SampleStatsMediaSource(it, ::subtitlePreviewFor, playbackRange.takeUnless { ChannelPlayback.isNative(currentChannelLine) })
         }
         statsSource = mediaSource
 
@@ -516,7 +543,8 @@ class Media3VideoPlayer(
             if (playbackRange != null) {
                 pendingPlaybackPositionAt = playbackPositionAt ?: playbackRange!!.sourceStartAt
                 videoPlayer.playWhenReady = false
-                videoPlayer.setMediaSource(mediaSource, 0L)
+                if (ChannelPlayback.isNative(currentChannelLine)) videoPlayer.setMediaSource(mediaSource)
+                else videoPlayer.setMediaSource(mediaSource, 0L)
             } else {
                 videoPlayer.setMediaSource(mediaSource)
             }
@@ -540,7 +568,10 @@ class Media3VideoPlayer(
         val range = playbackRange ?: return
         val target = pendingPlaybackPositionAt ?: return
         val window = playbackWindow() ?: return
-        val position = range.windowPosition(target, window.startAtOrNull(),
+        val native = ChannelPlayback.isNative(currentChannelLine)
+        val position = if (native) {
+            dvrWindow?.takeIf { it.contains(target) }?.let { target - it.startAt }
+        } else range.windowPosition(target, window.startAtOrNull(),
             window.durationMs.takeIf { it != C.TIME_UNSET })
         if (position == null || (!window.isSeekable && position > 0)) {
             playbackUnavailable = true
@@ -552,6 +583,7 @@ class Media3VideoPlayer(
             return
         }
         pendingPlaybackPositionAt = null
+        if (native) playbackRange = null // From here all seeks use the live manifest clock.
         playbackPositionAt = range.absolutePosition(position, window.startAtOrNull())
         if (videoPlayer.currentPosition != position) videoPlayer.seekTo(position)
         videoPlayer.playWhenReady = playbackShouldPlay
@@ -691,6 +723,10 @@ class Media3VideoPlayer(
             }
         }
 
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            updateDvrWindow()
+        }
+
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackUnavailable) return
             if (playbackState == Player.STATE_BUFFERING) {
@@ -699,6 +735,7 @@ class Media3VideoPlayer(
             } else if (playbackState == Player.STATE_READY) {
                 // Wait for the first prepared period. A seek during placeholder resolution
                 // can still be overridden by Media3 before the tracks are selected.
+                updateDvrWindow()
                 applyPendingPlaybackPosition()
                 if (playbackUnavailable || pendingPlaybackPositionAt != null) return
                 triggerReady()
@@ -1023,6 +1060,7 @@ class Media3VideoPlayer(
         resetInitialHlsResponse()
         val nextLine = line.resolveHttpOptions()
         restoreMediaTracks(media)
+        dvrWindow = null
         currentChannelLine = nextLine
         // A new channel/programme must not inherit another playback's authenticated session.
         // Internal reconnects and decoder fallback reuse the current jar.
@@ -1057,7 +1095,7 @@ class Media3VideoPlayer(
     }
 
     override val positionIsAbsolute: Boolean
-        get() = playbackRange != null || videoPlayer.currentLiveOffset != C.TIME_UNSET
+        get() = playbackRange != null || dvrWindow != null || videoPlayer.currentLiveOffset != C.TIME_UNSET
 
     override fun canSeekTo(position: Long): Boolean {
         val window = playbackWindow() ?: return false
@@ -1107,6 +1145,7 @@ class Media3VideoPlayer(
         statsSource?.stats(videoPlayer.isPlaying) ?: RealtimeStats()
 
     override fun stop() {
+        dvrWindow = null
         playbackAddressRequestId++
         statsSource = null
         resetInitialHlsResponse()
@@ -1145,7 +1184,7 @@ class Media3VideoPlayer(
             videoPlayer.videoFormat?.toVideoMetadata(), videoPlayer.audioFormat?.toAudioMetadata(),
             videos, audios, metadata.subtitleTracks.filter { it.selectionKey != null },
             realtimeStats(), metadata.videoTrackMode, lineFormat, schemes.joinToString(" / ").ifBlank { null },
-        )
+        )?.copy(dvrSeconds = dvrWindow?.seconds?.takeIf { it > 0 })
     }
 
     private fun Format.audioKey() = AudioTrackKey(

@@ -98,8 +98,6 @@ import top.yogiczy.mytv.core.data.entities.epg.EpgDisplaySchedule
 import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.displayGuide
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource.Companion.needExternalStoragePermission
-import top.yogiczy.mytv.core.data.media.PlaybackControllerTimeline
-import top.yogiczy.mytv.core.data.utils.ChannelPlayback
 import top.yogiczy.mytv.core.data.utils.Constants
 import top.yogiczy.mytv.core.util.utils.ApkInstaller
 import top.yogiczy.mytv.tv.BuildConfig
@@ -552,17 +550,7 @@ fun MobileApp(
                                         val active = (mainContentState.currentPlaybackEpgProgramme ?: live)?.takeIf {
                                             it.title.isNotBlank() && it.title != EpgDisplaySchedule.UNKNOWN_TITLE
                                         }
-                                        val currentLine = mainContentState.currentChannel.lineList
-                                            .getOrNull(mainContentState.currentChannelLineIdx)
-                                        val tl = PlaybackControllerTimeline.resolve(
-                                            position = videoPlayerState.currentPosition,
-                                            duration = videoPlayerState.duration,
-                                            nativeAbsolute = videoPlayerState.positionIsAbsolute,
-                                            replay = mainContentState.currentPlaybackEpgProgramme,
-                                            live = live,
-                                            supportsReplay = currentLine?.let(ChannelPlayback::isSupported) == true,
-                                            now = at,
-                                        )
+                                        val tl = mainContentState.playbackTimeline(live, at)
                                         active to tl
                                     },
                                     logoUrls = {
@@ -748,6 +736,7 @@ fun MobileApp(
                                                                     )
 
                                                                     2 -> MobileEpgTab(
+                                                                        preferredLine = mainContentState::preferredLine,
                                                                         allChannels = filteredChannelGroupList.channelList,
                                                                         currentChannel = mainContentState.currentChannel,
                                                                         currentPlaybackProgramme = null,

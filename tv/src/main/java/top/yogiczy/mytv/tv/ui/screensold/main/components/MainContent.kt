@@ -36,8 +36,6 @@ import top.yogiczy.mytv.core.data.entities.epg.EpgList.Companion.recentProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeReserveList
 import top.yogiczy.mytv.core.data.media.PlaybackProgrammeNavigation
-import top.yogiczy.mytv.core.data.media.PlaybackControllerTimeline
-import top.yogiczy.mytv.core.data.utils.ChannelPlayback
 import top.yogiczy.mytv.tv.ui.material.PopupContent
 import top.yogiczy.mytv.tv.ui.material.Snackbar
 import top.yogiczy.mytv.tv.ui.material.Visibility
@@ -125,15 +123,7 @@ fun MainContent(
         now,
     ).now
 
-    fun playbackTimeline(live: EpgProgramme?, now: Long) = PlaybackControllerTimeline.resolve(
-        position = videoPlayerState.currentPosition,
-        duration = videoPlayerState.duration,
-        nativeAbsolute = videoPlayerState.positionIsAbsolute,
-        replay = mainContentState.currentPlaybackEpgProgramme,
-        live = live,
-        supportsReplay = ChannelPlayback.isSupported(mainContentState.currentChannelLine),
-        now = now,
-    )
+    fun playbackTimeline(live: EpgProgramme?, now: Long) = mainContentState.playbackTimeline(live, now)
 
     DisposableEffect(pictureInPictureHost, mainContentState, videoPlayerState, settingsViewModel) {
         val playback = ChannelPlaybackControls(
@@ -341,7 +331,7 @@ fun MainContent(
                     it.channel == mainContentState.currentChannel.name
                 })
             },
-            supportPlaybackProvider = { mainContentState.supportPlayback() },
+            playbackLineProvider = { mainContentState.currentPlaybackLine },
             currentPlaybackEpgProgrammeProvider = { mainContentState.currentPlaybackEpgProgramme },
             onEpgProgrammePlayback = {
                 closeToolbarChild("epg") { mainContentState.isEpgScreenVisible = false }
@@ -414,7 +404,7 @@ fun MainContent(
                     1,
                 )
             },
-            canStartProgramme = { PlaybackProgrammeNavigation.canStart(it, mainContentState.currentChannelLine) },
+            canStartProgramme = { PlaybackProgrammeNavigation.canStart(it, mainContentState.currentPlaybackLine) },
             onProgrammePlayback = mainContentState::playProgrammeFromStart,
             channelProvider = { mainContentState.currentChannel },
             channelLineIdxProvider = { mainContentState.currentChannelLineIdx },
@@ -440,6 +430,7 @@ fun MainContent(
             videoPlayerDurationProvider = { timeline.range },
             videoPlayerSeekEnabledProvider = { timeline.seekEnabled },
             videoPlayerAvailableUntilProvider = { controllerNow.takeIf { timeline.absolute } },
+            videoPlayerAvailableFromProvider = { timeline.earliestSeek },
             videoPlayerProgrammeRangeAt = { position ->
                 mainContentState.programmeAt(position, mainContentState.currentPlaybackEpgProgramme ?: liveProgramme)
                     .let { it.startAt to it.endAt }
@@ -638,7 +629,7 @@ fun MainContent(
                 EpgProgrammeReserveList(settingsViewModel.epgChannelReserveList)
             },
             showEpgProgrammeProgressProvider = { settingsViewModel.uiShowEpgProgrammeProgress },
-            supportPlaybackProvider = { mainContentState.supportPlayback(it, null) },
+            playbackLineProvider = mainContentState::preferredLine,
             currentPlaybackEpgProgrammeProvider = { mainContentState.currentPlaybackEpgProgramme },
             onEpgProgrammePlayback = { channel, programme ->
                 mainContentState.isChannelScreenVisible = false

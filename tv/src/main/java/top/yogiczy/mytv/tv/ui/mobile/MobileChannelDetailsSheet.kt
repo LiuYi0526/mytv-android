@@ -38,6 +38,7 @@ import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yogiczy.mytv.tv.ui.screensold.channelline.LinePlaybackCache
 import top.yogiczy.mytv.tv.ui.screensold.channelline.lineCacheKey
 import top.yogiczy.mytv.tv.ui.screensold.channelline.lineDetails
+import top.yogiczy.mytv.tv.ui.screensold.channelline.withCachedDvr
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -167,7 +168,7 @@ internal fun MobileChannelDetailsSheet(
             itemsIndexed(channel.lineList) { index, line ->
                 val snapshot = remember(source, line) { source?.lineCacheKey(line) }?.let { records[it] }
                 val summary = buildList {
-                    if (ChannelPlayback.isSupported(line)) add("支持回看")
+                    if (ChannelPlayback.isSupported(line.withCachedDvr(snapshot))) add("支持回看")
                     if (snapshot == null) add("暂无播放记录")
                     else {
                         snapshot.format?.let { add(it) }

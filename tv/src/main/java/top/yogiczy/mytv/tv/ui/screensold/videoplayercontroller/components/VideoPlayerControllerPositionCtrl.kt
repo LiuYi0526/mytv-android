@@ -63,6 +63,7 @@ fun VideoPlayerControllerPositionCtrl(
     positionIsAbsoluteProvider: () -> Boolean = { false },
     seekEnabledProvider: () -> Boolean = { true },
     availableUntilProvider: () -> Long? = { null },
+    availableFromProvider: () -> Long? = { null },
     programmeRangeAt: (Long) -> Pair<Long, Long>? = { null },
     onSeekTo: (Long) -> Unit = {},
     toolbar: (@Composable (positionLabel: String, adjust: (Long) -> Unit, cancelPreview: () -> Unit) -> Unit)? = null,
@@ -81,6 +82,7 @@ fun VideoPlayerControllerPositionCtrl(
     val latestPosition by rememberUpdatedState(currentPositionProvider)
     val latestRange by rememberUpdatedState(range)
     val latestAbsolute by rememberUpdatedState(absolute)
+    val latestEarliest by rememberUpdatedState(availableFromProvider().takeIf { absolute })
     val latestSeekEnabled by rememberUpdatedState(seekEnabled)
     val latestProgrammeRangeAt by rememberUpdatedState(programmeRangeAt)
 
@@ -88,10 +90,11 @@ fun VideoPlayerControllerPositionCtrl(
         val (start, end) = bounds
         val limit = if (latestAbsolute) {
             val now = System.currentTimeMillis()
-            if (acrossProgrammes) return position.coerceIn(0L, now)
+            if (acrossProgrammes) return position.coerceIn(latestEarliest ?: 0L, now)
             min(end, now)
         } else end
-        return position.coerceIn(start, limit.coerceAtLeast(start))
+        val earliest = maxOf(start, latestEarliest ?: start)
+        return position.coerceIn(earliest, limit.coerceAtLeast(earliest))
     }
     fun clearPreview() {
         pendingAcrossProgrammes = null

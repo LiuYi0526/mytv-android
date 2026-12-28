@@ -35,7 +35,11 @@ class M3uIptvParser : IptvParser {
                         char == ',' && quote == null
                     }
                     val name = if (separator >= 0) line.substring(separator + 1).trim() else ""
-                    val options = defaults + attributes(if (separator >= 0) line.take(separator) else line)
+                    val local = attributes(if (separator >= 0) line.take(separator) else line)
+                    val options = defaults + local
+                    val native = options["catchup"].equals("native", true)
+                    val window = archiveSeconds(local) ?: if (native && local.containsKey("catchup")) null
+                        else archiveSeconds(defaults)
                     val epgName =
                         Regex("tvg-name=\"(.*?)\"").find(line)?.groupValues?.get(1)?.trim()
                             ?.ifBlank { name } ?: name
@@ -58,7 +62,9 @@ class M3uIptvParser : IptvParser {
                             logo = logo,
                             httpUserAgent = httpUserAgent,
                             catchup = options["catchup"],
-                            catchupSource = options["catchup-source"],
+                            catchupSource = options["catchup-source"].takeUnless { native },
+                            timeshiftSource = options["timeshift-source"].takeUnless { native },
+                            catchupWindowSeconds = window,
                             pltv2tvod = !options["pltv2tvod"].equals("false", ignoreCase = true),
                         )
                     }
@@ -87,6 +93,7 @@ class M3uIptvParser : IptvParser {
                             "#kodiprop:inputstream.adaptive.license_key" -> it.copy(licenseKey = value)
                             "#kodiprop:catchup" -> it.copy(catchup = value)
                             "#kodiprop:catchup-source" -> it.copy(catchupSource = value)
+                            "#kodiprop:timeshift-source" -> it.copy(timeshiftSource = value)
                             "#kodiprop:pltv2tvod" -> it.copy(pltv2tvod = !value.equals("false", true))
                             else -> it
                         }
@@ -100,6 +107,17 @@ class M3uIptvParser : IptvParser {
 
             channelList
         }
+
+    // Channel-level limits replace the whole header limit, even when the units differ.
+    private fun archiveSeconds(attributes: Map<String, String>): Long? {
+        fun seconds(key: String, unit: Long): Long? {
+            val value = attributes[key]?.trim()?.toDoubleOrNull() ?: return null
+            val seconds = value * unit
+            if (!seconds.isFinite() || seconds < 0 || seconds > Long.MAX_VALUE / 1000L) return null
+            return if (seconds == 0.0) 0 else seconds.toLong().coerceAtLeast(1)
+        }
+        return listOfNotNull(seconds("catchup-days", 86_400), seconds("catchup-time", 1)).maxOrNull()
+    }
 
     private fun attributes(line: String): Map<String, String> =
         Regex("""(?:^|\s)([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s]+))""")

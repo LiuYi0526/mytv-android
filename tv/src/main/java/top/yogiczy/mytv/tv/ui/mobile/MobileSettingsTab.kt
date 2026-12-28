@@ -447,6 +447,12 @@ internal fun MobileSettingsTab(
                     onCheckedChange = { settingsViewModel.videoPlayerHorizontalSwipeSeek = it },
                 )
                 SwitchPreference(
+                    title = "自动识别原生时移",
+                    summary = "Media3 自动识别至少 5 分钟的直播回看窗口，优先使用订阅中的回看规则",
+                    checked = settingsViewModel.videoPlayerAutoDvr,
+                    onCheckedChange = { settingsViewModel.videoPlayerAutoDvr = it },
+                )
+                SwitchPreference(
                     title = "回看定位优先重载地址",
                     summary = "回看或时移时向服务器重新请求播放区间",
                     checked = settingsViewModel.videoPlayerPlaybackReload,

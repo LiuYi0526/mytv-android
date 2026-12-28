@@ -158,6 +158,26 @@ class PlaybackReloadTest {
         assertEquals(line.url, engine.line.url)
     }
 
+    @Test fun boundedReplayAndLiveSeekUseSeparateTemplates() =
+        isolated(now = start + 190 * 60_000L) { state, _, engine, _ ->
+            val limited = line.copy(catchup = "append", catchupSource = "?b={b:10}&e={e:10}",
+                timeshiftSource = "?from={b:10}", catchupWindowSeconds = 10800)
+            val entry = channel.copy(lineList = ChannelLineList(listOf(limited)))
+            val earliest = start + 605_000
+            state.changeCurrentChannel(entry, 0, programme)
+            assertEquals(earliest, engine.range!!.sourceStartAt)
+            assertEquals(programme, state.currentPlaybackEpgProgramme)
+            assertTrue(engine.line.url.endsWith("&b=${earliest / 1000}&e=${programme.endAt / 1000}"))
+            val count = engine.prepares
+            state.changeCurrentChannel(entry, 0, programme.copy(endAt = start + 600_000))
+            assertEquals(count, engine.prepares)
+            state.changeCurrentChannel(entry, 0)
+            engine.seekable = false
+            state.seekTo(start, programme, absoluteTarget = true)
+            assertTrue(engine.line.url.endsWith("&from=${earliest / 1000}"))
+            assertEquals(PlaybackStatus.TIMESHIFT, state.playbackStatus)
+        }
+
     @Test fun initialReplayRequestsOnlyTheSelectedFinishedProgramme() = isolated(programme.endAt + 60_000) { state, _, engine, _ ->
         state.changeCurrentChannel(channel, 0, programme)
         val encodedEnd = engine.line.url.substringAfter("playseek=").substringAfter('-')

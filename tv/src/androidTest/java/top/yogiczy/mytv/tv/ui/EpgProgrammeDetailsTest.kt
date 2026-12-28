@@ -28,6 +28,7 @@ import org.junit.Rule
 import org.junit.Test
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.epg.EpgMatchDetails
+import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeList
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeRecent
@@ -62,6 +63,8 @@ class EpgProgrammeDetailsTest {
         programmes: List<EpgProgramme> = listOf(past, live, next),
         playback: EpgProgramme? = null,
         supportPlayback: Boolean = true,
+        windowSeconds: Long? = null,
+        dvrLine: ChannelLine? = null,
         matchDetailsProvider: (() -> EpgMatchDetails)? = null,
     ) {
         currentPlayback = playback
@@ -74,7 +77,9 @@ class EpgProgrammeDetailsTest {
                                 EpgProgrammeItemList(
                                     epgProgrammeListProvider = { EpgProgrammeList(programmes) },
                                     matchDetailsProvider = matchDetailsProvider,
-                                    supportPlaybackProvider = { supportPlayback },
+                                    playbackLineProvider = {
+                                        dvrLine ?: if (supportPlayback) ChannelLine("https://example.test/PLTV/1", catchupWindowSeconds = windowSeconds) else null
+                                    },
                                     currentPlaybackProvider = { currentPlayback },
                                     onPlayback = { replayCount++ },
                                     onLive = { liveCount++; currentPlayback = null },
@@ -188,6 +193,25 @@ class EpgProgrammeDetailsTest {
         }
         assertEquals(0, replayCount)
         assertEquals(0, reserveCount)
+    }
+
+    @Test fun nativeDvrPartialProgrammeCanBeSelectedByRemote() {
+        showGuide(dvrLine = ChannelLine("https://example.test/live", catchup = "native", catchupWindowSeconds = 900))
+        compose.onNodeWithText("部分回看").assertIsDisplayed()
+        press(Key.DirectionUp)
+        press(Key.Enter)
+        assertEquals(1, replayCount)
+    }
+
+    @Test fun expiredAndPartialProgrammesUseLineWindow() {
+        val expired = EpgProgramme(now - 1_800_000, past.startAt, "Expired")
+        showGuide(listOf(expired, past, live), windowSeconds = 900)
+        compose.onNodeWithText("部分回看").assertIsDisplayed()
+        compose.onNodeWithText("回放").assertDoesNotExist()
+        compose.onNodeWithText(expired.title).performTouchInput { click() }
+        compose.runOnIdle { assertEquals(0, replayCount) }
+        compose.onNodeWithText(past.title).performTouchInput { click() }
+        compose.runOnIdle { assertEquals(1, replayCount) }
     }
 
     @Test fun programmeRowKeepsReplayAndReservationShortcuts() {

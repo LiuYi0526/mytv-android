@@ -16,11 +16,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -60,7 +62,7 @@ fun EpgProgrammeItemList(
     epgProgrammeListProvider: () -> EpgProgrammeList = { EpgProgrammeList() },
     isLoading: Boolean = false,
     epgProgrammeReserveListProvider: () -> EpgProgrammeReserveList = { EpgProgrammeReserveList() },
-    supportPlaybackProvider: () -> Boolean = { false },
+    playbackLineProvider: () -> ChannelLine? = { null },
     currentPlaybackProvider: () -> EpgProgramme? = { null },
     onPlayback: (EpgProgramme) -> Unit = {},
     onLive: () -> Unit = {},
@@ -72,6 +74,13 @@ fun EpgProgrammeItemList(
     matchDetailsProvider: (() -> EpgMatchDetails)? = null,
 ) {
     val epgProgrammeList = epgProgrammeListProvider()
+    val line = playbackLineProvider()
+    val now by produceState(System.currentTimeMillis(), line) {
+        do {
+            value = System.currentTimeMillis()
+            kotlinx.coroutines.delay(5_000)
+        } while (line?.catchupWindowSeconds != null)
+    }
     var handledFocusRequest by remember { mutableIntStateOf(0) }
     if (epgProgrammeList.isEmpty()) {
         // Consume the request on an empty date so it cannot steal focus after a refresh.
@@ -174,7 +183,8 @@ fun EpgProgrammeItemList(
                     EpgProgrammeItem(
                         modifier = Modifier.focusRequester(itemFocusRequesterList[index]),
                         epgProgrammeProvider = { programme },
-                        supportPlaybackProvider = supportPlaybackProvider,
+                        playbackLine = line,
+                        now = if (line?.catchupWindowSeconds != null) now else System.currentTimeMillis(),
                         isPlaybackProvider = { currentPlaybackProvider() == programme },
                         hasReservedProvider = { epgProgrammeReserveListProvider().any { it.test(programme) } },
                         onPlayback = { onPlayback(programme) },

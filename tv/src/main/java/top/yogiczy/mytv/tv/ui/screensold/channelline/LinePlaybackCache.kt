@@ -14,6 +14,8 @@ import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
 import top.yogiczy.mytv.core.data.entities.channel.ChannelSubtitleSelection
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
 import top.yogiczy.mytv.core.data.utils.Globals
+import top.yogiczy.mytv.core.data.utils.ChannelPlayback
+import top.yogiczy.mytv.tv.ui.utils.Configs
 
 internal fun IptvSource.lineCacheKey(line: ChannelLine): String {
     // The same endpoint can serve different manifests for different request options.
@@ -40,6 +42,7 @@ internal data class LineSnapshot(
     val video: List<String>,
     val audio: List<String>,
     val subtitles: List<String>,
+    val dvrSeconds: Long? = null,
 ) {
     val badges: List<String>
         get() = when {
@@ -47,6 +50,12 @@ internal data class LineSnapshot(
             video.size > 1 -> listOf("最高 ${best.first()}") + best.drop(1) + "${video.size} 视轨"
             else -> best
         }
+}
+
+internal fun ChannelLine.withCachedDvr(snapshot: LineSnapshot?): ChannelLine {
+    if (Configs.videoPlayerCore != Configs.VideoPlayerCore.MEDIA3)
+        return if (ChannelPlayback.isNative(this)) copy(catchupWindowSeconds = 0) else this
+    return ChannelPlayback.withDvr(this, Configs.videoPlayerAutoDvr, cachedSeconds = snapshot?.dvrSeconds)
 }
 
 internal class LinePlaybackCache(private val path: File) {

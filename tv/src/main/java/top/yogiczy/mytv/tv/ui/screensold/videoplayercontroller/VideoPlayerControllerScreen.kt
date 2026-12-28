@@ -70,6 +70,7 @@ fun VideoPlayerControllerScreen(
     videoPlayerPositionIsAbsoluteProvider: () -> Boolean = { false },
     videoPlayerSeekEnabledProvider: () -> Boolean = { true },
     videoPlayerAvailableUntilProvider: () -> Long? = { null },
+    videoPlayerAvailableFromProvider: () -> Long? = { null },
     videoPlayerProgrammeRangeAt: (Long) -> Pair<Long, Long>? = { null },
     channelProvider: () -> Channel = { Channel() },
     channelLineIdxProvider: () -> Int = { 0 },
@@ -143,6 +144,7 @@ fun VideoPlayerControllerScreen(
                     positionIsAbsoluteProvider = videoPlayerPositionIsAbsoluteProvider,
                     seekEnabledProvider = videoPlayerSeekEnabledProvider,
                     availableUntilProvider = videoPlayerAvailableUntilProvider,
+                    availableFromProvider = videoPlayerAvailableFromProvider,
                     programmeRangeAt = videoPlayerProgrammeRangeAt,
                     onSeekTo = onVideoPlayerSeekTo,
                     toolbar = { positionLabel, adjust, cancelPreview ->

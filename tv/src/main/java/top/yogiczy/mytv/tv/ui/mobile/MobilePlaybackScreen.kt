@@ -355,9 +355,10 @@ internal fun MobilePlaybackScreen(
                                 nowMillis = nowMillis,
                                 bottomContentPadding = gestureInset,
                                 playerLineIndex = lineIndex,
+                                playerLine = mainContentState.currentPlaybackLine,
                                 onPlayLiveChannel = {
                                     if (mainContentState.playbackStatus != null) {
-                                        mainContentState.changeCurrentChannel(it, lineIndex, forceReload = true)
+                                        mainContentState.changeCurrentChannel(it, lineIndex)
                                     }
                                 },
                                 onPlayCatchup = { entry, programme -> mainContentState.changeCurrentChannel(entry, lineIndex, programme) },

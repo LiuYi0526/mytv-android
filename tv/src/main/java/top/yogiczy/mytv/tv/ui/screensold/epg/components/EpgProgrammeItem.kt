@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.runtime.Composable
+import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,7 +37,7 @@ import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
-import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme.Companion.isLive
+import top.yogiczy.mytv.core.data.utils.ChannelPlayback
 import top.yogiczy.mytv.tv.ui.theme.MyTvTheme
 import top.yogiczy.mytv.tv.ui.utils.focusOnLaunchedSaveable
 import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
@@ -48,7 +49,8 @@ import java.util.Locale
 fun EpgProgrammeItem(
     modifier: Modifier = Modifier,
     epgProgrammeProvider: () -> EpgProgramme = { EpgProgramme() },
-    supportPlaybackProvider: () -> Boolean = { false },
+    playbackLine: ChannelLine? = null,
+    now: Long = System.currentTimeMillis(),
     isPlaybackProvider: () -> Boolean = { false },
     hasReservedProvider: () -> Boolean = { false },
     onPlayback: () -> Unit = {},
@@ -61,17 +63,17 @@ fun EpgProgrammeItem(
     val programme = epgProgrammeProvider()
     val description = programme.description?.trim()?.takeIf { it.isNotEmpty() }
     val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
-    val isLive = programme.isLive()
+    val isLive = now >= programme.startAt && now < programme.endAt
+    fun availability(at: Long) = ChannelPlayback.availability(playbackLine, programme.startAt, programme.endAt, at)
+    val archive = availability(now)
     val isPlayback = isPlaybackProvider()
-    val now = System.currentTimeMillis()
     var isFocused by remember { mutableStateOf(false) }
     val colorScheme = MaterialTheme.colorScheme
     val contentColor = if (isFocused) colorScheme.surface else LocalContentColor.current
     val titleStyle = MaterialTheme.typography.titleSmall
     val descriptionStyle = MaterialTheme.typography.bodySmall
     val statusStyle = MaterialTheme.typography.labelSmall
-    // Leave room for the longest label (已预约), including font scaling.
-    val statusWidth = with(LocalDensity.current) { statusStyle.fontSize.toDp() * 3 } + 20.dp
+    val statusWidth = with(LocalDensity.current) { statusStyle.fontSize.toDp() * 4 } + 20.dp
     // Both title-only and title/synopsis rows share a height, even with large fonts.
     val rowHeight = with(LocalDensity.current) {
         maxOf(
@@ -82,7 +84,8 @@ fun EpgProgrammeItem(
     val status = when {
         isPlayback -> "回放" to Icons.Default.Replay
         isLive -> "直播" to Icons.Default.PlayArrow
-        programme.endAt <= now && supportPlaybackProvider() -> "回放" to Icons.Default.Replay
+        archive == ChannelPlayback.Availability.PARTIAL -> "部分回看" to Icons.Default.Replay
+        archive == ChannelPlayback.Availability.FULL -> "回放" to Icons.Default.Replay
         programme.startAt > now && hasReservedProvider() -> "已预约" to Icons.Default.CheckCircle
         programme.startAt > now -> "预约" to Icons.Default.Schedule
         else -> null
@@ -104,7 +107,7 @@ fun EpgProgrammeItem(
                     val selectedAt = System.currentTimeMillis()
                     when {
                         programme.startAt <= selectedAt && selectedAt < programme.endAt -> onLive()
-                        programme.endAt <= selectedAt && supportPlaybackProvider() -> onPlayback()
+                        programme.endAt <= selectedAt && availability(selectedAt) != ChannelPlayback.Availability.NONE -> onPlayback()
                         programme.startAt > selectedAt -> onReserve()
                         description != null -> onDetails()
                     }

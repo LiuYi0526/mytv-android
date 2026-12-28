@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -43,7 +44,7 @@ fun ClassicEpgItemList(
     epgProvider: () -> Epg? = { null },
     channelNameProvider: () -> String = { "" },
     epgProgrammeReserveListProvider: () -> EpgProgrammeReserveList = { EpgProgrammeReserveList() },
-    supportPlaybackProvider: () -> Boolean = { false },
+    playbackLineProvider: () -> ChannelLine? = { null },
     currentPlaybackEpgProgrammeProvider: () -> EpgProgramme? = { null },
     onEpgProgrammePlayback: (EpgProgramme) -> Unit = {},
     onLive: () -> Unit = {},
@@ -97,7 +98,7 @@ fun ClassicEpgItemList(
                 },
                 isLoading = epg?.isLoading == true,
                 epgProgrammeReserveListProvider = epgProgrammeReserveListProvider,
-                supportPlaybackProvider = supportPlaybackProvider,
+                playbackLineProvider = playbackLineProvider,
                 currentPlaybackProvider = currentPlaybackEpgProgrammeProvider,
                 focusRequestKey = programmeFocusRequest,
                 focusOnInitialProgramme = focusOnEntry && focusOnInitialProgramme,

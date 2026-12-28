@@ -1,6 +1,7 @@
 package top.yogiczy.mytv.core.data.utils
 
 import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
+import top.yogiczy.mytv.core.data.entities.channel.NativeDvrWindow
 import top.yogiczy.mytv.core.data.media.PlaybackRange
 import java.net.URI
 import java.net.URLDecoder
@@ -17,11 +18,44 @@ object ChannelPlayback {
     private val placeholder = Regex("""\$?\{([^}]+)\}""")
     private val automaticSource = "?playseek=\${(b)yyyyMMddHHmmss}-\${(e)yyyyMMddHHmmss}"
 
-    private fun options(line: ChannelLine): Options? {
+    fun isNative(line: ChannelLine) = line.catchup.equals("native", ignoreCase = true)
+
+    fun mayDetectDvr(line: ChannelLine): Boolean =
+        line.catchup.isNullOrBlank() && line.catchupSource.isNullOrBlank() &&
+            line.timeshiftSource.isNullOrBlank() && line.catchupWindowSeconds != 0L && !isSupported(line)
+
+    /** Project runtime capability onto a line without changing the playlist or its stored selection. */
+    fun withDvr(
+        line: ChannelLine, auto: Boolean, window: NativeDvrWindow? = null,
+        cachedSeconds: Long? = null, inspected: Boolean = false,
+    ): ChannelLine {
+        val explicit = isNative(line)
+        if (line.catchupWindowSeconds == 0L || !explicit && (!auto || !mayDetectDvr(line))) return line
+        val seconds = window?.seconds ?: cachedSeconds.takeUnless { inspected }
+        if (seconds == null && !inspected) return line
+        val minimumSeconds = if (explicit) 1L else 300L
+        if (seconds == null || seconds < minimumSeconds) {
+            return if (explicit) line.copy(catchupWindowSeconds = 0) else line
+        }
+        return line.copy(catchup = "native", dvrWindow = window,
+            catchupWindowSeconds = minOf(line.catchupWindowSeconds ?: seconds, seconds))
+    }
+
+    private fun options(line: ChannelLine, timeshift: Boolean = false): Options? {
+        if (line.catchupWindowSeconds == 0L) return null
+        if (isNative(line)) return Options("native", line.playableUrl)
         val type = line.catchup?.trim()?.lowercase(Locale.ROOT)
         val source = line.catchupSource?.trim()
         // Explicitly disabled/unsupported rules must not advertise a non-working replay button.
         if (type != null && type !in setOf("default", "append", "")) return null
+        if (timeshift) line.timeshiftSource?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            val mode = when {
+                it.startsWith("?") || it.startsWith("&") -> "append"
+                it.contains("://") -> "default"
+                else -> type?.ifEmpty { null } ?: "append"
+            }
+            return Options(mode, it)
+        }
         if (!type.isNullOrEmpty() && !source.isNullOrEmpty()) return Options(type, source)
         return if (listOf("pltv", "tvod").any { line.playableUrl.contains(it, true) }) {
             Options("append", automaticSource)
@@ -29,6 +63,28 @@ object ChannelPlayback {
     }
 
     fun isSupported(line: ChannelLine): Boolean = options(line) != null
+    fun supportsTimeshift(line: ChannelLine): Boolean = options(line, timeshift = true) != null
+
+    // Leave room for whole-second URL timestamps, request latency and the sliding server window.
+    fun earliestSeek(line: ChannelLine, now: Long): Long? =
+        line.catchupWindowSeconds?.takeIf { it > 0 }?.let {
+            val window = it * 1000L
+            maxOf(now - window, line.dvrWindow?.startAt ?: Long.MIN_VALUE) + minOf(5_000L, window / 10)
+        }
+
+    enum class Availability { NONE, PARTIAL, FULL }
+
+    fun availability(line: ChannelLine?, start: Long, end: Long, now: Long): Availability {
+        if (line == null || end <= start || start >= now) return Availability.NONE
+        if (line.dvrWindow?.let { start >= it.endAt } == true) return Availability.NONE
+        if (end <= now && !isSupported(line) || end > now && !supportsTimeshift(line)) return Availability.NONE
+        val earliest = earliestSeek(line, now) ?: return Availability.FULL
+        return when {
+            end <= earliest -> Availability.NONE
+            start < earliest -> Availability.PARTIAL
+            else -> Availability.FULL
+        }
+    }
 
     data class ReloadRequest(val line: ChannelLine, val range: PlaybackRange)
 
@@ -41,13 +97,17 @@ object ChannelPlayback {
         timeZone: TimeZone = TimeZone.getDefault(),
         continuous: Boolean = false,
         hasProgrammeEnd: Boolean = true,
+        fromLive: Boolean = false,
     ): ReloadRequest? {
         if (now < programme.startAt) return null
-        val target = targetAt.coerceIn(programme.startAt, if (continuous) now else minOf(programme.endAt, now))
+        val earliest = earliestSeek(originalLine, now) ?: programme.startAt
+        val target = targetAt.coerceAtLeast(earliest).coerceIn(programme.startAt, if (continuous) now else minOf(programme.endAt, now))
+        if (hasProgrammeEnd && targetAt < programme.endAt && target >= programme.endAt) return null
         if ((!continuous && target >= programme.endAt) || target >= now) return null
         // A continuous seek may already be beyond the supplied programme.
         val requestEnd = if (hasProgrammeEnd && target < programme.endAt) minOf(programme.endAt, now) else now
-        val url = playbackUrl(originalLine, target, requestEnd, now, timeZone) ?: return null
+        val url = playbackUrl(originalLine, target, requestEnd, now, timeZone,
+            timeshift = fromLive || !hasProgrammeEnd || programme.endAt > now || target >= programme.endAt) ?: return null
         return ReloadRequest(originalLine.resolveHttpOptions().copy(url = url), PlaybackRange(programme.startAt, programme.endAt, target, continuous))
     }
 
@@ -58,9 +118,11 @@ object ChannelPlayback {
         endAt: Long,
         now: Long = System.currentTimeMillis(),
         timeZone: TimeZone = TimeZone.getDefault(),
+        timeshift: Boolean = false,
     ): String? = runCatching {
         require(endAt > startAt)
-        val options = options(line) ?: return null
+        val options = options(line, timeshift) ?: return null
+        if (options.type == "native") return line.playableUrl
         val source = placeholder.replace(options.source) { match ->
             expandTime(match.groupValues[1], startAt, endAt, now, timeZone) ?: match.value
         }
@@ -115,7 +177,7 @@ object ChannelPlayback {
 
     private fun appendQuery(url: String, source: String): String {
         // Decode then encode each value once, preserving signed live URL parameters and fragments.
-        val query = source.removePrefix("?").substringBefore('#')
+        val query = source.removePrefix("?").removePrefix("&").substringBefore('#')
         val parameters = query.split('&').filter { it.isNotEmpty() }.distinctBy { it.substringBefore('=') }
             .joinToString("&") { part ->
                 fun encode(value: String) = URLEncoder.encode(URLDecoder.decode(value, "UTF-8"), "UTF-8")

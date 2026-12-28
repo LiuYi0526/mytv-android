@@ -22,6 +22,10 @@ data class ChannelLine(
     val httpReferrer: String? = null,
     val httpOrigin: String? = null,
     val httpHeaders: Map<String, String> = emptyMap(),
+    val timeshiftSource: String? = null,
+    // null keeps legacy playlists unrestricted. Zero explicitly disables the archive.
+    val catchupWindowSeconds: Long? = null,
+    @kotlinx.serialization.Transient val dvrWindow: NativeDvrWindow? = null,
 ) {
     private val urlHeaders by lazy {
         // Existing $line labels can be before or after the protocol-options suffix.

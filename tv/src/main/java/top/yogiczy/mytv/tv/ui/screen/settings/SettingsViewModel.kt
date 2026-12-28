@@ -699,6 +699,15 @@ class SettingsViewModel : ViewModel() {
         }
 
     private var _videoPlayerRtspTcp by mutableStateOf(false)
+    private var _videoPlayerAutoDvr by mutableStateOf(true)
+    var videoPlayerAutoDvr: Boolean
+        get() = _videoPlayerAutoDvr
+        set(value) {
+            _videoPlayerAutoDvr = value
+            Configs.videoPlayerAutoDvr = value
+            afterSetWhenCloudSyncAutoPull()
+        }
+
     private var _videoPlayerPlaybackReload by mutableStateOf(false)
     var videoPlayerPlaybackReload: Boolean
         get() = _videoPlayerPlaybackReload
@@ -974,6 +983,7 @@ class SettingsViewModel : ViewModel() {
         _videoPlayerLoadTimeout = Configs.videoPlayerLoadTimeout
         _videoPlayerRtspTcp = Configs.videoPlayerRtspTcp
         _videoPlayerLineProbeEnabled = Configs.videoPlayerLineProbeEnabled
+        _videoPlayerAutoDvr = Configs.videoPlayerAutoDvr
         _videoPlayerPlaybackReload = Configs.videoPlayerPlaybackReload
         _videoPlayerSeekSteps = Configs.videoPlayerSeekSteps
         _videoPlayerHorizontalSwipeSeek = Configs.videoPlayerHorizontalSwipeSeek

@@ -222,6 +222,7 @@ object Configs {
 
         VIDEO_PLAYER_RTSP_TCP,
         VIDEO_PLAYER_LINE_PROBE_ENABLED,
+        VIDEO_PLAYER_AUTO_DVR,
         VIDEO_PLAYER_PLAYBACK_RELOAD,
         VIDEO_PLAYER_SEEK_STEPS,
         VIDEO_PLAYER_HORIZONTAL_SWIPE_SEEK,
@@ -736,6 +737,10 @@ object Configs {
         get() = SP.getBoolean(KEY.VIDEO_PLAYER_LINE_PROBE_ENABLED.name, true)
         set(value) = SP.putBoolean(KEY.VIDEO_PLAYER_LINE_PROBE_ENABLED.name, value)
 
+    var videoPlayerAutoDvr: Boolean
+        get() = SP.getBoolean(KEY.VIDEO_PLAYER_AUTO_DVR.name, true)
+        set(value) = SP.putBoolean(KEY.VIDEO_PLAYER_AUTO_DVR.name, value)
+
     /** Prefer regenerating the catchup URL; otherwise reload only outside the seekable window. */
     var videoPlayerPlaybackReload: Boolean
         get() = SP.getBoolean(KEY.VIDEO_PLAYER_PLAYBACK_RELOAD.name, false)
@@ -1002,6 +1007,7 @@ object Configs {
             videoPlayerLoadTimeout = videoPlayerLoadTimeout,
             videoPlayerRtspTcp = videoPlayerRtspTcp,
             videoPlayerLineProbeEnabled = videoPlayerLineProbeEnabled,
+            videoPlayerAutoDvr = videoPlayerAutoDvr,
             videoPlayerPlaybackReload = videoPlayerPlaybackReload,
             videoPlayerSeekSteps = videoPlayerSeekSteps,
             videoPlayerHorizontalSwipeSeek = videoPlayerHorizontalSwipeSeek,
@@ -1100,6 +1106,7 @@ object Configs {
         configs.videoPlayerLoadTimeout?.let { videoPlayerLoadTimeout = it }
         configs.videoPlayerRtspTcp?.let { videoPlayerRtspTcp = it }
         configs.videoPlayerLineProbeEnabled?.let { videoPlayerLineProbeEnabled = it }
+        configs.videoPlayerAutoDvr?.let { videoPlayerAutoDvr = it }
         configs.videoPlayerPlaybackReload?.let { videoPlayerPlaybackReload = it }
         configs.videoPlayerSeekSteps?.let { videoPlayerSeekSteps = it }
         configs.videoPlayerHorizontalSwipeSeek?.let { videoPlayerHorizontalSwipeSeek = it }
@@ -1193,6 +1200,7 @@ object Configs {
         val videoPlayerLoadTimeout: Long? = null,
         val videoPlayerRtspTcp: Boolean? = null,
         val videoPlayerLineProbeEnabled: Boolean? = null,
+        val videoPlayerAutoDvr: Boolean? = null,
         val videoPlayerPlaybackReload: Boolean? = null,
         val videoPlayerSeekSteps: PlaybackSeekSteps? = null,
         val videoPlayerHorizontalSwipeSeek: Boolean? = null,

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,7 +41,7 @@ fun EpgScreen(
     modifier: Modifier = Modifier,
     epgProvider: () -> Epg = { Epg() },
     epgProgrammeReserveListProvider: () -> EpgProgrammeReserveList = { EpgProgrammeReserveList() },
-    supportPlaybackProvider: () -> Boolean = { false },
+    playbackLineProvider: () -> ChannelLine? = { null },
     currentPlaybackEpgProgrammeProvider: () -> EpgProgramme? = { null },
     onEpgProgrammePlayback: (EpgProgramme) -> Unit = {},
     onLive: () -> Unit = {},
@@ -82,7 +83,7 @@ fun EpgScreen(
                 },
                 isLoading = epg.isLoading,
                 epgProgrammeReserveListProvider = epgProgrammeReserveListProvider,
-                supportPlaybackProvider = supportPlaybackProvider,
+                playbackLineProvider = playbackLineProvider,
                 currentPlaybackProvider = currentPlaybackEpgProgrammeProvider,
                 focusOnInitialProgramme = focusOnEntry && focusOnInitialProgramme,
                 awaitDirection = !focusOnEntry,

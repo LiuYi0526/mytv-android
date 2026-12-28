@@ -9,6 +9,8 @@ data class PlaybackControllerTimeline(
     val absolute: Boolean,
     val epgFallback: Boolean = false,
     val seekEnabled: Boolean = true,
+    // Keep the EPG range stable while the earliest seekable instant advances.
+    val earliestSeek: Long? = null,
 ) {
     data class Progress(val elapsedMs: Long, val durationMs: Long)
 
@@ -28,16 +30,19 @@ data class PlaybackControllerTimeline(
             live: EpgProgramme?,
             supportsReplay: Boolean,
             now: Long,
+            earliestSeek: Long? = null,
         ): PlaybackControllerTimeline {
             val programme = replay ?: live
             if (nativeAbsolute) return PlaybackControllerTimeline(
                 position, (programme?.startAt ?: 0L) to (programme?.endAt ?: 0L), true,
+                seekEnabled = earliestSeek == null || programme == null || earliestSeek < programme.endAt,
+                earliestSeek = earliestSeek,
             )
             if (replay == null && duration <= 0L && live != null &&
                 now >= live.startAt && now < live.endAt) {
                 return PlaybackControllerTimeline(
                     now, live.startAt to live.endAt, true,
-                    epgFallback = true, seekEnabled = supportsReplay,
+                    epgFallback = true, seekEnabled = supportsReplay, earliestSeek = earliestSeek,
                 )
             }
             return PlaybackControllerTimeline(position, 0L to duration.coerceAtLeast(0L), false)
