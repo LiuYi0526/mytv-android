@@ -4,7 +4,10 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -16,14 +19,18 @@ import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.TextLayoutResult
@@ -49,11 +56,13 @@ import top.yogiczy.mytv.core.data.entities.epg.EpgList
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgramme
 import top.yogiczy.mytv.core.data.entities.epg.EpgProgrammeList
 import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSource
+import top.yogiczy.mytv.core.data.entities.iptvsource.IptvSourceList
 import top.yogiczy.mytv.core.data.utils.MobileChannelViewMode
 import top.yogiczy.mytv.core.data.utils.SP
 import top.yogiczy.mytv.tv.ui.mobile.MobileChannelText
 import top.yogiczy.mytv.tv.ui.mobile.MobileChannelsTab
 import top.yogiczy.mytv.tv.ui.mobile.MobileFavoritesTab
+import top.yogiczy.mytv.tv.ui.mobile.MobileSourceRefresh
 import top.yogiczy.mytv.tv.ui.screen.main.MainUiState
 import top.yogiczy.mytv.tv.ui.screen.settings.SettingsViewModel
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -81,6 +90,12 @@ class MobileChannelBrowseTest {
 
     @Test fun gridRestoresOffsetAndResetsOnlyForNewGroup() = verifyReturn(MobileChannelViewMode.GRID)
 
+    @Composable
+    private fun testRefresh(): MobileSourceRefresh {
+        val scope = rememberCoroutineScope()
+        return remember(scope) { MobileSourceRefresh(scope) }
+    }
+
     private fun verifyReturn(mode: MobileChannelViewMode) {
         val channels = ChannelList(List(80) { Channel(index = it, name = "测试频道$it", groupName = "新闻") })
         val groups = ChannelGroupList(listOf(ChannelGroup("新闻", channels)))
@@ -103,6 +118,7 @@ class MobileChannelBrowseTest {
                                 recent.value = ChannelList(listOf(it))
                             },
                             onToggleFavorite = {}, onOpenSourceSettings = {}, onReload = {},
+                            sourceRefresh = testRefresh(),
                         )
                     }
                 }
@@ -118,10 +134,17 @@ class MobileChannelBrowseTest {
         target.assertDoesNotExist()
         compose.runOnIdle { playerOpen.value = false }
         assertEquals(top, target.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top, 1f)
-        compose.onNodeWithText("新闻 (80)").performClick()
+        compose.onNodeWithContentDescription("搜索频道").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("频道70")
+        compose.onNodeWithText("测试频道70").assertIsDisplayed()
+        compose.onNodeWithText("取消").performClick()
+        assertEquals(top, target.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top, 1f)
+        compose.onNodeWithText("新闻").performClick()
         compose.onNodeWithText("测试频道0").assertIsDisplayed()
 
-        // Reveal the new group's thumb, then drag it down. A normal downward swipe stays at the top.
+        // The scrollbar track starts below the overlaid header.
+        val headerHeight = compose.onNodeWithTag("mobileChannelTopBar").getUnclippedBoundsInRoot()
+            .let { it.bottom - it.top }
         compose.mainClock.autoAdvance = false
         try {
             list.performTouchInput {
@@ -130,13 +153,101 @@ class MobileChannelBrowseTest {
             compose.mainClock.advanceTimeBy(160)
             list.performTouchInput {
                 val x = width - 5.dp.toPx()
-                swipe(Offset(x, 22.dp.toPx()), Offset(x, height * 0.6f), durationMillis = 350)
+                swipe(Offset(x, (headerHeight + 15.dp).toPx()), Offset(x, height * 0.6f), durationMillis = 350)
             }
             compose.mainClock.advanceTimeBy(400)
         } finally {
             compose.mainClock.autoAdvance = true
         }
         compose.onNodeWithText("测试频道0").assertIsNotDisplayed()
+    }
+
+    @Test fun headerTracksGroupsAndSwitchesOnlyEnabledSources() {
+        val first = IptvSource("示例订阅")
+        val second = IptvSource("备用订阅")
+        val news = Channel(name = "新闻一台", groupName = "新闻")
+        val sports = Channel(name = "赛事一台", groupName = "体育")
+        val groups = ChannelGroupList(listOf(
+            ChannelGroup("新闻", ChannelList(listOf(news))),
+            ChannelGroup("体育", ChannelList(listOf(sports))),
+        ))
+        val settings = SettingsViewModel().apply {
+            iptvSourceList = IptvSourceList(listOf(first, second), archived = listOf(IptvSource("已停用")))
+            iptvSourceCurrent = first
+            uiShowChannelLogo = false
+            iptvChannelLastPlay = news
+            iptvChannelGroupHiddenList = setOf("地方")
+        }
+        var reloads = 0
+        var manages = 0
+        compose.setContent {
+            MiuixTheme(colors = lightColorScheme()) {
+                Scaffold {
+                    MobileChannelsTab(
+                        MainUiState.Ready(groups, groups), groups, ChannelList(listOf(news)),
+                        EpgList(), Channel.EMPTY, ChannelFavoriteList(), settings, 0L,
+                        onSelectChannel = {}, onToggleFavorite = {},
+                        onOpenSourceSettings = { manages++ }, onReload = { reloads++ },
+                        sourceRefresh = testRefresh(),
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("2 个频道").assertIsDisplayed()
+        val all = compose.onNodeWithText("全部").getUnclippedBoundsInRoot()
+        val recent = compose.onNodeWithText("最近观看").getUnclippedBoundsInRoot()
+        assertTrue(all.left < recent.left)
+        compose.onNodeWithText("新闻").performClick()
+        compose.onNodeWithText("1 个频道").assertIsDisplayed()
+        compose.onNodeWithContentDescription("搜索频道").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("赛事")
+        compose.onNodeWithText("赛事一台").assertIsDisplayed()
+        compose.onNodeWithText("取消").performClick()
+        compose.onNodeWithText("1 个频道").assertIsDisplayed()
+        compose.onNodeWithText("赛事一台").assertDoesNotExist()
+        compose.onNodeWithContentDescription("切换订阅源").performClick()
+        compose.onNodeWithText("已停用").assertDoesNotExist()
+        compose.onNodeWithContentDescription("当前订阅源").assertIsDisplayed()
+        compose.onNodeWithText("备用订阅").performClick()
+        compose.onNodeWithText("2 个频道").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(1, reloads)
+            assertEquals(second, settings.iptvSourceCurrent)
+            assertTrue(settings.iptvChannelGroupHiddenList.isEmpty())
+            assertEquals(Channel.EMPTY, settings.iptvChannelLastPlay)
+        }
+        compose.onNodeWithContentDescription("切换订阅源").performClick()
+        compose.onNodeWithText("订阅源管理").performClick()
+        compose.runOnIdle { assertEquals(1, manages) }
+    }
+
+    @Test fun failedSubscriptionStillOffersQuickSwitch() {
+        val first = IptvSource("加载失败的订阅")
+        val next = IptvSource("备用订阅")
+        val settings = SettingsViewModel().apply {
+            iptvSourceList = IptvSourceList(listOf(first, next))
+            iptvSourceCurrent = first
+        }
+        var reloads = 0
+        compose.setContent {
+            MiuixTheme(colors = lightColorScheme()) {
+                Scaffold {
+                    MobileChannelsTab(
+                        MainUiState.Error(), ChannelGroupList(), ChannelList(),
+                        EpgList(), Channel.EMPTY, ChannelFavoriteList(), settings, 0L,
+                        onSelectChannel = {}, onToggleFavorite = {}, onOpenSourceSettings = {},
+                        onReload = { reloads++ }, sourceRefresh = testRefresh(),
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("订阅源加载失败").assertIsDisplayed()
+        compose.onNodeWithText(first.name).performClick()
+        compose.onNodeWithText(next.name).performClick()
+        compose.runOnIdle {
+            assertEquals(next, settings.iptvSourceCurrent)
+            assertEquals(1, reloads)
+        }
     }
 
     @Test fun longPressListShowsGuideAndOnlyPlaysOnConfirmation() = verifyDetails(MobileChannelViewMode.LIST)
@@ -166,7 +277,7 @@ class MobileChannelBrowseTest {
                     MobileChannelsTab(MainUiState.Ready(groups, groups), groups, ChannelList(),
                         guide, Channel.EMPTY, ChannelFavoriteList(), settings, now,
                         onSelectChannel = { selections.add(it) }, onToggleFavorite = {},
-                        onOpenSourceSettings = {}, onReload = {})
+                        onOpenSourceSettings = {}, onReload = {}, sourceRefresh = testRefresh())
                 }
             }
         }

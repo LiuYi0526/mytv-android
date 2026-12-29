@@ -672,8 +672,8 @@ fun MobileApp(
                                                         } else {
                                                             MiuixTheme.colorScheme.background
                                                         }
-                                                        val insets = if (tabIndex == navItems.lastIndex) {
-                                                            // The settings top bar draws behind the status bar and handles its own insets.
+                                                        val insets = if (tabIndex == 0 || tabIndex == navItems.lastIndex) {
+                                                            // Channel and settings headers draw behind the status bar.
                                                             Modifier
                                                         } else {
                                                             Modifier.statusBarsPadding()
@@ -716,6 +716,9 @@ fun MobileApp(
                                                                         onSelectChannel = { ch -> openPlayer(ch) },
                                                                         onToggleFavorite = ::toggleFavorite,
                                                                         onOpenSourceSettings = { sourcesOpen = true },
+                                                                        sourceRefresh = sourceRefresh,
+                                                                        active = isSelected && !sourcesOpen && !playerOpen,
+                                                                        onSourceChanged = mainViewModel::clearChannelsForSourceChange,
                                                                         onReload = ::reloadAll,
                                                                     )
 

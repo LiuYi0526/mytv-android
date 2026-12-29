@@ -67,10 +67,17 @@ internal class MobileSourceRefresh(private val scope: CoroutineScope) {
 
     private var pendingSelection by mutableStateOf<IptvSource?>(null)
 
-    fun consumePendingSelection(source: IptvSource): Boolean {
+    fun select(source: IptvSource, settings: SettingsViewModel, onReload: () -> Unit) {
         val pending = pendingSelection == source
         pendingSelection = null
-        return pending
+        if (source == settings.iptvSourceCurrent) {
+            if (pending) onReload()
+            return
+        }
+        settings.iptvSourceCurrent = source
+        settings.iptvChannelGroupHiddenList = emptySet()
+        settings.iptvChannelLastPlay = Channel.EMPTY
+        onReload()
     }
 
     fun save(
@@ -177,6 +184,13 @@ private fun refreshError(source: IptvSource, error: Exception): String {
 
 private data class SourceStats(val revision: Int, val info: IptvSourceCacheInfo?)
 
+internal suspend fun IptvSource.cachedMobileStats(): IptvSourceCacheInfo? = try {
+    IptvRepository(this).getCachedInfo()
+} catch (e: Exception) {
+    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+    null
+}
+
 private enum class SourceAction(val label: String) {
     Refresh("刷新"), Edit("编辑"), Archive("归档"), Restore("恢复"), Copy("复制链接"), Clear("清除缓存"), Delete("删除"),
 }
@@ -222,17 +236,7 @@ internal fun MobileIptvSourcesPage(
     } else null
     val scene = remember(backdrop) { backdrop?.let(::MobileGlassScene) }
 
-    fun select(source: IptvSource) {
-        val needsReload = refresh.consumePendingSelection(source)
-        if (source == current) {
-            if (needsReload) onReload()
-            return
-        }
-        settingsViewModel.iptvSourceCurrent = source
-        settingsViewModel.iptvChannelGroupHiddenList = emptySet()
-        settingsViewModel.iptvChannelLastPlay = Channel.EMPTY
-        onReload()
-    }
+    fun select(source: IptvSource) = refresh.select(source, settingsViewModel, onReload)
 
     fun item(source: IptvSource) = SourceItem(source, source.name, source.url, "当前".takeIf { source == current })
 
@@ -313,12 +317,7 @@ internal fun MobileIptvSourcesPage(
                                 val revision = refresh.revision(source)
                                 LaunchedEffect(source, revision) {
                                     if (statistics[source]?.revision != revision) {
-                                        val info = try {
-                                            IptvRepository(source).getCachedInfo()
-                                        } catch (e: Exception) {
-                                            ensureActive()
-                                            null
-                                        }
+                                        val info = source.cachedMobileStats()
                                         statistics[source] = SourceStats(revision, info)
                                     }
                                 }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,6 +54,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,6 +65,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,9 +73,13 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import coil3.BitmapImage
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.yield
 import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelFavoriteList
@@ -104,6 +111,7 @@ import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.Collections
 import java.util.IdentityHashMap
@@ -140,10 +148,21 @@ internal fun MobileChannelsTab(
     onToggleFavorite: (Channel) -> Unit,
     onOpenSourceSettings: () -> Unit,
     onReload: () -> Unit,
+    sourceRefresh: MobileSourceRefresh,
+    active: Boolean = true,
+    onSourceChanged: () -> Unit = {},
 ) {
-    var searchQuery by rememberSaveable { mutableStateOf("") }
-    var selectedGroupKey by rememberSaveable { mutableStateOf(GROUP_ALL) }
-    var details by remember(settingsViewModel.iptvSourceCurrent) { mutableStateOf<ChannelDetailsTarget?>(null) }
+    val source = settingsViewModel.iptvSourceCurrent
+    val sourceAnchor = rememberGlassPopupAnchor()
+    var showSources by remember { mutableStateOf(false) }
+    LaunchedEffect(active) {
+        if (!active && showSources) showSources = false
+    }
+    var searchQuery by rememberSaveable(source) { mutableStateOf("") }
+    var searchAnchor by rememberSaveable(source) { mutableStateOf<IntArray?>(null) }
+    var searching by rememberSaveable(source) { mutableStateOf(false) }
+    var selectedGroupKey by rememberSaveable(source) { mutableStateOf(GROUP_ALL) }
+    var details by remember(source) { mutableStateOf<ChannelDetailsTarget?>(null) }
     val showGroupSheet = remember { mutableStateOf(false) }
     var pendingHideGroupName by remember { mutableStateOf<String?>(null) }
     val showHideGroupConfirm = remember { mutableStateOf(false) }
@@ -152,7 +171,32 @@ internal fun MobileChannelsTab(
     // return from playback still restores offsets, while explicit group changes reset to top.
     val channelListState = rememberLazyListState()
     val channelGridState = rememberLazyGridState()
-    var pendingRecentGroupRecord by remember { mutableStateOf<String?>(null) }
+    var pendingRecentGroupRecord by remember(source) { mutableStateOf<String?>(null) }
+    val viewMode = settingsViewModel.uiMobileChannelViewMode
+
+    fun resetPosition() {
+        channelListState.requestScrollToItem(0)
+        channelGridState.requestScrollToItem(0)
+    }
+
+    var previousSource by remember { mutableStateOf(source) }
+    LaunchedEffect(source) {
+        if (previousSource != source) {
+            previousSource = source
+            groupChipsState.requestScrollToItem(0)
+            resetPosition()
+        }
+    }
+
+    fun cancelSearch() {
+        searching = false
+        searchQuery = ""
+    }
+    NavigationBackHandler(
+        state = rememberNavigationEventState(currentInfo = NavigationEventInfo.None),
+        isBackEnabled = active && searching && details == null,
+        onBackCompleted = ::cancelSearch,
+    )
 
     val groupChannelsByName = remember(filteredChannelGroupList) {
         HashMap<String, ChannelList>(filteredChannelGroupList.size).apply {
@@ -172,35 +216,48 @@ internal fun MobileChannelsTab(
     val hasRecent = recentChannels.isNotEmpty()
     LaunchedEffect(hasRecent, groupChannelsByName) {
         if (groupChannelsByName.isEmpty()) return@LaunchedEffect
-        if (selectedGroupKey == GROUP_RECENT && !hasRecent) {
-            selectedGroupKey = GROUP_ALL
-            channelListState.requestScrollToItem(0)
-            channelGridState.requestScrollToItem(0)
-        } else if (selectedGroupKey != GROUP_ALL && selectedGroupKey != GROUP_RECENT &&
-            selectedGroupKey !in groupChannelsByName
+        if (selectedGroupKey == GROUP_RECENT && !hasRecent ||
+            MobileRecentGroups.isRealGroup(selectedGroupKey) && selectedGroupKey !in groupChannelsByName
         ) {
             selectedGroupKey = GROUP_ALL
-            channelListState.requestScrollToItem(0)
-            channelGridState.requestScrollToItem(0)
+            resetPosition()
         }
     }
 
-    LaunchedEffect(selectedGroupKey, hasRecent, groupIndexByName) {
-        val recentOffset = if (hasRecent) 1 else 0
-        val targetChipIndex = when (selectedGroupKey) {
-            GROUP_RECENT -> 0
-            GROUP_ALL -> recentOffset
-            else -> groupIndexByName[selectedGroupKey]?.let { recentOffset + 1 + it } ?: -1
+    val targetChipIndex = when (selectedGroupKey) {
+        GROUP_ALL -> 0
+        GROUP_RECENT -> 1
+        else -> groupIndexByName[selectedGroupKey]?.plus(if (hasRecent) 2 else 1) ?: -1
+    }
+    val targetChipLabel = when (selectedGroupKey) {
+        GROUP_ALL -> "全部"
+        GROUP_RECENT -> "最近观看"
+        else -> selectedGroupKey
+    }
+    val density = LocalDensity.current
+    val showGroups = !searching && filteredChannelGroupList.isNotEmpty()
+    LaunchedEffect(targetChipIndex, showGroups) {
+        if (!showGroups || targetChipIndex < 0) return@LaunchedEffect
+        val layout = snapshotFlow { groupChipsState.layoutInfo }.first {
+            it.totalItemsCount > targetChipIndex && it.visibleItemsInfo.isNotEmpty()
         }
-        if (targetChipIndex >= 0) {
-            val layoutInfo = groupChipsState.layoutInfo
-            val visibleChip = layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetChipIndex }
-            val fullyInView = visibleChip != null &&
-                visibleChip.offset >= layoutInfo.viewportStartOffset + 16 &&
-                visibleChip.offset + visibleChip.size <= layoutInfo.viewportEndOffset - 16
-            if (!fullyInView) {
-                groupChipsState.animateScrollToItem((targetChipIndex - 1).coerceAtLeast(0))
+        val center = (layout.viewportStartOffset + layout.viewportEndOffset) / 2f
+        val visible = layout.visibleItemsInfo.firstOrNull { it.index == targetChipIndex }
+        if (visible != null) {
+            val delta = visible.offset + visible.size / 2f - center
+            if ((delta < -1f && groupChipsState.canScrollBackward) ||
+                (delta > 1f && groupChipsState.canScrollForward)
+            ) {
+                groupChipsState.animateScrollBy(delta)
             }
+        } else {
+            val estimatedWidthPx = with(density) {
+                28.dp.toPx() + targetChipLabel.sumOf { ch ->
+                    if (ch.code < 128) 7.5.sp.toPx().toDouble() else 13.sp.toPx().toDouble()
+                }.toFloat()
+            }
+            val targetOffset = (center - estimatedWidthPx / 2f).toInt().coerceAtLeast(0)
+            groupChipsState.animateScrollToItem(targetChipIndex, -targetOffset)
         }
     }
 
@@ -218,8 +275,7 @@ internal fun MobileChannelsTab(
     fun selectGroup(groupKey: String) {
         if (selectedGroupKey != groupKey) {
             selectedGroupKey = groupKey
-            channelListState.requestScrollToItem(0)
-            channelGridState.requestScrollToItem(0)
+            resetPosition()
         }
         if (MobileRecentGroups.isRealGroup(groupKey)) {
             pendingRecentGroupRecord = groupKey
@@ -236,56 +292,73 @@ internal fun MobileChannelsTab(
         showHideGroupConfirm.value = true
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        when {
-            uiState is MainUiState.Error -> {
-                MobileStateCard(
-                    title = "订阅源加载失败",
-                    message = uiState.message ?: "请检查网络连接或订阅源链接",
-                    primaryText = "重试加载",
-                    onPrimaryClick = onReload,
-                    secondaryText = "管理订阅源",
-                    onSecondaryClick = onOpenSourceSettings,
-                )
-                return
+    val displayedChannels = remember(
+        searchQuery,
+        selectedGroupKey,
+        filteredChannelGroupList,
+        groupChannelsByName,
+        recentChannels,
+        epgList,
+        nowMillis / 60_000L,
+    ) {
+        val trimmed = searchQuery.trim()
+        if (trimmed.isNotEmpty()) {
+            filteredChannelGroupList.channelList.filter { ch ->
+                ch.name.contains(trimmed, ignoreCase = true) ||
+                    ch.standardName.contains(trimmed, ignoreCase = true) ||
+                    ch.epgName.contains(trimmed, ignoreCase = true) ||
+                    epgList.currentProgramme(ch, nowMillis)?.title?.contains(trimmed, ignoreCase = true) == true
             }
-
-            uiState is MainUiState.Loading && filteredChannelGroupList.isEmpty() -> {
-                MobileStateCard(
-                    title = uiState.message ?: "正在加载频道…",
-                    message = "首次获取或解析订阅源可能需要几秒钟",
-                    primaryText = "管理订阅源",
-                    onPrimaryClick = onOpenSourceSettings,
-                )
-                return
-            }
-
-            filteredChannelGroupList.isEmpty() -> {
-                MobileStateCard(
-                    title = "暂无可用频道",
-                    message = if (settingsViewModel.iptvSourceList.isEmpty()) {
-                        "尚未添加订阅源，可在设置中手动添加或通过局域网配置导入。"
-                    } else {
-                        "当前订阅源没有可显示的频道，请检查订阅链接或分组隐藏设置。"
-                    },
-                    primaryText = "配置订阅源",
-                    onPrimaryClick = onOpenSourceSettings,
-                    secondaryText = "刷新重试",
-                    onSecondaryClick = onReload,
-                )
-                return
+        } else {
+            when (selectedGroupKey) {
+                GROUP_RECENT -> recentChannels
+                GROUP_ALL -> filteredChannelGroupList.channelList
+                else -> groupChannelsByName[selectedGroupKey] ?: ChannelList()
             }
         }
+    }
 
-        Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-            MobileSearchField(
-                query = searchQuery,
-                onQueryChange = { searchQuery = it },
-                label = "搜索频道或当前节目",
-            )
+    // A short result set can clamp a scroll request made in the cancel callback.
+    // Wait until the original group has been measured before restoring its offset.
+    LaunchedEffect(searching, displayedChannels.size, viewMode) {
+        val anchor = searchAnchor ?: return@LaunchedEffect
+        if (searching || displayedChannels.isEmpty()) return@LaunchedEffect
+        if (viewMode == MobileChannelViewMode.GRID) {
+            snapshotFlow { channelGridState.layoutInfo.totalItemsCount }.first { it == displayedChannels.size }
+            channelGridState.scrollToItem(anchor[0], anchor[1])
+        } else {
+            snapshotFlow { channelListState.layoutInfo.totalItemsCount }.first { it == displayedChannels.size }
+            channelListState.scrollToItem(anchor[0], anchor[1])
         }
+        searchAnchor = null
+    }
 
-        if (searchQuery.isBlank()) {
+    MobileChannelScaffold(
+        sourceName = source.name,
+        count = displayedChannels.size,
+        sourceAnchor = sourceAnchor,
+        mode = viewMode,
+        onModeChange = { settingsViewModel.uiMobileChannelViewMode = it },
+        onOpenSources = { showSources = true },
+        searching = searching,
+        query = searchQuery,
+        onQueryChange = {
+            if (searchQuery != it) {
+                searchQuery = it
+                resetPosition()
+            }
+        },
+        onSearch = {
+            searching = true
+            searchAnchor = if (viewMode == MobileChannelViewMode.GRID) {
+                intArrayOf(channelGridState.firstVisibleItemIndex, channelGridState.firstVisibleItemScrollOffset)
+            } else {
+                intArrayOf(channelListState.firstVisibleItemIndex, channelListState.firstVisibleItemScrollOffset)
+            }
+        },
+        onCancel = ::cancelSearch,
+        showGroups = showGroups,
+        groups = {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -298,6 +371,13 @@ internal fun MobileChannelsTab(
                     contentPadding = PaddingValues(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    item(key = GROUP_ALL) {
+                        MobileFilterChip(
+                            label = "全部",
+                            selected = selectedGroupKey == GROUP_ALL,
+                            onClick = { selectGroup(GROUP_ALL) },
+                        )
+                    }
                     if (hasRecent) {
                         item(key = GROUP_RECENT) {
                             MobileFilterChip(
@@ -307,16 +387,9 @@ internal fun MobileChannelsTab(
                             )
                         }
                     }
-                    item(key = GROUP_ALL) {
-                        MobileFilterChip(
-                            label = "全部 (${filteredChannelGroupList.channelList.size})",
-                            selected = selectedGroupKey == GROUP_ALL,
-                            onClick = { selectGroup(GROUP_ALL) },
-                        )
-                    }
                     items(filteredChannelGroupList, key = { "grp-${it.name}" }) { group ->
                         MobileFilterChip(
-                            label = "${group.name} (${group.channelList.size})",
+                            label = group.name,
                             selected = selectedGroupKey == group.name,
                             onClick = { selectGroup(group.name) },
                             onLongClick = { requestHideGroup(group.name) },
@@ -358,47 +431,49 @@ internal fun MobileChannelsTab(
                     }
                 }
             }
-        }
+        },
+    ) { topInset ->
+        if (filteredChannelGroupList.isEmpty() || uiState is MainUiState.Error) {
+            Box(Modifier.padding(top = topInset, bottom = bottomContentPadding)) {
+                when {
+                    uiState is MainUiState.Error -> {
+                        MobileStateCard(
+                            title = "订阅源加载失败",
+                            message = uiState.message ?: "请检查网络连接或订阅源链接",
+                            primaryText = "重试加载",
+                            onPrimaryClick = onReload,
+                            secondaryText = "管理订阅源",
+                            onSecondaryClick = onOpenSourceSettings,
+                        )
+                    }
 
-        val displayedChannels = remember(
-            searchQuery,
-            selectedGroupKey,
-            filteredChannelGroupList,
-            groupChannelsByName,
-            recentChannels,
-            epgList,
-            nowMillis / 60_000L,
-        ) {
-            val trimmed = searchQuery.trim()
-            if (trimmed.isNotEmpty()) {
-                filteredChannelGroupList.channelList.filter { ch ->
-                    ch.name.contains(trimmed, ignoreCase = true) ||
-                        ch.standardName.contains(trimmed, ignoreCase = true) ||
-                        ch.epgName.contains(trimmed, ignoreCase = true) ||
-                        epgList.currentProgramme(ch, nowMillis)?.title?.contains(trimmed, ignoreCase = true) == true
-                }
-            } else {
-                when (selectedGroupKey) {
-                    GROUP_RECENT -> recentChannels
-                    GROUP_ALL -> filteredChannelGroupList.channelList
-                    else -> groupChannelsByName[selectedGroupKey] ?: ChannelList()
+                    uiState is MainUiState.Loading -> {
+                        MobileStateCard(
+                            title = uiState.message ?: "正在加载频道…",
+                            message = "首次获取或解析订阅源可能需要几秒钟",
+                            primaryText = "管理订阅源",
+                            onPrimaryClick = onOpenSourceSettings,
+                        )
+                    }
+
+                    else -> {
+                        MobileStateCard(
+                            title = "暂无可用频道",
+                            message = if (settingsViewModel.iptvSourceList.isEmpty()) {
+                                "尚未添加订阅源，可在设置中手动添加或通过局域网配置导入。"
+                            } else {
+                                "当前订阅源没有可显示的频道，请检查订阅链接或分组隐藏设置。"
+                            },
+                            primaryText = "配置订阅源",
+                            onPrimaryClick = onOpenSourceSettings,
+                            secondaryText = "刷新重试",
+                            onSecondaryClick = onReload,
+                        )
+                    }
                 }
             }
+            return@MobileChannelScaffold
         }
-
-        val currentGroupLabel = remember(selectedGroupKey, searchQuery, displayedChannels.size) {
-            if (searchQuery.isNotBlank()) {
-                "找到 ${displayedChannels.size} 个频道"
-            } else {
-                val title = when (selectedGroupKey) {
-                    GROUP_RECENT -> "最近观看"
-                    GROUP_ALL -> "全部频道"
-                    else -> selectedGroupKey
-                }
-                "$title · ${displayedChannels.size} 个频道"
-            }
-        }
-        val viewMode = settingsViewModel.uiMobileChannelViewMode
         val favoriteChannelSet = remember(favoriteChannels, settingsViewModel.iptvChannelFavoriteEnable) {
             if (!settingsViewModel.iptvChannelFavoriteEnable || favoriteChannels.isEmpty()) {
                 emptySet()
@@ -407,58 +482,13 @@ internal fun MobileChannelsTab(
             }
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .then(
-                        if (searchQuery.isBlank()) {
-                            Modifier.clickable { showGroupSheet.value = true }
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Text(
-                    text = currentGroupLabel,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (searchQuery.isBlank()) {
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.size(15.dp),
-                    )
-                }
-            }
-
-            MobileViewModeToggle(
-                mode = viewMode,
-                onModeChange = { settingsViewModel.uiMobileChannelViewMode = it },
-            )
-        }
-
         val favoriteEnabled = settingsViewModel.iptvChannelFavoriteEnable
         val showLogo = settingsViewModel.uiShowChannelLogo
         val overrideLogo = settingsViewModel.iptvChannelLogoOverride
         val logoProvider = settingsViewModel.iptvChannelLogoProvider
         val showProgress = settingsViewModel.uiShowEpgProgrammeProgress
         val lastPlayedChannel = settingsViewModel.iptvChannelLastPlay
-        val openChannelDetails: (Channel) -> Unit = remember {
+        val openChannelDetails: (Channel) -> Unit = remember(source) {
             { ch -> details = ChannelDetailsTarget(ch) }
         }
 
@@ -476,10 +506,10 @@ internal fun MobileChannelsTab(
             LazyVerticalGrid(
                 state = channelGridState,
                 columns = GridCells.Adaptive(minSize = 156.dp),
-                modifier = Modifier.fillMaxSize().mobileScrollBar(channelGridState, bottomContentPadding),
+                modifier = Modifier.fillMaxSize().mobileScrollBar(channelGridState, bottomContentPadding, topInset),
                 contentPadding = PaddingValues(
                     start = 12.dp,
-                    top = 4.dp,
+                    top = topInset + 4.dp,
                     end = 12.dp,
                     bottom = bottomContentPadding + 12.dp,
                 ),
@@ -516,10 +546,10 @@ internal fun MobileChannelsTab(
         } else {
             LazyColumn(
                 state = channelListState,
-                modifier = Modifier.fillMaxSize().mobileScrollBar(channelListState, bottomContentPadding),
+                modifier = Modifier.fillMaxSize().mobileScrollBar(channelListState, bottomContentPadding, topInset),
                 contentPadding = PaddingValues(
                     start = 12.dp,
-                    top = 4.dp,
+                    top = topInset + 4.dp,
                     end = 12.dp,
                     bottom = bottomContentPadding + 12.dp,
                 ),
@@ -552,6 +582,22 @@ internal fun MobileChannelsTab(
             }
         }
     }
+
+    MobileChannelSourcePopup(
+        show = showSources,
+        anchor = sourceAnchor,
+        sourceName = source.name,
+        count = displayedChannels.size,
+        sources = settingsViewModel.iptvSourceList,
+        current = source,
+        refresh = sourceRefresh,
+        onDismiss = { showSources = false },
+        onManage = onOpenSourceSettings,
+        onSelect = {
+            if (it != source) onSourceChanged()
+            sourceRefresh.select(it, settingsViewModel, onReload)
+        },
+    )
 
     MobileChannelDetailsSheet(details, settingsViewModel, epgList, nowMillis, onSelectChannel) { details = null }
 
