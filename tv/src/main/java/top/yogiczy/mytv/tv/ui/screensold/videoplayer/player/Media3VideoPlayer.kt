@@ -106,6 +106,14 @@ class Media3VideoPlayer(
     private lateinit var trackSelector: PlaybackTrackSelector
     private var videoPlayer = getPlayer()
     private var statsSource: SampleStatsMediaSource? = null
+    internal val motionSource get() = statsSource
+
+    internal fun motionPositionUs(): Long? {
+        val timeline = videoPlayer.currentTimeline
+        val index = videoPlayer.currentPeriodIndex
+        if (index !in 0 until timeline.periodCount) return null
+        return videoPlayer.currentPosition * 1000 - timeline.getPeriod(index, Timeline.Period()).positionInWindowUs
+    }
 
     private var surfaceView: SurfaceView? = null
     private var textureView: TextureView? = null

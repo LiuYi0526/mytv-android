@@ -16,6 +16,10 @@ import androidx.compose.material.icons.outlined.ControlCamera
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Hd
 import androidx.compose.material.icons.outlined.Info
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.MotionPhoto
+import top.yukonga.miuix.kmp.icon.symbol.ScreenCapture
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import androidx.compose.material.icons.outlined.Sd
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SlowMotionVideo
@@ -76,6 +80,9 @@ fun QuickOpBtnList(
     onShowAudioTracks: () -> Unit = {},
     onShowSubtitleTracks: () -> Unit = {},
     onShowTimingClose: () -> Unit = {},
+    motionPhoto: Boolean = false,
+    onCapture: () -> Unit = {},
+    onToggleCapture: () -> Unit = {},
     onShowMoreSettings: () -> Unit = {},
     toDashboardScreen: () -> Unit = {},
     onUserAction: () -> Unit = {},
@@ -95,7 +102,7 @@ fun QuickOpBtnList(
     val lastFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val keys = remember {
-        listOf("epg", "line", "controller", "engine", "decode", "video", "audio", "subtitle", "display", "timing", "metadata", "dashboard", "settings")
+        listOf("epg", "line", "controller", "engine", "decode", "video", "audio", "subtitle", "display", "timing", "metadata", "capture", "dashboard", "settings")
     }
     val initialFocusKey = remember {
         initialFocusKeyProvider().takeIf { it in keys && when (it) {
@@ -307,6 +314,20 @@ fun QuickOpBtnList(
                     onUserAction()
                     settingsViewModel.debugShowVideoPlayerMetadata = !settingsViewModel.debugShowVideoPlayerMetadata
                 },
+            )
+        }
+
+        item(key = "capture") {
+            val mode = if (motionPhoto) "实况照片" else "普通截图"
+            QuickOpBtn(
+                title = "$mode\n长按切换",
+                description = "$mode，长按切换",
+                modifier = focusKey("capture"),
+                imageVector = androidx.compose.runtime.remember(motionPhoto) {
+                    (if (motionPhoto) MiuixIcons.Symbol.MotionPhoto else MiuixIcons.Symbol.ScreenCapture).toImageVector()
+                },
+                onSelect = { onUserAction(); onCapture() },
+                onLongSelect = { onUserAction(); onToggleCapture() },
             )
         }
 

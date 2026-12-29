@@ -62,6 +62,7 @@ import top.yogiczy.mytv.tv.ui.screensold.subtitletracks.SubtitleTracksScreen
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerScreen
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.Media3VideoPlayer
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.rememberPlaybackCapture
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.rememberVideoPlayerState
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.translation.SubtitleTranslationMode
 import top.yogiczy.mytv.tv.ui.screensold.videoplayercontroller.VideoPlayerControllerScreen
@@ -228,6 +229,13 @@ fun MainContent(
             !mainContentState.isChannelLineScreenVisible &&
             !mainContentState.isVideoPlayerControllerScreenVisible &&
             channelNumberSelectState.channelNumber.isEmpty()
+
+    val capture = rememberPlaybackCapture(
+        videoPlayerState,
+        controlsVisible = mainContentState.isQuickOpScreenVisible,
+        enabled = videoSurfaceVisible && !inPictureInPicture &&
+            !mainContentState.currentChannelLine.url.startsWith("webview://"),
+    )
 
     Box(
         modifier = modifier
@@ -523,6 +531,9 @@ fun MainContent(
     ) {
         QuickOpScreen(
             buttonListState = quickOpNavigation.listState,
+            motionPhoto = capture.motion,
+            onCapture = capture::shoot,
+            onToggleCapture = capture::toggle,
             currentChannelProvider = { mainContentState.currentChannel },
             currentChannelLineIdxProvider = { mainContentState.currentChannelLineIdx },
             currentChannelNumberProvider = {

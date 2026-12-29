@@ -357,7 +357,9 @@ class QuickOpNativeInputTest {
             }
             capture("quick-track-loading.png")
             key(KeyEvent.KEYCODE_DPAD_RIGHT, 8)
-            await("Remote did not skip loading tracks") { node("主界面")?.isFocused == true }
+            await("Remote did not skip loading tracks") { node("普通截图，长按切换")?.isFocused == true }
+            key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            await("Dashboard must follow capture") { node("主界面")?.isFocused == true }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             assertEquals(listOf("dashboard"), actions.toList())
             val video = VideoPlayer.Metadata.Video(width = 3840, height = 2160, bitrate = 38_000_000, mimeType = "video/hevc")
@@ -369,7 +371,7 @@ class QuickOpNativeInputTest {
                 ready.value = true
             }
             await("Loaded tracks moved existing focus") { node("主界面")?.isFocused == true && node("字幕，关闭")?.isEnabled == true }
-            key(KeyEvent.KEYCODE_DPAD_LEFT, 4)
+            key(KeyEvent.KEYCODE_DPAD_LEFT, 5)
             await("Subtitle cannot receive focus after discovery") { node("字幕，关闭")?.isFocused == true }
             key(KeyEvent.KEYCODE_DPAD_CENTER)
             assertEquals(listOf("dashboard", "subtitle"), actions.toList())

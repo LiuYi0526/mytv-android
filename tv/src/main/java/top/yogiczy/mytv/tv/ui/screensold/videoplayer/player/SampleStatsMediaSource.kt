@@ -28,6 +28,7 @@ internal class SampleStatsMediaSource(
         refreshSourceInfo(if (replay == null) newTimeline else ReplayTimeline(newTimeline, replay))
     }
 
+    @Volatile var motionSamples: MotionSamples? = null
     @Volatile private var video: MeasuringStream? = null
     @Volatile private var audio: MeasuringStream? = null
 
@@ -110,12 +111,16 @@ internal class SampleStatsMediaSource(
         }
 
         override fun seekToUs(positionUs: Long): Long {
+            motionSamples?.reset()
             measuringStreams.forEach { it.window.reset() }
             return upstream.seekToUs(positionUs)
         }
 
         override fun readDiscontinuity(): Long = upstream.readDiscontinuity().also { positionUs ->
-            if (positionUs != C.TIME_UNSET) measuringStreams.forEach { it.window.reset() }
+            if (positionUs != C.TIME_UNSET) {
+                motionSamples?.reset()
+                measuringStreams.forEach { it.window.reset() }
+            }
         }
     }
 
@@ -184,6 +189,7 @@ internal class SampleStatsMediaSource(
                                 hasHdr10Plus = probe.hasHdr10Plus
                             }
                         }
+                        motionSamples?.append(format, buffer, before, bytes, preferredColorTransfer)
                         video = this
                     } else audio = this
                 }
@@ -214,7 +220,10 @@ internal class SampleStatsMediaSource(
         }
 
         fun detach() {
-            if (video === this) video = null
+            if (video === this) {
+                motionSamples?.reset()
+                video = null
+            }
             if (audio === this) audio = null
         }
     }

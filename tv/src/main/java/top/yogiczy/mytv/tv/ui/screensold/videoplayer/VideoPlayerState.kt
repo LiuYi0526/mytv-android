@@ -4,12 +4,15 @@ import android.os.Handler
 import android.os.Looper
 import android.view.SurfaceView
 import android.view.TextureView
+import android.view.View
+import java.lang.ref.WeakReference
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,6 +76,14 @@ class VideoPlayerState(
     var playRequested by mutableStateOf(false)
         private set
     private var hasRenderedFirstFrame by mutableStateOf(false)
+    private var captureTarget = WeakReference<View>(null)
+    private var protectedOrWeb = false
+    internal var captureGeneration by mutableIntStateOf(0)
+        private set
+    internal val captureView: View?
+        get() = captureTarget.get()?.takeIf {
+            !protectedOrWeb && hasRenderedFirstFrame && error == null && it.isShown && it.isAttachedToWindow
+        }
     internal val hasControllableMedia: Boolean
         get() = error == null && (hasRenderedFirstFrame || (tracksReady && metadata.audio != null))
 
@@ -137,6 +148,9 @@ class VideoPlayerState(
     ) {
         resetCapture()
         activeLineKey = lineCacheKey
+        captureGeneration++
+        protectedOrWeb = !line.licenseType.isNullOrBlank() || !line.licenseKey.isNullOrBlank() ||
+            line.url.startsWith("webview://", ignoreCase = true)
         hasRenderedFirstFrame = false
         playRequested = true
         endedWindowAt = null
@@ -169,11 +183,13 @@ class VideoPlayerState(
     }
 
     fun seekTo(position: Long) {
+        captureGeneration++
         endedWindowAt = null
         instance.seekTo(position)
     }
 
     fun stop() {
+        captureGeneration++
         resetCapture()
         hasRenderedFirstFrame = false
         playRequested = false
@@ -204,10 +220,12 @@ class VideoPlayerState(
         (instance as? Media3VideoPlayer)?.restoreSubtitleSelection(selection)
 
     fun setVideoSurfaceView(surfaceView: SurfaceView) {
+        if (captureTarget.get() !== surfaceView) captureTarget = WeakReference(surfaceView)
         instance.setVideoSurfaceView(surfaceView)
     }
 
     fun setVideoTextureView(textureView: TextureView) {
+        if (captureTarget.get() !== textureView) captureTarget = WeakReference(textureView)
         instance.setVideoTextureView(textureView)
     }
 
@@ -294,6 +312,8 @@ class VideoPlayerState(
     }
 
     fun release() {
+        captureGeneration++
+        captureTarget.clear()
         resetCapture()
         hasRenderedFirstFrame = false
         playRequested = false

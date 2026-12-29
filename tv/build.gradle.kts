@@ -155,6 +155,7 @@ dependencies {
     implementation(libs.miuix.ui)
     implementation(libs.miuix.preference)
     implementation(libs.miuix.glass)
+    implementation(libs.miuix.symbol)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.activity.compose)
@@ -168,6 +169,7 @@ dependencies {
     val mediaSettingsFile = file("../../media/core_settings.gradle")
     if (mediaSettingsFile.exists()) {
         implementation(project(":media3:lib-exoplayer"))
+        implementation(project(":media3:lib-muxer"))
         implementation(project(":media3:lib-exoplayer-hls"))
         implementation(project(":media3:lib-exoplayer-rtsp"))
         implementation(project(":media3:lib-exoplayer-dash"))
@@ -181,6 +183,7 @@ dependencies {
             "Rebuild scripts/media3 HLS and RTSP compatibility AARs before upgrading Media3"
         }
         implementation(libs.androidx.media3.exoplayer)
+        implementation(libs.androidx.media3.muxer)
         // Local 1.11.1 HLS compatibility AAR keeps AAC + AV3A queues (scripts/media3).
         // RTSP MP2T/TS compatibility is built from the pinned official 1.11.1 AAR.
         implementation(libs.androidx.media3.exoplayer.dash)

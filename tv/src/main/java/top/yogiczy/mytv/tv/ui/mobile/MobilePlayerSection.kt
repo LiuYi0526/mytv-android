@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -40,6 +41,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.MotionPhoto
+import top.yukonga.miuix.kmp.icon.symbol.ScreenCapture
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -122,6 +127,8 @@ import top.yogiczy.mytv.tv.ui.screensold.main.components.PlaybackStatusBadge
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerDisplayMode
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerScreen
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.VideoPlayerState
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.PlaybackCapture
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.rememberPlaybackCapture
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.VideoPlayer
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.playbackLabels
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.translation.SubtitleTranslationMode
@@ -217,6 +224,12 @@ internal fun MobilePlayerSection(
         }
     }
 
+    val capture = rememberPlaybackCapture(
+        videoPlayerState,
+        controlsVisible = controlsVisible && !isScreenLocked && !anySheetOpen,
+        enabled = !inPictureInPicture && currentLine?.url?.startsWith("webview://") != true,
+    )
+
     // SurfaceView is a separate layer, so only TextureView can provide the video backdrop.
     val toolbarBackdrop = if (trackBackdrop != null && controlsVisible && !isScreenLocked &&
         settingsViewModel.videoPlayerRenderMode == Configs.VideoPlayerRenderMode.TEXTURE_VIEW
@@ -274,6 +287,7 @@ internal fun MobilePlayerSection(
 
         if (!inPictureInPicture) {
             MobilePlayerTouchOverlay(
+                capture = capture,
                 visible = !isScreenLocked && (controlsVisible || videoPlayerState.error != null),
                 channel = channel,
                 lineIndex = mainContentState.currentChannelLineIdx,
@@ -450,6 +464,7 @@ private fun applyWindowBrightness(activity: Activity?, fraction: Float) {
 
 @Composable
 private fun MobilePlayerTouchOverlay(
+    capture: PlaybackCapture,
     visible: Boolean,
     channel: Channel,
     lineIndex: Int,
@@ -789,6 +804,38 @@ private fun MobilePlayerTouchOverlay(
                         }
                     }
 
+                }
+
+                if (videoPlayerState.error == null) {
+                    Box(
+                        modifier = Modifier.align(Alignment.CenterEnd)
+                            .then(cutoutHorizontalModifier)
+                            .padding(end = 14.dp)
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.52f))
+                            .combinedClickable(
+                                enabled = !capture.busy,
+                                onClickLabel = "拍摄",
+                                onLongClickLabel = "切换普通截图和实况照片",
+                                onLongClick = { onUserInteract(); capture.toggle() },
+                                onClick = { onUserInteract(); capture.shoot() },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = androidx.compose.runtime.remember(capture.motion) {
+                                (if (capture.motion) MiuixIcons.Symbol.MotionPhoto else MiuixIcons.Symbol.ScreenCapture).toImageVector()
+                            },
+                            contentDescription = capture.title,
+                            tint = when {
+                                capture.busy -> Color.White.copy(alpha = 0.45f)
+                                capture.motion -> FavoriteStarColor
+                                else -> Color.White
+                            },
+                            modifier = Modifier.size(23.dp),
+                        )
+                    }
                 }
 
                 // Center controls or Error actions

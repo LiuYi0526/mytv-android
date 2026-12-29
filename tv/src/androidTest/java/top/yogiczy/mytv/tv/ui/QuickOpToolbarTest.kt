@@ -61,6 +61,7 @@ class QuickOpToolbarTest {
     private var previousSettings: SettingsViewModel? = null
     private val metadata = mutableStateOf(VideoPlayer.Metadata())
     private val tracksReady = mutableStateOf(false)
+    private val motion = mutableStateOf(false)
     private val actions = mutableListOf<String>()
     private val video = VideoPlayer.Metadata.Video(width = 3840, height = 2160, bitrate = 38_000_000, mimeType = "video/hevc")
     private val audio = VideoPlayer.Metadata.Audio(channels = 2, language = "en", mimeType = "audio/mp4a-latm")
@@ -362,6 +363,9 @@ class QuickOpToolbarTest {
                             onShowVideoTracks = { actions += "video" },
                             onShowAudioTracks = { actions += "audio" },
                             onShowSubtitleTracks = { actions += "subtitle" },
+                            motionPhoto = motion.value,
+                            onToggleCapture = { motion.value = !motion.value },
+                            onCapture = { actions += if (motion.value) "motion" else "still" },
                             toDashboardScreen = { actions += "dashboard" },
                             onShowMoreSettings = { actions += "settings" },
                             onDismissRequest = { actions += "dismiss" },
@@ -409,6 +413,17 @@ class QuickOpToolbarTest {
         compose.runOnIdle { assertEquals(listOf("fixed", "adaptive", "disabled"), actions) }
     }
 
+    @Test fun captureLongPressChangesModeWithoutTriggeringTheShutter() {
+        show()
+        press(Key.DirectionLeft, 3)
+        compose.onNodeWithContentDescription("普通截图，长按切换").assertIsFocused()
+        press(Key.DirectionCenter)
+        press(Key.L) // Keyboard equivalent of holding OK.
+        compose.onNodeWithContentDescription("实况照片，长按切换").assertIsFocused()
+        press(Key.DirectionCenter)
+        compose.runOnIdle { assertEquals(listOf("still", "motion"), actions) }
+    }
+
     @Test fun remoteReachesTheLastItemAndReturnsWithoutClippingTheFirst() {
         show()
         compose.onNodeWithContentDescription("节目单").assertIsFocused()
@@ -416,9 +431,9 @@ class QuickOpToolbarTest {
         compose.onNodeWithContentDescription("播放控制").assertIsFocused()
         press(Key.DirectionCenter)
         compose.runOnIdle { assertEquals(listOf("controller"), actions) }
-        press(Key.DirectionRight, 10)
+        press(Key.DirectionRight, 11)
         compose.onNodeWithContentDescription("设置").assertIsDisplayed().assertIsFocused()
-        press(Key.DirectionLeft, 12)
+        press(Key.DirectionLeft, 13)
         val first = compose.onNodeWithContentDescription("节目单").assertIsFocused().assertIsDisplayed()
         val bounds = first.fetchSemanticsNode().boundsInRoot
         val row = compose.onNodeWithTag("toolbar").fetchSemanticsNode().boundsInRoot
@@ -456,7 +471,7 @@ class QuickOpToolbarTest {
 
     @Test fun lateTracksKeepTheFocusedActionAndVideoParametersFitTwoLines() {
         show(VideoPlayer.Metadata(), ready = false)
-        press(Key.DirectionRight, 8)
+        press(Key.DirectionRight, 9)
         compose.onNodeWithContentDescription("主界面").assertIsFocused()
         compose.runOnIdle { metadata.value = allTracks }
         compose.waitForIdle()
@@ -517,7 +532,7 @@ class QuickOpToolbarTest {
         compose.onNodeWithContentDescription("音轨，无音轨").assertIsNotEnabled()
         compose.onNodeWithContentDescription("字幕，无字幕").assertIsNotEnabled()
         compose.runOnIdle { assertTrue(actions.isEmpty()) }
-        press(Key.DirectionRight, 8)
+        press(Key.DirectionRight, 9)
         compose.onNodeWithContentDescription("主界面").assertIsFocused()
         compose.onNodeWithContentDescription("清除缓存").assertDoesNotExist()
         compose.onNodeWithContentDescription("返回").assertDoesNotExist()
