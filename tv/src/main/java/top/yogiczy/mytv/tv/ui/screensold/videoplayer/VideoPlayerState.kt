@@ -77,12 +77,12 @@ class VideoPlayerState(
         private set
     private var hasRenderedFirstFrame by mutableStateOf(false)
     private var captureTarget = WeakReference<View>(null)
-    private var protectedOrWeb = false
+    private var isWebPlayback = false
     internal var captureGeneration by mutableIntStateOf(0)
         private set
     internal val captureView: View?
         get() = captureTarget.get()?.takeIf {
-            !protectedOrWeb && hasRenderedFirstFrame && error == null && it.isShown && it.isAttachedToWindow
+            !isWebPlayback && hasRenderedFirstFrame && error == null && it.isShown && it.isAttachedToWindow
         }
     internal val hasControllableMedia: Boolean
         get() = error == null && (hasRenderedFirstFrame || (tracksReady && metadata.audio != null))
@@ -149,8 +149,7 @@ class VideoPlayerState(
         resetCapture()
         activeLineKey = lineCacheKey
         captureGeneration++
-        protectedOrWeb = !line.licenseType.isNullOrBlank() || !line.licenseKey.isNullOrBlank() ||
-            line.url.startsWith("webview://", ignoreCase = true)
+        isWebPlayback = line.url.startsWith("webview://", ignoreCase = true)
         hasRenderedFirstFrame = false
         playRequested = true
         endedWindowAt = null

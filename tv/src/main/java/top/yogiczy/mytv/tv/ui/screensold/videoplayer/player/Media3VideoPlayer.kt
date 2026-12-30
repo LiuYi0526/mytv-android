@@ -107,7 +107,15 @@ class Media3VideoPlayer(
     private lateinit var trackSelector: PlaybackTrackSelector
     private var videoPlayer = getPlayer()
     private var statsSource: SampleStatsMediaSource? = null
-    internal val motionSource get() = statsSource
+    internal val motionSource: SampleStatsMediaSource?
+        get() = statsSource?.takeIf {
+            val format = videoPlayer.videoFormat
+            format != null &&
+                format.drmInitData == null &&
+                format.cryptoType == C.CRYPTO_TYPE_NONE &&
+                format.initializationData.isNotEmpty() &&
+                (format.sampleMimeType == MimeTypes.VIDEO_H264 || format.sampleMimeType == MimeTypes.VIDEO_H265)
+        }
 
     internal fun motionPositionUs(): Long? {
         val timeline = videoPlayer.currentTimeline
