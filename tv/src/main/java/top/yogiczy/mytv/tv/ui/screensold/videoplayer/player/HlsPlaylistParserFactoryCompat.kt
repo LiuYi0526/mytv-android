@@ -12,11 +12,13 @@ import androidx.media3.exoplayer.hls.playlist.HlsPlaylistParserFactory
 import androidx.media3.exoplayer.hls.playlist.HlsRedundantGroup
 import androidx.media3.exoplayer.upstream.ParsingLoadable
 import java.io.BufferedInputStream
+import java.io.ByteArrayInputStream
 
 /** Adapts HLS manifests before Media3's playlist tracker consumes them. */
 @OptIn(UnstableApi::class)
 internal class HlsPlaylistParserFactoryCompat(
     private val inlineCbcsEnabled: Boolean = false,
+    private val sampleAesSession: SampleAesSession? = null,
 ) : HlsPlaylistParserFactory {
     private val delegate = DefaultHlsPlaylistParserFactory()
 
@@ -28,12 +30,32 @@ internal class HlsPlaylistParserFactoryCompat(
 
     private fun withCompatibility(parser: ParsingLoadable.Parser<HlsPlaylist>) =
         ParsingLoadable.Parser<HlsPlaylist> { uri, input ->
-            val buffered = BufferedInputStream(input)
-            buffered.mark(3)
-            if (buffered.read() != 0xEF || buffered.read() != 0xBB || buffered.read() != 0xBF) buffered.reset()
-            when (val playlist = parser.parse(uri, buffered)) {
-                is HlsMultivariantPlaylist -> withUsableContentSteering(playlist)
-                is HlsMediaPlaylist -> if (inlineCbcsEnabled) playlist.withInlineCbcs() else playlist
+            val stream = if (sampleAesSession != null) {
+                val rawBytes = input.readBytes()
+                val start = if (rawBytes.size >= 3 &&
+                    (rawBytes[0].toInt() and 0xFF) == 0xEF &&
+                    (rawBytes[1].toInt() and 0xFF) == 0xBB &&
+                    (rawBytes[2].toInt() and 0xFF) == 0xBF
+                ) 3 else 0
+                val text = String(rawBytes, start, rawBytes.size - start, Charsets.UTF_8)
+                sampleAesSession.recordPlaylist(uri.toString(), text)
+                ByteArrayInputStream(rawBytes, start, rawBytes.size - start)
+            } else {
+                BufferedInputStream(input).apply {
+                    mark(3)
+                    if (read() != 0xEF || read() != 0xBB || read() != 0xBF) reset()
+                }
+            }
+            when (val playlist = parser.parse(uri, stream)) {
+                is HlsMultivariantPlaylist -> {
+                    val steered = withUsableContentSteering(playlist)
+                    if (sampleAesSession != null) steered.withoutSampleAesDrm() else steered
+                }
+                is HlsMediaPlaylist -> when {
+                    sampleAesSession != null -> playlist.withoutSampleAesDrm()
+                    inlineCbcsEnabled -> playlist.withInlineCbcs()
+                    else -> playlist
+                }
                 else -> playlist
             }
         }
@@ -76,6 +98,117 @@ internal class HlsPlaylistParserFactoryCompat(
         groups.createRenditionRedundantGroupList(HlsRedundantGroup.AUDIO_RENDITION)
         groups.createRenditionRedundantGroupList(HlsRedundantGroup.SUBTITLE_RENDITION)
     }
+}
+
+@OptIn(UnstableApi::class)
+private fun HlsMultivariantPlaylist.withoutSampleAesDrm(): HlsMultivariantPlaylist {
+    val filteredDrm = sessionKeyDrmInitData.filterNot { it.schemeType == C.CENC_TYPE_cbcs }
+    if (filteredDrm.size == sessionKeyDrmInitData.size) return this
+    return HlsMultivariantPlaylist(
+        baseUri,
+        tags,
+        variants,
+        videos,
+        audios,
+        subtitles,
+        closedCaptions,
+        muxedAudioFormat,
+        muxedCaptionFormats,
+        hasIndependentSegments,
+        variableDefinitions,
+        filteredDrm,
+        contentSteeringInfo,
+    )
+}
+
+@OptIn(UnstableApi::class)
+private fun HlsMediaPlaylist.withoutSampleAesDrm(): HlsMediaPlaylist {
+    val updatedProtection = protectionSchemes.takeUnless { it?.schemeType == C.CENC_TYPE_cbcs }
+    val updatedSegments = segments.map { segment ->
+        val strip = segment.drmInitData?.schemeType == C.CENC_TYPE_cbcs
+        val parts = segment.parts.map { part ->
+            if (part.drmInitData?.schemeType != C.CENC_TYPE_cbcs) part
+            else HlsMediaPlaylist.Part(
+                part.url,
+                part.initializationSegment,
+                part.durationUs,
+                part.relativeDiscontinuitySequence,
+                part.relativeStartTimeUs,
+                /* drmInitData = */ null,
+                part.fullSegmentEncryptionKeyUri,
+                part.encryptionIV,
+                part.byteRangeOffset,
+                part.byteRangeLength,
+                part.hasGapTag,
+                part.isIndependent,
+                part.isPreload,
+            )
+        }
+        if (!strip && parts == segment.parts) return@map segment
+        HlsMediaPlaylist.Segment(
+            segment.url,
+            segment.initializationSegment,
+            segment.title,
+            segment.durationUs,
+            segment.relativeDiscontinuitySequence,
+            segment.relativeStartTimeUs,
+            segment.drmInitData.takeUnless { strip },
+            segment.fullSegmentEncryptionKeyUri,
+            segment.encryptionIV,
+            segment.byteRangeOffset,
+            segment.byteRangeLength,
+            segment.hasGapTag,
+            parts,
+        )
+    }
+    val updatedTrailingParts = trailingParts.map { part ->
+        if (part.drmInitData?.schemeType != C.CENC_TYPE_cbcs) part
+        else HlsMediaPlaylist.Part(
+            part.url,
+            part.initializationSegment,
+            part.durationUs,
+            part.relativeDiscontinuitySequence,
+            part.relativeStartTimeUs,
+            /* drmInitData = */ null,
+            part.fullSegmentEncryptionKeyUri,
+            part.encryptionIV,
+            part.byteRangeOffset,
+            part.byteRangeLength,
+            part.hasGapTag,
+            part.isIndependent,
+            part.isPreload,
+        )
+    }
+    if (updatedProtection === protectionSchemes &&
+        updatedSegments == segments &&
+        updatedTrailingParts == trailingParts
+    ) return this
+    val rawStartOffset = if (startOffsetUs == C.TIME_UNSET || hasPositiveStartOffset) startOffsetUs
+        else startOffsetUs - durationUs
+    return HlsMediaPlaylist(
+        playlistType,
+        baseUri,
+        tags,
+        rawStartOffset,
+        preciseStart,
+        startTimeUs,
+        hasDiscontinuitySequence,
+        discontinuitySequence,
+        mediaSequence,
+        version,
+        targetDurationUs,
+        partTargetDurationUs,
+        hasIndependentSegments,
+        hasEndTag,
+        hasProgramDateTime,
+        updatedProtection,
+        updatedSegments,
+        updatedTrailingParts,
+        serverControl,
+        renditionReports,
+        interstitials,
+        lastSeenInitSegment,
+    )
 }
 
 @OptIn(UnstableApi::class)

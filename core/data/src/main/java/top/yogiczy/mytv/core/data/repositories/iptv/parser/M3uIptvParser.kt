@@ -86,11 +86,16 @@ class M3uIptvParser : IptvParser {
                 } else if (line.startsWith("#KODIPROP:", ignoreCase = true)) {
                     val property = line.substringBefore('=').trim().lowercase()
                     val value = line.substringAfter('=', "").trim().removeSurrounding("\"")
+                    val cleanValue = value.removeSurrounding("'").trim().ifBlank { null }
                     addedChannels = addedChannels.map {
                         when (property) {
                             "#kodiprop:inputstream.adaptive.manifest_type" -> it.copy(manifestType = value)
                             "#kodiprop:inputstream.adaptive.license_type" -> it.copy(licenseType = value)
                             "#kodiprop:inputstream.adaptive.license_key" -> it.copy(licenseKey = value)
+                            "#kodiprop:hls.sample_aes.key",
+                            "#kodiprop:charmingreel.hls.sample_aes.key" -> it.copy(sampleAesKey = cleanValue)
+                            "#kodiprop:hls.sample_aes.iv",
+                            "#kodiprop:charmingreel.hls.sample_aes.iv" -> it.copy(sampleAesIv = cleanValue)
                             "#kodiprop:catchup" -> it.copy(catchup = value)
                             "#kodiprop:catchup-source" -> it.copy(catchupSource = value)
                             "#kodiprop:timeshift-source" -> it.copy(timeshiftSource = value)

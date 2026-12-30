@@ -34,7 +34,7 @@ class IptvRepository(private val source: IptvSource) {
     private val rawRepository = IptvRawRepository(source.copy(url = sourceUrl.requestUrl))
     private val parsedFile = IptvSource.persistentCache(source.cacheFileName(PARSED_CACHE_EXTENSION))
     private val parsedCache = AtomicFile(parsedFile)
-    private val legacyParsedFile = IptvSource.persistentCache(source.cacheFileName("v4.json"))
+    private val legacyParsedFile = IptvSource.persistentCache(source.cacheFileName("v5.json"))
     private val legacyParsedCache = AtomicFile(legacyParsedFile)
     private val cacheLock = synchronized(cacheLocks) { cacheLocks.getOrPut(parsedFile.absolutePath) { Mutex() } }
 
@@ -207,7 +207,7 @@ class IptvRepository(private val source: IptvSource) {
     }
 
     companion object {
-        private const val PARSED_CACHE_EXTENSION = "v5.json"
+        private const val PARSED_CACHE_EXTENSION = "v6.json"
         private val cacheLocks = mutableMapOf<String, Mutex>()
         suspend fun clearAllCache() = withContext(Dispatchers.IO) {
             IptvSource.oldCacheDir.deleteRecursively()

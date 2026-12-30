@@ -17,6 +17,8 @@ class CbcsSampleDecryptor {
         key: ByteArray,
         encryptedBlocks: Int,
         clearBlocks: Int,
+        overrideIv: ByteArray? = null,
+        fallbackIv: ByteArray? = null,
     ) {
         require(encryptionSize in 1..size && size <= data.size) { "Invalid CBCS sample size" }
         require(encryptedBlocks in 0..15 && clearBlocks in 0..15 &&
@@ -24,9 +26,20 @@ class CbcsSampleDecryptor {
         val header = ByteBuffer.wrap(data, 0, encryptionSize)
         val signal = header.get().toInt() and 0xff
         val ivSize = signal and 0x7f
-        require((ivSize == 8 || ivSize == 16) && header.remaining() >= ivSize) { "Invalid CBCS IV" }
+        val effectiveFallbackIv = overrideIv ?: fallbackIv
+        require(
+            (ivSize == 8 || ivSize == 16 || (ivSize == 0 && effectiveFallbackIv != null)) &&
+                header.remaining() >= ivSize,
+        ) { "Invalid CBCS IV" }
         val iv = ByteArray(BLOCK_SIZE)
-        header.get(iv, 0, ivSize)
+        if (ivSize > 0) header.get(iv, 0, ivSize)
+        if (overrideIv != null) {
+            require(overrideIv.size == BLOCK_SIZE) { "Invalid CBCS override IV" }
+            overrideIv.copyInto(iv, 0, 0, BLOCK_SIZE)
+        } else if (ivSize == 0 && fallbackIv != null) {
+            require(fallbackIv.size == BLOCK_SIZE) { "Invalid CBCS fallback IV" }
+            fallbackIv.copyInto(iv, 0, 0, BLOCK_SIZE)
+        }
         val keySpec = SecretKeySpec(key, "AES")
         val ivSpec = IvParameterSpec(iv)
         if (signal and 0x80 == 0) {

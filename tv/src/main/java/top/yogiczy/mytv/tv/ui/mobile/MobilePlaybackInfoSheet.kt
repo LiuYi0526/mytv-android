@@ -136,7 +136,7 @@ internal fun MobileLineDetailsSheet(
         ) {
             groups.forEach { group ->
                 PlaybackInfoGroup(group.title, group.rows, group.addresses)
-                if (group.rows.any { it.first == "license_key" }) {
+                if (group.rows.any { top.yogiczy.mytv.tv.ui.screensold.channelline.isRedactedLineSecret(it.first) }) {
                     Text(
                         if (revealed) "隐藏密钥" else "显示密钥",
                         modifier = Modifier.clickable(onClick = onToggle).padding(12.dp),

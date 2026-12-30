@@ -29,6 +29,8 @@ import androidx.media3.extractor.ts.TsPayloadReader
 import top.yogiczy.mytv.core.data.media.Av3aHeader
 import top.yogiczy.mytv.core.data.media.Av3aStreamParser
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.ClearKeyCbcsExtractor
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.SampleAesPayloadReaderFactory
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.SampleAesSession
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.dolby.DolbyVisionPayloadReaderFactory
 import java.io.EOFException
 import java.util.UUID
@@ -98,10 +100,20 @@ class Av3aExtractorsFactory : ExtractorsFactory {
 }
 
 @OptIn(UnstableApi::class)
-class Av3aHlsExtractorFactory(
-    private val delegate: DefaultHlsExtractorFactory = DefaultHlsExtractorFactory(),
-    private val clearKeys: Map<UUID, ByteArray> = emptyMap(),
+class Av3aHlsExtractorFactory private constructor(
+    private val delegate: DefaultHlsExtractorFactory,
+    private val clearKeys: Map<UUID, ByteArray>,
+    internal val sampleAesSession: SampleAesSession?,
 ) : HlsExtractorFactory by delegate {
+    constructor(
+        delegate: DefaultHlsExtractorFactory = DefaultHlsExtractorFactory(),
+        clearKeys: Map<UUID, ByteArray> = emptyMap(),
+    ) : this(delegate, clearKeys, null)
+
+    internal constructor(
+        clearKeys: Map<UUID, ByteArray>,
+        sampleAesSession: SampleAesSession?,
+    ) : this(DefaultHlsExtractorFactory(), clearKeys, sampleAesSession)
     private var subtitleParserFactory: SubtitleParser.Factory = DefaultSubtitleParserFactory()
     private var parseSubtitlesDuringExtraction = true
 
@@ -138,7 +150,7 @@ class Av3aHlsExtractorFactory(
         val captions = muxedCaptionFormats ?: listOf(
             Format.Builder().setSampleMimeType(MimeTypes.APPLICATION_CEA608).build()
         )
-        if (!format.codecs.isNullOrEmpty()) {
+        if (!format.codecs.isNullOrEmpty() && sampleAesSession == null) {
             if (!MimeTypes.containsCodecsCorrespondingToMimeType(format.codecs, MimeTypes.AUDIO_AAC)) {
                 flags = flags or DefaultTsPayloadReaderFactory.FLAG_IGNORE_AAC_STREAM
             }
@@ -146,12 +158,29 @@ class Av3aHlsExtractorFactory(
                 flags = flags or DefaultTsPayloadReaderFactory.FLAG_IGNORE_H264_STREAM
             }
         }
+        val basePayloadFactory = Av3aPayloadReaderFactory(
+            DolbyVisionPayloadReaderFactory(
+                DefaultTsPayloadReaderFactory(flags, captions),
+                captions,
+                muxedCaptionFormats != null,
+            ),
+        )
+        val payloadFactory: TsPayloadReader.Factory = if (sampleAesSession != null) {
+            SampleAesPayloadReaderFactory(
+                session = sampleAesSession,
+                captionFormats = captions,
+                overrideCaptionDescriptors = muxedCaptionFormats != null,
+                delegate = basePayloadFactory,
+            )
+        } else {
+            basePayloadFactory
+        }
         val ts = TsExtractor(
             TsExtractor.MODE_HLS,
             if (parseSubtitlesDuringExtraction) 0 else TsExtractor.FLAG_EMIT_RAW_SUBTITLE_DATA,
             subtitleParserFactory,
-            timestampAdjuster, Av3aPayloadReaderFactory(DolbyVisionPayloadReaderFactory(
-                DefaultTsPayloadReaderFactory(flags, captions), captions, muxedCaptionFormats != null)),
+            timestampAdjuster,
+            payloadFactory,
             TsExtractor.DEFAULT_TIMESTAMP_SEARCH_BYTES,
         )
         sniffingExtractorInput.resetPeekPosition()
@@ -163,7 +192,7 @@ class Av3aHlsExtractorFactory(
             sniffingExtractorInput.resetPeekPosition()
         }
         if (isTs) return BundledHlsMediaChunkExtractor(ts, format, timestampAdjuster)
-        if (clearKeys.isNotEmpty()) {
+        if (clearKeys.isNotEmpty() || sampleAesSession != null) {
             var mp4Flags = FragmentedMp4Extractor.FLAG_ENABLE_EMSG_TRACK or
                 FragmentedMp4Extractor.codecsToParseWithinGopSampleDependenciesAsFlags(
                     C.VIDEO_CODEC_FLAG_H264 or C.VIDEO_CODEC_FLAG_H265,
@@ -171,7 +200,13 @@ class Av3aHlsExtractorFactory(
             if (!parseSubtitlesDuringExtraction) mp4Flags = mp4Flags or FragmentedMp4Extractor.FLAG_EMIT_RAW_SUBTITLE_DATA
             val mp4 = ClearKeyCbcsExtractor(
                 if (parseSubtitlesDuringExtraction) subtitleParserFactory else SubtitleParser.Factory.UNSUPPORTED,
-                mp4Flags, timestampAdjuster, muxedCaptionFormats.orEmpty(), clearKeys,
+                mp4Flags,
+                timestampAdjuster,
+                muxedCaptionFormats.orEmpty(),
+                clearKeys,
+                fallbackKey = sampleAesSession?.config?.key,
+                explicitIv = sampleAesSession?.config?.explicitIv,
+                fallbackIvProvider = sampleAesSession?.let { s -> { s.activeSegmentKey().iv } },
             )
             val isMp4 = try {
                 mp4.sniff(sniffingExtractorInput)

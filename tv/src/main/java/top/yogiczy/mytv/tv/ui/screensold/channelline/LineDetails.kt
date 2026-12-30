@@ -19,6 +19,9 @@ internal data class LineDetailGroup(
     val addresses: Boolean = false,
 )
 
+internal fun isRedactedLineSecret(label: String): Boolean =
+    label == "license_key" || label == "hls.sample_aes.key" || label == "hls.sample_aes.iv"
+
 internal fun lineDetails(
     line: ChannelLine,
     index: Int,
@@ -74,6 +77,12 @@ internal fun lineDetails(
     val drm = buildList {
         line.licenseType?.takeIf { it.isNotBlank() }?.let { add("license_type" to it) }
         line.licenseKey?.takeIf { it.isNotBlank() }?.let { add("license_key" to if (showLicense) it else "••••••••") }
+        line.sampleAesKey?.takeIf { it.isNotBlank() }?.let {
+            add("hls.sample_aes.key" to if (showLicense) it else "••••••••")
+        }
+        line.sampleAesIv?.takeIf { it.isNotBlank() }?.let {
+            add("hls.sample_aes.iv" to if (showLicense) it else "••••••••")
+        }
         snapshot?.encryption?.let { add("加密方式" to it) }
     }
     if (drm.isNotEmpty()) add(LineDetailGroup("DRM 信息", drm))

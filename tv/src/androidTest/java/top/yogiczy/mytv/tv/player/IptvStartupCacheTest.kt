@@ -60,7 +60,7 @@ class IptvStartupCacheTest {
         PlaylistServer().use { server ->
             val source = IptvSource("Startup test ${UUID.randomUUID()}", server.url)
             val repository = IptvRepository(source)
-            val parsed = File(Globals.fileDir, source.cacheFileName("v5.json"))
+            val parsed = File(Globals.fileDir, source.cacheFileName("v6.json"))
             parsed.parentFile!!.mkdirs()
             try { block(server, source, repository, parsed) }
             finally { repository.clearCache() }
@@ -346,7 +346,7 @@ class IptvStartupCacheTest {
 
     @Test fun migratesExistingCacheWithoutResettingAgeOrDownloading() = runBlocking {
         scenario { server, source, _, file ->
-            val old = File(Globals.cacheDir, source.cacheFileName("v5.json"))
+            val old = File(Globals.cacheDir, source.cacheFileName("v6.json"))
             cache(old, "Migrated", expired = false)
             val modified = old.lastModified()
             val shown = IptvRepository(source).observeChannelGroupList(day).toList()

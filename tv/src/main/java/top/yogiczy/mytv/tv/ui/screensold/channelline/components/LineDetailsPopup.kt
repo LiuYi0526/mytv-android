@@ -28,6 +28,7 @@ import top.yogiczy.mytv.tv.ui.material.DrawerPosition
 import top.yogiczy.mytv.tv.ui.material.SimplePopup
 import top.yogiczy.mytv.tv.ui.screensold.channelline.LineDetailGroup
 import top.yogiczy.mytv.tv.ui.screensold.channelline.copyPlaybackAddress
+import top.yogiczy.mytv.tv.ui.screensold.channelline.isRedactedLineSecret
 import top.yogiczy.mytv.tv.ui.utils.focusOnLaunched
 import top.yogiczy.mytv.tv.ui.utils.handleKeyEvents
 
@@ -64,7 +65,7 @@ internal fun LineDetailsDrawer(
                     modifier = Modifier.padding(start = 10.dp, top = 8.dp))
                 group.rows.forEachIndexed { row, (label, value) ->
                     var focused by remember { mutableStateOf(false) }
-                    val license = label == "license_key" && group.title == "DRM 信息"
+                    val license = isRedactedLineSecret(label) && group.title == "DRM 信息"
                     val hint = when {
                         license -> if (revealed) " · 确认隐藏" else " · 确认显示"
                         group.addresses -> " · 长按复制"

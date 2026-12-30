@@ -28,6 +28,9 @@ internal class ClearKeyCbcsExtractor(
     captions: List<Format>,
     private val keys: Map<UUID, ByteArray>,
     emsgOutput: TrackOutput? = null,
+    private val fallbackKey: ByteArray? = null,
+    private val explicitIv: ByteArray? = null,
+    private val fallbackIvProvider: (() -> ByteArray?)? = null,
 ) : FragmentedMp4Extractor(subtitleParserFactory, flags, timestampAdjuster, null, captions, emsgOutput) {
     private val cbcsTracks = mutableMapOf<String, Int>()
     private val outputs = mutableMapOf<Int, CbcsTrackOutput>()
@@ -46,7 +49,7 @@ internal class ClearKeyCbcsExtractor(
             override fun track(id: Int, type: Int): TrackOutput {
                 val track = output.track(id, type)
                 return if (type == C.TRACK_TYPE_AUDIO || type == C.TRACK_TYPE_VIDEO)
-                    outputs.getOrPut(id) { CbcsTrackOutput(track, cbcsTracks, keys) }
+                    outputs.getOrPut(id) { CbcsTrackOutput(track, cbcsTracks, keys, fallbackKey, explicitIv, fallbackIvProvider) }
                 else track
             }
         })
@@ -63,6 +66,9 @@ private class CbcsTrackOutput(
     private val output: TrackOutput,
     private val cbcsTracks: Map<String, Int>,
     private val keys: Map<UUID, ByteArray>,
+    private val fallbackKey: ByteArray?,
+    private val explicitIv: ByteArray?,
+    private val fallbackIvProvider: (() -> ByteArray?)?,
 ) : TrackOutput by output {
     private var cbcsNalLength: Int? = null
     private val decryptor by lazy { CbcsSampleDecryptor() }
@@ -114,9 +120,18 @@ private class CbcsTrackOutput(
                 flags and C.BUFFER_FLAG_HAS_SUPPLEMENTAL_DATA == 0) { "Unsupported CBCS sample layout" }
             val id = ByteBuffer.wrap(cryptoData.encryptionKey)
             require(id.remaining() == 16) { "Invalid CBCS key ID" }
-            val key = keys[UUID(id.long, id.long)]
+            val key = keys[UUID(id.long, id.long)] ?: fallbackKey
                 ?: throw ParserException.createForUnsupportedContainerFeature("No matching inline ClearKey for CBCS sample")
-            decryptor.decrypt(buffer, encryptionSize, size, key, cryptoData.encryptedBlocks, cryptoData.clearBlocks)
+            decryptor.decrypt(
+                buffer,
+                encryptionSize,
+                size,
+                key,
+                cryptoData.encryptedBlocks,
+                cryptoData.clearBlocks,
+                overrideIv = explicitIv,
+                fallbackIv = fallbackIvProvider?.invoke(),
+            )
             val clearSize = size - encryptionSize
             outputBytes.reset(buffer, size)
             outputBytes.setPosition(encryptionSize)

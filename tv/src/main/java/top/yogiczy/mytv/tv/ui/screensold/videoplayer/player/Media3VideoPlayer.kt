@@ -72,6 +72,7 @@ import top.yogiczy.mytv.core.data.entities.channel.VideoTrackKey
 import top.yogiczy.mytv.core.data.entities.channel.ChannelSubtitleSelection
 import top.yogiczy.mytv.core.data.entities.channel.SubtitleTrackKey
 import top.yogiczy.mytv.core.data.media.ClearKeyLicense
+import top.yogiczy.mytv.core.data.media.HlsSampleAesConfig
 import top.yogiczy.mytv.core.data.media.PlaybackRange
 import top.yogiczy.mytv.core.data.media.Av3aHeader
 import top.yogiczy.mytv.core.data.media.arib.AribCaptionPacket
@@ -415,16 +416,38 @@ class Media3VideoPlayer(
         val dataSourceFactory = getDataSourceFactory()
         return when (contentType) {
             C.CONTENT_TYPE_HLS -> {
+                val sampleAes = try {
+                    HlsSampleAesConfig.fromLine(
+                        currentChannelLine.sampleAesKey,
+                        currentChannelLine.sampleAesIv,
+                    )?.let(::SampleAesSession)
+                } catch (ex: IllegalArgumentException) {
+                    triggerError(PlaybackException.fromCause(
+                        "Invalid HLS SAMPLE-AES configuration",
+                        androidx.media3.common.PlaybackException.ERROR_CODE_DRM_CONTENT_ERROR,
+                        ex,
+                    ))
+                    return null
+                }
                 val clearKey = if (ClearKeyLicense.isSupported(currentChannelLine.licenseType))
                     createClearKeyPlayback(readSampleKeys = true) ?: return null
                 else null
-                val factory = HlsMediaSource.Factory(
-                    initialHlsResponse.replayingFactory(dataSourceFactory).observePlaybackEntry(uri, onEntryResponse),
-                )
+                val observedHlsFactory = initialHlsResponse.replayingFactory(dataSourceFactory)
+                    .observePlaybackEntry(uri, onEntryResponse)
+                val hlsDataSourceFactory = if (sampleAes != null) {
+                    SampleAesDataSourceFactory(observedHlsFactory, sampleAes)
+                } else {
+                    observedHlsFactory
+                }
+                val factory = HlsMediaSource.Factory(hlsDataSourceFactory)
                     .setPlaylistParserFactory(HlsPlaylistParserFactoryCompat(
-                        inlineCbcsEnabled = !clearKey?.sampleKeys.isNullOrEmpty(),
+                        inlineCbcsEnabled = !clearKey?.sampleKeys.isNullOrEmpty() || sampleAes != null,
+                        sampleAesSession = sampleAes,
                     ))
-                    .setExtractorFactory(Av3aHlsExtractorFactory(clearKeys = clearKey?.sampleKeys.orEmpty()))
+                    .setExtractorFactory(Av3aHlsExtractorFactory(
+                        clearKeys = clearKey?.sampleKeys.orEmpty(),
+                        sampleAesSession = sampleAes,
+                    ))
                     // Some playlists omit AV3A from CODECS; discover all tracks from the TS PMT.
                     .setAllowChunklessPreparation(false)
                 if (clearKey != null) {
@@ -497,7 +520,11 @@ class Media3VideoPlayer(
         updatePositionJob = null
         val playableUrl = currentChannelLine.playableUrl
         val uri = Uri.parse(HttpBasicAuth.parse(playableUrl)?.url?.toString() ?: playableUrl)
-        val resolvedContentType = Media3ContentType.resolve(uri, currentChannelLine.manifestType, contentType)
+        val resolvedContentType = Media3ContentType.resolve(
+            uri,
+            currentChannelLine.manifestType,
+            contentType ?: C.CONTENT_TYPE_HLS.takeIf { !currentChannelLine.sampleAesKey.isNullOrBlank() },
+        )
         lineFormat = when (resolvedContentType) {
             C.CONTENT_TYPE_HLS -> "HLS"
             C.CONTENT_TYPE_DASH -> "DASH"
@@ -1187,6 +1214,9 @@ class Media3VideoPlayer(
                 if (group.type == C.TRACK_TYPE_VIDEO) videos.add(PlayableVideo(format.toVideoMetadata(), default))
                 else audios.add(PlayableAudio(format.toAudioMetadata(), default))
             }
+        }
+        if (!currentChannelLine.sampleAesKey.isNullOrBlank()) {
+            schemes.add("SAMPLE-AES")
         }
         return trackSnapshot(
             videoPlayer.videoFormat?.toVideoMetadata(), videoPlayer.audioFormat?.toAudioMetadata(),
