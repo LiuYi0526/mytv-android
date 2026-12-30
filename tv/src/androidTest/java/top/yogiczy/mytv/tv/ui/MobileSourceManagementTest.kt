@@ -7,6 +7,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.performTouchInput
@@ -109,6 +112,35 @@ class MobileSourceManagementTest {
         compose.waitForIdle()
     }
 
+    @Test fun filtersPinDuringScrollAndReturnAfterSorting() {
+        show(IptvSourceList(List(30) { first.copy(name = "订阅 $it") }))
+        val list = compose.onNode(hasScrollToIndexAction())
+        val filter = compose.onNodeWithText("启用中 30")
+        fun filterTop() = filter.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+        val expanded = filterTop()
+        list.performTouchInput { swipeUp(durationMillis = 600) }
+        compose.waitForIdle()
+        val pinned = filterTop()
+        assertTrue(pinned < expanded)
+        list.performTouchInput { swipeUp(durationMillis = 600) }
+        compose.waitForIdle()
+        assertEquals(pinned, filterTop(), 1f)
+        icon("排序")
+        filter.assertDoesNotExist()
+        compose.onNodeWithContentDescription("完成").assertIsDisplayed()
+        icon("完成")
+        assertEquals(pinned, filterTop(), 1f)
+        tap("已归档 0")
+        compose.onNodeWithText("暂无归档").assertIsDisplayed()
+        compose.onNodeWithContentDescription("刷新全部").assertDoesNotExist()
+        tap("启用中 30")
+        compose.onNodeWithContentDescription("排序").assertIsDisplayed()
+        list.performScrollToIndex(0)
+        list.performTouchInput { swipeDown(startY = height * .35f) }
+        compose.waitForIdle()
+        assertEquals(expanded, filterTop(), 1f)
+    }
+
     @Test fun listAndSortViewportReachGestureArea() {
         show()
         fun assertFullHeight() {
@@ -117,9 +149,9 @@ class MobileSourceManagementTest {
             assertEquals(root.bottom, viewport.bottom, 1f)
         }
         assertFullHeight()
-        tap("排序")
+        icon("排序")
         assertFullHeight()
-        tap("完成")
+        icon("完成")
         assertFullHeight()
     }
 
@@ -156,13 +188,13 @@ class MobileSourceManagementTest {
 
     @Test fun dragHandleMovesSourceAndKeepsCurrent() {
         show()
-        tap("排序")
+        icon("排序")
         val firstHandle = compose.onNodeWithContentDescription("拖动排序测试甲")
         val secondHandle = compose.onNodeWithContentDescription("拖动排序测试乙")
         val distance = secondHandle.fetchSemanticsNode().boundsInRoot.top - firstHandle.fetchSemanticsNode().boundsInRoot.top
         firstHandle.performTouchInput { swipe(center, center + Offset(0f, distance), 500) }
         compose.waitForIdle()
-        tap("完成")
+        icon("完成")
         assertEquals(listOf(second, first), Configs.iptvSourceList.value)
         assertEquals(first, Configs.iptvSourceCurrent)
     }
@@ -194,12 +226,12 @@ class MobileSourceManagementTest {
 
     @Test fun reorderPersistsAndKeepsCurrent() {
         show()
-        tap("排序")
+        icon("排序")
         compose.onNodeWithContentDescription("上移测试甲").performTouchInput { click() }
         compose.waitForIdle()
         assertEquals(listOf(first, second), Configs.iptvSourceList.value)
         icon("上移测试乙")
-        tap("完成")
+        icon("完成")
         assertEquals(listOf(second, first), Configs.iptvSourceList.value)
         assertEquals(first, Configs.iptvSourceCurrent)
         assertEquals(0, switches)

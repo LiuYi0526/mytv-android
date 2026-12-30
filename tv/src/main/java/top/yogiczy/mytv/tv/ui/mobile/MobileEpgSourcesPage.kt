@@ -5,11 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -178,39 +175,27 @@ internal fun MobileEpgSourcesPage(
             Column(
                 Modifier.fillMaxSize()
                     .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
-                    .background(colors.background)
-                    .statusBarsPadding(),
+                    .background(colors.background),
             ) {
-                SourcePageHeader(
-                    title = if (sorting) "节目单来源排序" else "节目单来源管理",
-                    sorting = sorting, busy = busy, canRefresh = !busy && sources.isNotEmpty(),
+                SourcePageScaffold(
+                    title = "节目单来源管理", sortTitle = "节目单来源排序",
+                    subtitle = if (busy) refresh.status.ifBlank { "正在刷新节目单…" } else "",
+                    labels = listOf("全部 ${sources.size}", "已关联 ${linked.size}"),
+                    secondary = linkedOnly, sorting = sorting, busy = busy, count = sources.size,
                     addLabel = "添加节目单来源", onBack = ::backOrFinish,
                     onRefresh = { refresh.refresh(sources) },
                     onAdd = { target = null; editing = true },
-                    showActions = !linkedOnly,
-                )
-                if (sorting) {
-                    Text(
-                        "拖动右侧手柄或点击箭头调整顺序", fontSize = 14.sp, color = colors.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                    )
-                    SourceOrderList(sources.map(::item)) { settings.epgSourceList = EpgSourceList(it) }
-                } else {
-                    SourceFilters(
-                        labels = listOf("全部 ${sources.size}", "已关联 ${linked.size}"),
-                        secondary = linkedOnly, onSelect = { linkedOnly = it },
-                        sortable = !busy && sources.size > 1, onSort = { sorting = true },
-                    )
-                    Text(
-                        if (busy) refresh.status.ifBlank { "正在刷新节目单…" }
-                        else if (linkedOnly) "这里显示订阅源中指定的节目单，包含已归档的订阅源"
-                        else "未单独关联节目单的订阅源使用默认来源",
-                        color = if (busy) colors.primary else colors.onSurfaceVariantSummary,
-                        fontSize = 13.sp, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
-                    )
+                    onSort = { sorting = true }, onSelect = { linkedOnly = it },
+                ) { header, scrollModifier ->
+                    if (sorting) {
+                        Box(Modifier.padding(header).then(scrollModifier)) {
+                            SourceOrderList(sources.map(::item)) { settings.epgSourceList = EpgSourceList(it) }
+                        }
+                        return@SourcePageScaffold
+                    }
                     if (visible.isEmpty()) {
                         Column(
-                            Modifier.fillMaxSize(),
+                            Modifier.fillMaxSize().padding(header),
                             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
@@ -225,10 +210,13 @@ internal fun MobileEpgSourcesPage(
                         }
                     } else {
                         val listState = if (linkedOnly) linkedList else allList
-                        val padding = sourceListContentPadding()
+                        val padding = sourceListContentPadding(header)
                         LazyColumn(
+                            overscrollEffect = null,
                             state = listState,
-                            modifier = Modifier.fillMaxSize().mobileScrollBar(listState, padding.calculateBottomPadding()),
+                            modifier = Modifier.fillMaxSize().mobileScrollBar(
+                                listState, padding.calculateBottomPadding(), header.calculateTopPadding(),
+                            ).then(scrollModifier),
                             contentPadding = padding,
                         ) {
                             itemsIndexed(visible, key = { _, source -> source.url }) { index, source ->

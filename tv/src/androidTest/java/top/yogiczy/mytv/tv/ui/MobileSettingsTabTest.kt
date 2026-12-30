@@ -99,7 +99,8 @@ class MobileSettingsTabTest {
                     kotlin.math.abs(bounds.center.x - collapsed.center.x) < 2f
             })
         }
-        list.performTouchInput { swipeDown() }
+        // Start below the pinned bar, which overlaps the list on compact displays.
+        list.performTouchInput { swipeDown(startY = height * .25f) }
         compose.waitForIdle()
         assertEquals(expanded.height, bar.fetchSemanticsNode().boundsInRoot.height, 1f)
         list.performScrollToNode(hasText("节目单来源管理"))

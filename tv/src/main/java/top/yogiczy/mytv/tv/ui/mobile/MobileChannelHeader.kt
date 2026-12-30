@@ -94,7 +94,7 @@ internal fun MobileChannelScaffold(
     val background = colors.background
     val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val toolbar = with(LocalDensity.current) { maxOf(52.dp, 39.sp.toDp() + 8.dp) }
-    val chips = with(LocalDensity.current) { maxOf(44.dp, 19.sp.toDp() + 20.dp) }
+    val chips = with(LocalDensity.current) { maxOf(38.dp, 19.sp.toDp() + 18.dp) }
     val top = status + toolbar + if (showGroups) chips else 0.dp
     // Record only the scrolling content. The parent backdrop includes this bar and feeds overlays.
     val backdrop = if (LocalMobileGlassScene.current != null) {

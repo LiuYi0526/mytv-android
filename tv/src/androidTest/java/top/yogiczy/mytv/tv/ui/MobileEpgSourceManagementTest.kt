@@ -111,10 +111,10 @@ class MobileEpgSourceManagementTest {
             assertEquals(compose.onRoot().fetchSemanticsNode().boundsInRoot.bottom, viewport.bottom, 1f)
         }
         assertFullHeight()
-        tap("排序")
+        icon("排序")
         assertFullHeight()
         icon("上移来源乙")
-        tap("完成")
+        icon("完成")
         assertEquals(listOf(second, first), Configs.epgSourceList.value)
         assertEquals(first, Configs.epgSourceCurrent)
         assertEquals(0, reloads)

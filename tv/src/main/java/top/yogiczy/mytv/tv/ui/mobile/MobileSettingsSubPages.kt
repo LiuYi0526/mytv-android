@@ -1,5 +1,8 @@
 package top.yogiczy.mytv.tv.ui.mobile
 
+import top.yukonga.miuix.kmp.preference.RadioButtonPreference
+import top.yukonga.miuix.kmp.preference.RadioButtonLocation
+import top.yukonga.miuix.kmp.squircle.squircleSurface
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -22,12 +25,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.plus
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -48,19 +52,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
@@ -70,7 +67,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.mlkit.nl.translate.TranslateLanguage
@@ -109,8 +105,6 @@ import top.yogiczy.mytv.tv.ui.utils.rememberCanRequestPackageInstallsPermission
 import top.yogiczy.mytv.tv.ui.utils.rememberReadExternalStoragePermission
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -147,28 +141,6 @@ internal enum class MobileSettingsSubPage(val title: String) {
 
 private val LocalMobileSubPageBlurEnabled = compositionLocalOf { true }
 private val LocalMobileSubPageScrollEndHaptic = compositionLocalOf { true }
-
-private val MiuixBackChevronIcon: ImageVector by lazy {
-    ImageVector.Builder(
-        name = "MiuixBackChevron",
-        defaultWidth = 24.dp,
-        defaultHeight = 24.dp,
-        viewportWidth = 24f,
-        viewportHeight = 24f,
-    ).apply {
-        path(
-            fill = null,
-            stroke = SolidColor(Color.White),
-            strokeLineWidth = 1.9f,
-            strokeLineCap = StrokeCap.Round,
-            strokeLineJoin = StrokeJoin.Round,
-        ) {
-            moveTo(15.2f, 4.5f)
-            lineTo(7.8f, 12f)
-            lineTo(15.2f, 19.5f)
-        }
-    }.build()
-}
 
 @Composable
 internal fun MobileSettingsSubPageHost(
@@ -234,7 +206,6 @@ private fun MobileSettingsSubPageScaffold(
     val colors = MiuixTheme.colorScheme
     val blurEnabled = LocalMobileSubPageBlurEnabled.current
     val scrollEndHaptic = LocalMobileSubPageScrollEndHaptic.current
-    val layoutDirection = LocalLayoutDirection.current
     val back = rememberMobileBackPreview(
         enabled = backEnabled,
         previewEnabled = backPreviewEnabled,
@@ -259,17 +230,8 @@ private fun MobileSettingsSubPageScaffold(
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 topBar = {
                     val navIcon: @Composable () -> Unit = {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                imageVector = MiuixBackChevronIcon,
-                                contentDescription = "返回",
-                                tint = colors.onSurface,
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .graphicsLayer {
-                                        if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
-                                    },
-                            )
+                        MobileBackButton(onClick = onBack, glassHeader = backdrop != null) {
+                            scroll.state.collapsedFraction
                         }
                     }
                     val barModifier = Modifier.semantics { heading() }
@@ -763,9 +725,10 @@ private fun MobileSourceAdvancedPage(
                 onDismissRequest = { showCacheTimeSheet.value = false },
             ) { headerPadding ->
                 LazyColumn(
+                    overscrollEffect = null,
                     state = cacheListState,
                     modifier = Modifier.fillMaxWidth().heightIn(max = cacheSheetMaxHeight)
-                        .mobileSheetScrollBar(cacheListState, headerPadding),
+                        .mobileSheetScrollBar(cacheListState, headerPadding).selectableGroup().mobileOverScroll(),
                     contentPadding = mobileSheetContentPadding(headerPadding),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -1100,9 +1063,10 @@ private fun MobileLanguagePickerSheet(
         onDismissRequest = { show.value = false },
     ) { headerPadding ->
         LazyColumn(
+            overscrollEffect = null,
             state = listState,
             modifier = Modifier.fillMaxWidth().heightIn(max = maxSheetHeight)
-                .mobileSheetScrollBar(listState, headerPadding),
+                .mobileSheetScrollBar(listState, headerPadding).selectableGroup().mobileOverScroll(),
             contentPadding = mobileSheetContentPadding(headerPadding),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -1769,9 +1733,10 @@ private fun MobileAboutPage(
                     notes.lineSequence().filter { it.isNotBlank() && !it.startsWith("# ") }.toList()
                 }
                 LazyColumn(
+                    overscrollEffect = null,
                     state = notesListState,
                     modifier = Modifier.fillMaxWidth().heightIn(max = notesMaxHeight)
-                        .mobileSheetScrollBar(notesListState, headerPadding, interactive = false),
+                        .mobileSheetScrollBar(notesListState, headerPadding, interactive = false).mobileOverScroll(),
                     contentPadding = mobileSheetContentPadding(headerPadding),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -1873,30 +1838,13 @@ internal fun MobileSheetOptionRow(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(
-                if (selected) MiuixTheme.colorScheme.primary.copy(alpha = 0.14f)
-                else MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            fontSize = 14.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (selected) {
-            MobileMiniBadge(text = "当前", highlight = true)
-        }
-    }
+    RadioButtonPreference(
+        title = label,
+        selected = selected,
+        onClick = onClick,
+        radioButtonLocation = RadioButtonLocation.End,
+        modifier = Modifier.fillMaxWidth()
+            .semantics { this.selected = selected }
+            .squircleSurface(MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f), 10.dp),
+    )
 }

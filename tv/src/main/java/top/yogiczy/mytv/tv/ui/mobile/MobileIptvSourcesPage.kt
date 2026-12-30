@@ -5,12 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -28,9 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import java.io.FileNotFoundException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
@@ -253,46 +247,32 @@ internal fun MobileIptvSourcesPage(
             Column(
                 Modifier.fillMaxSize()
                     .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
-                    .background(colors.background)
-                    .statusBarsPadding(),
+                    .background(colors.background),
             ) {
-                SourcePageHeader(
-                    title = if (sorting) "订阅源排序" else "订阅源管理",
-                    sorting = sorting, busy = busy, canRefresh = !busy && sources.isNotEmpty(),
-                    addLabel = "添加订阅源", showActions = !archived, onBack = ::backOrFinish,
+                SourcePageScaffold(
+                    title = "订阅源管理", sortTitle = "订阅源排序",
+                    subtitle = when {
+                        archived -> "保留配置和缓存，暂停自动刷新"
+                        busy -> "${refresh.progress} · ${refresh.active?.name.orEmpty()}"
+                        else -> "共 ${sources.size + sources.archived.size} 个订阅源"
+                    },
+                    labels = listOf("启用中 ${sources.size}", "已归档 ${sources.archived.size}"),
+                    secondary = archived, sorting = sorting, busy = busy, count = sources.size,
+                    addLabel = "添加订阅源", onBack = ::backOrFinish,
                     onRefresh = { refresh.refresh(sources, settingsViewModel, onRefreshed) },
                     onAdd = { target = null; editing = true },
-                )
-                if (sorting) {
-                    Text(
-                        "拖动右侧手柄或点击箭头调整顺序", fontSize = 14.sp, color = colors.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                    )
-                    SourceOrderList(sources.map(::item)) { settingsViewModel.iptvSourceList = sources.copy(value = it) }
-                } else {
-                    SourceFilters(
-                        labels = listOf("启用中 ${sources.size}", "已归档 ${sources.archived.size}"),
-                        secondary = archived, onSelect = { archived = it },
-                        sortable = !busy && sources.size > 1, onSort = { sorting = true },
-                    )
-                    if (archived || busy) {
-                        Text(
-                            if (archived) "保留配置和缓存，暂停自动刷新" else "${refresh.progress} · ${refresh.active?.name.orEmpty()}",
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            color = if (archived) colors.onSurfaceVariantSummary else colors.primary,
-                            fontSize = 13.sp, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
-                        )
-                        if (!archived && refresh.fraction > 0f) {
-                            Box(Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp)
-                                .fillMaxWidth().height(3.dp).background(colors.primary.copy(alpha = 0.12f))) {
-                                Box(Modifier.fillMaxWidth(refresh.fraction).height(3.dp).background(colors.primary))
-                            }
+                    onSort = { sorting = true }, onSelect = { archived = it },
+                ) { header, scrollModifier ->
+                    if (sorting) {
+                        Box(Modifier.padding(header).then(scrollModifier)) {
+                            SourceOrderList(sources.map(::item)) { settingsViewModel.iptvSourceList = sources.copy(value = it) }
                         }
+                        return@SourcePageScaffold
                     }
                     val visible = if (archived) sources.archived else sources.value
                     if (visible.isEmpty()) {
                         Column(
-                            Modifier.fillMaxSize(),
+                            Modifier.fillMaxSize().padding(header),
                             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
@@ -307,10 +287,13 @@ internal fun MobileIptvSourcesPage(
                         }
                     } else {
                         val listState = if (archived) archivedListState else activeListState
-                        val padding = sourceListContentPadding()
+                        val padding = sourceListContentPadding(header)
                         LazyColumn(
+                            overscrollEffect = null,
                             state = listState,
-                            modifier = Modifier.fillMaxSize().mobileScrollBar(listState, padding.calculateBottomPadding()),
+                            modifier = Modifier.fillMaxSize().mobileScrollBar(
+                                listState, padding.calculateBottomPadding(), header.calculateTopPadding(),
+                            ).then(scrollModifier),
                             contentPadding = padding,
                         ) {
                             itemsIndexed(visible, key = { _, source -> source.name }) { index, source ->

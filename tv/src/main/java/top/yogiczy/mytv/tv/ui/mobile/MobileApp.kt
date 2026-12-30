@@ -357,7 +357,7 @@ fun MobileApp(
         )
     }
 
-    val legacyBackdropLayer = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+    val legacyBackdropLayer = if (Build.VERSION.SDK_INT in Build.VERSION_CODES.S until Build.VERSION_CODES.TIRAMISU && settingsViewModel.uiMobileBlurEnabled) {
         rememberGraphicsLayer()
     } else {
         null
@@ -435,6 +435,7 @@ fun MobileApp(
         CompositionLocalProvider(
             TvLocalTextStyle provides TvLocalTextStyle.current.withTabularFigures(),
             LocalSquircleEnabled provides settingsViewModel.uiMobileSquircleEnabled,
+            LocalMobileScrollEndHaptic provides settingsViewModel.uiMobileScrollEndHaptic,
             LocalMobileGlassScene provides glassScene,
         ) {
         Box(modifier = modifier.fillMaxSize()) {
@@ -797,11 +798,12 @@ fun MobileApp(
                                                 defaultWindowInsetsPadding = false,
                                                 height = 60.dp,
                                             )
-                                        } else if (legacyBackdropLayer != null) {
+                                        } else {
                                             MobileGlassNavigationBar(
                                                 items = navItems,
                                                 selected = selectedTab,
                                                 backdropLayer = legacyBackdropLayer,
+                                                blurEnabled = settingsViewModel.uiMobileBlurEnabled,
                                                 backdropOriginInRoot = backdropOriginInRoot,
                                                 onClick = { selectedTab = it },
                                                 modifier = Modifier.align(Alignment.BottomCenter),

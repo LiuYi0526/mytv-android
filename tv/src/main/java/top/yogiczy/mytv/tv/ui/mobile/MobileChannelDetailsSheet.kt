@@ -92,9 +92,10 @@ internal fun MobileChannelDetailsSheet(
         var selectedIndex by remember { mutableIntStateOf(-1) }
 
         LazyColumn(
+            overscrollEffect = null,
             state = state,
             modifier = Modifier.fillMaxWidth().heightIn(max = LocalConfiguration.current.screenHeightDp.dp * .78f)
-                .mobileSheetScrollBar(state, headerPadding),
+                .mobileSheetScrollBar(state, headerPadding).mobileOverScroll(),
             contentPadding = mobileSheetContentPadding(headerPadding, extraTop = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {

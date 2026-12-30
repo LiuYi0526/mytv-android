@@ -1,5 +1,9 @@
 package top.yogiczy.mytv.tv.ui.mobile
 
+import top.yukonga.miuix.kmp.squircle.squircleClip
+import top.yukonga.miuix.kmp.preference.CheckboxPreference
+import top.yukonga.miuix.kmp.preference.CheckboxLocation
+import top.yukonga.miuix.kmp.squircle.squircleSurface
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -55,7 +59,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -95,7 +98,6 @@ import top.yogiczy.mytv.tv.ui.screensold.videoplayer.translation.SubtitleTransla
 import top.yogiczy.mytv.tv.ui.utils.Configs
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -815,43 +817,30 @@ private fun MobileChannelGroupVisibilitySheet(
             }
         } else {
             LazyColumn(
+                overscrollEffect = null,
                 state = listState,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = maxSheetHeight)
-                    .mobileSheetScrollBar(listState, headerPadding),
+                    .mobileSheetScrollBar(listState, headerPadding).mobileOverScroll(),
                 contentPadding = mobileSheetContentPadding(headerPadding),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 items(channelGroupList, key = { it.name }) { group ->
                     val visible = group.name !in settingsViewModel.iptvChannelGroupHiddenList
-                    val toggleVisibility = {
-                        val hidden = settingsViewModel.iptvChannelGroupHiddenList
-                        settingsViewModel.iptvChannelGroupHiddenList =
-                            if (group.name in hidden) hidden - group.name else hidden + group.name
-                        dirty = true
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                            .clickable(onClick = toggleVisibility)
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "${group.name} (${group.channelList.size})",
-                            fontSize = 14.sp,
-                            color = MiuixTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Checkbox(
-                            state = ToggleableState(visible),
-                            onClick = toggleVisibility,
-                        )
-                    }
+                    CheckboxPreference(
+                        title = "${group.name} (${group.channelList.size})",
+                        checked = visible,
+                        onCheckedChange = { checked ->
+                            val hidden = settingsViewModel.iptvChannelGroupHiddenList
+                            settingsViewModel.iptvChannelGroupHiddenList =
+                                if (checked) hidden - group.name else hidden + group.name
+                            dirty = true
+                        },
+                        checkboxLocation = CheckboxLocation.End,
+                        modifier = Modifier.fillMaxWidth()
+                            .squircleSurface(MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f), 10.dp),
+                    )
                 }
             }
         }
@@ -880,7 +869,7 @@ private fun MobileLanConfigDialog(
                 Box(
                     modifier = Modifier
                         .size(168.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .squircleClip(12.dp)
                         .background(Color.White)
                         .padding(10.dp),
                 ) {
@@ -1002,11 +991,12 @@ private fun MobileGitHubMirrorSheet(
         onDismissRequest = { show.value = false },
     ) { headerPadding ->
         LazyColumn(
+            overscrollEffect = null,
             state = listState,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = maxSheetHeight)
-                .mobileSheetScrollBar(listState, headerPadding),
+                .mobileSheetScrollBar(listState, headerPadding).mobileOverScroll(),
             contentPadding = mobileSheetContentPadding(headerPadding),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {

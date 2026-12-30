@@ -7,6 +7,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,7 +33,6 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
@@ -176,9 +177,7 @@ internal fun MobilePlaybackScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        IconButton(onClick = onBack, modifier = Modifier.size(46.dp)) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回频道浏览", tint = colors.onSurface)
-                        }
+                        MobileBackButton(onClick = onBack, label = "返回频道浏览")
                         if (settingsViewModel.uiShowChannelLogo && channel != Channel.EMPTY) {
                             MobileChannelLogo(
                                 channel, settingsViewModel.iptvChannelLogoOverride, settingsViewModel.iptvChannelLogoProvider,
@@ -258,9 +257,10 @@ internal fun MobilePlaybackScreen(
                     ) { activePanel ->
                         when (activePanel) {
                             PlaybackPanel.Groups -> LazyVerticalGrid(
+                overscrollEffect = null,
                                 state = groupGridState,
                                 columns = GridCells.Fixed(2),
-                                modifier = Modifier.fillMaxSize().mobileScrollBar(groupGridState, gestureInset),
+                                modifier = Modifier.fillMaxSize().mobileScrollBar(groupGridState, gestureInset).mobileOverScroll(),
                                 contentPadding = listPadding,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -307,8 +307,9 @@ internal fun MobilePlaybackScreen(
                                     }
                                 }
                                 LazyColumn(
+                                    overscrollEffect = null,
                                     state = state,
-                                    modifier = Modifier.fillMaxSize().mobileScrollBar(state, gestureInset),
+                                    modifier = Modifier.fillMaxSize().mobileScrollBar(state, gestureInset).mobileOverScroll(),
                                     contentPadding = listPadding,
                                 ) {
                                     itemsIndexed(
@@ -431,7 +432,7 @@ private fun PlaybackTabs(
     val measurer = rememberTextMeasurer()
     BoxWithConstraints(Modifier.fillMaxWidth().zIndex(1f).padding(horizontal = 8.dp, vertical = 5.dp)) {
         // Sample only the strip underneath the tabs, never the video or the indicator itself.
-        Box(Modifier.matchParentSize().layerBackdrop(backdrop).background(colors.surface))
+        Box(Modifier.matchParentSize().clip(CircleShape).layerBackdrop(backdrop).background(colors.surface))
         val count = PlaybackPanel.entries.size
         val tabWidth = with(GlassSegmentedTabRowDefaults) {
             (maxWidth - TrackPadding * 2 - TabGap * (count - 1)) / count - TabPaddingHorizontal * 2

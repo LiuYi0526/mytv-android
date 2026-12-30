@@ -81,6 +81,36 @@ class MobileChannelBrowseTest {
         SP.clear()
     }
 
+    @Test fun reselectingGroupAfterHorizontalScrollCentersItAgain() {
+        val groups = ChannelGroupList(List(16) {
+            val name = "分组编号$it"
+            ChannelGroup(name, ChannelList(listOf(Channel(name = "频道$it", groupName = name))))
+        })
+        val settings = SettingsViewModel().apply { uiShowChannelLogo = false }
+        compose.setContent {
+            MiuixTheme(colors = lightColorScheme()) {
+                Scaffold {
+                    MobileChannelsTab(
+                        MainUiState.Ready(groups, groups), groups, ChannelList(),
+                        EpgList(), Channel.EMPTY, ChannelFavoriteList(), settings, 0L,
+                        onSelectChannel = {}, onToggleFavorite = {},
+                        onOpenSourceSettings = {}, onReload = {}, sourceRefresh = testRefresh(),
+                    )
+                }
+            }
+        }
+        val row = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange))
+        val chip = compose.onNodeWithText("分组编号7")
+        repeat(2) {
+            row.performScrollToIndex(8)
+            chip.performClick()
+            val bounds = chip.getUnclippedBoundsInRoot()
+            val viewport = row.getUnclippedBoundsInRoot()
+            assertTrue(bounds.left > viewport.left && bounds.right < viewport.right)
+            assertEquals((viewport.left.value + viewport.right.value) / 2, (bounds.left.value + bounds.right.value) / 2, 2f)
+        }
+    }
+
     @After fun cleanup() {
         SP.clear()
         SP.init(context)

@@ -1,5 +1,6 @@
 package top.yogiczy.mytv.tv.ui.mobile
 
+import top.yukonga.miuix.kmp.squircle.squircleClip
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,7 +29,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -221,7 +221,7 @@ internal fun MobileEpgTab(
             }
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(16.dp))
+                    .squircleClip(16.dp)
                     .background(MiuixTheme.colorScheme.surfaceVariant)
                     .clickable { showChannelPicker.value = true }
                     .padding(horizontal = 12.dp, vertical = 7.dp),
@@ -270,7 +270,7 @@ internal fun MobileEpgTab(
             )
             Text(
                 "匹配详情",
-                modifier = Modifier.clip(RoundedCornerShape(14.dp))
+                modifier = Modifier.squircleClip(14.dp)
                     .clickable { showMatch = true }.padding(horizontal = 12.dp, vertical = 10.dp),
                 fontSize = 14.sp,
                 color = MiuixTheme.colorScheme.primary,
@@ -286,8 +286,9 @@ internal fun MobileEpgTab(
             }
         } else {
             LazyColumn(
+                overscrollEffect = null,
                 state = listState,
-                modifier = Modifier.fillMaxSize().mobileScrollBar(listState, bottomContentPadding),
+                modifier = Modifier.fillMaxSize().mobileScrollBar(listState, bottomContentPadding).mobileOverScroll(),
                 contentPadding = PaddingValues(
                     start = 12.dp,
                     top = 8.dp,
@@ -521,7 +522,7 @@ private fun EpgDateTile(
         modifier = Modifier
             .width(tileWidth)
             .heightIn(min = 54.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .squircleClip(12.dp)
             .background(background)
             .selectable(active, onClick = onClick)
             .semantics { contentDescription = "${date.monthValue}月${date.dayOfMonth}日，$dayLabel" }
@@ -651,11 +652,12 @@ internal fun MobileChannelPickerSheet(
         onDismissRequest = { show.value = false },
     ) { headerPadding ->
         LazyColumn(
+            overscrollEffect = null,
             state = listState,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = maxSheetHeight)
-                .mobileSheetScrollBar(listState, headerPadding),
+                .mobileSheetScrollBar(listState, headerPadding).mobileOverScroll(),
             contentPadding = mobileSheetContentPadding(headerPadding),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -667,7 +669,7 @@ internal fun MobileChannelPickerSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .squircleClip(10.dp)
                         .background(
                             if (isCurrent) MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)
                             else MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
@@ -711,9 +713,10 @@ internal fun MobileEpgMatchSheet(
     ) { headerPadding ->
         val details = content()
         LazyColumn(
+            overscrollEffect = null,
             state = matchListState,
             modifier = Modifier.fillMaxWidth().heightIn(max = matchSheetMaxHeight)
-                .mobileSheetScrollBar(matchListState, headerPadding, interactive = false),
+                .mobileSheetScrollBar(matchListState, headerPadding, interactive = false).mobileOverScroll(),
             contentPadding = mobileSheetContentPadding(headerPadding, extraTop = 4.dp) +
                 PaddingValues(horizontal = 16.dp),
         ) {

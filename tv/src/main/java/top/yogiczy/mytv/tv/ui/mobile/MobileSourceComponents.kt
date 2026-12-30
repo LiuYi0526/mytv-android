@@ -1,5 +1,7 @@
 package top.yogiczy.mytv.tv.ui.mobile
 
+import top.yukonga.miuix.kmp.squircle.squircleClip
+import top.yukonga.miuix.kmp.squircle.squircleSurface
 import android.content.ClipData
 import android.content.ClipDescription
 import android.os.Build
@@ -25,18 +27,17 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -86,96 +87,163 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.glass.GlassFloatingToolbar
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yogiczy.mytv.tv.ui.material.CircularProgressIndicator
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.Check
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.overScrollVertical
+import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 @Composable
-internal fun SourcePageHeader(
+internal fun SourcePageScaffold(
     title: String,
+    sortTitle: String,
+    subtitle: String,
+    labels: List<String>,
+    secondary: Boolean,
     sorting: Boolean,
     busy: Boolean,
-    canRefresh: Boolean,
+    count: Int,
     addLabel: String,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onAdd: () -> Unit,
-    showActions: Boolean = true,
+    onSort: () -> Unit,
+    onSelect: (Boolean) -> Unit,
+    content: @Composable (PaddingValues, Modifier) -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().padding(start = 4.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回", tint = colors.onBackground)
+    val scroll = MiuixScrollBehavior()
+    // Record only the list for the header. Sheets use the backdrop of the entire page.
+    val backdrop = if (LocalMobileGlassScene.current != null && isRuntimeShaderSupported()) {
+        rememberLayerBackdrop(backgroundColor = colors.background)
+    } else null
+    val glass = backdrop != null
+    val heading = if (sorting) sortTitle else title
+    val summary = if (sorting) "拖动手柄或点击箭头调整顺序" else subtitle
+    val back: @Composable () -> Unit = {
+        MobileBackButton(onClick = onBack, glassHeader = glass) { scroll.state.collapsedFraction }
+    }
+    val actions: @Composable () -> Unit = {
+        if (!secondary) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (count > 1) {
+                    SourceBarButton(glass, "排序", Icons.Rounded.SwapVert, enabled = !busy, onClick = onSort)
+                }
+                if (busy) {
+                    Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp), color = colors.primary,
+                            trackColor = colors.primary.copy(alpha = 0.2f), strokeWidth = 2.dp,
+                        )
+                    }
+                } else {
+                    SourceBarButton(glass, "刷新全部", Icons.Rounded.Refresh, enabled = count > 0, onClick = onRefresh)
+                }
+                SourceBarButton(glass, addLabel, Icons.Rounded.Add, enabled = !busy, primary = true, onClick = onAdd)
+            }
         }
-        Text(
-            title,
-            modifier = Modifier.weight(1f), fontSize = 21.sp, fontWeight = FontWeight.SemiBold,
-        )
-        if (sorting) {
-            GlassFloatingToolbar(outSidePadding = PaddingValues(0.dp)) {
-                Box(
-                    Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onBack)
-                        .heightIn(min = 44.dp).padding(horizontal = 20.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("完成", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = colors.primary)
+    }
+    val done: @Composable () -> Unit = {
+        SourceBarButton(glass, "完成", Icons.Rounded.Check, primary = true, onClick = onBack)
+    }
+    val filters: @Composable () -> Unit = {
+        if (!sorting) {
+            SourceFilters(labels, secondary, onSelect)
+        }
+    }
+    Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            val styles = MiuixTheme.textStyles
+            val headerStyles = remember(styles.title3) {
+                styles.copy(title3 = styles.title3.copy(fontSize = 18.sp))
+            }
+            MiuixTheme(colors = colors, textStyles = headerStyles) {
+                if (backdrop != null) {
+                    GlassTopAppBar(
+                        title = heading, subtitle = summary,
+                        backdrop = backdrop, progressiveBlur = true,
+                        scrollBehavior = scroll, navigationIcon = back,
+                        actions = { actions() },
+                        showAlternateButtons = sorting,
+                        alternateActions = { done() },
+                        bottomContent = filters,
+                    )
+                } else {
+                    TopAppBar(
+                        title = heading, subtitle = summary, color = colors.background,
+                        scrollBehavior = scroll, navigationIcon = back,
+                        actions = { if (sorting) done() else actions() },
+                        bottomContent = filters,
+                    )
                 }
             }
-        } else if (showActions) {
-            GlassFloatingToolbar(outSidePadding = PaddingValues(0.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onRefresh,
-                        enabled = canRefresh, modifier = Modifier.size(44.dp),
-                    ) {
-                        Icon(Icons.Rounded.Refresh, "刷新全部", tint = if (canRefresh) colors.onSurface else colors.onSurfaceVariantSummary)
-                    }
-                    IconButton(
-                        onClick = onAdd,
-                        enabled = !busy, modifier = Modifier.size(44.dp),
-                    ) {
-                        Icon(Icons.Rounded.Add, addLabel, tint = if (busy) colors.onSurfaceVariantSummary else colors.primary)
-                    }
-                }
-            }
+        },
+    ) { insets ->
+        Box(
+            Modifier.fillMaxSize()
+                .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier),
+        ) {
+            // The bar consumes a downward drag at the start of the list before rebound.
+            val overscroll = if (sorting) Modifier else Modifier
+                .then(if (LocalMobileScrollEndHaptic.current) Modifier.scrollEndHaptic() else Modifier)
+                .overScrollVertical(onOffsetChanged = { scroll.state.overscrollOffset = it })
+            content(insets, overscroll.nestedScroll(scroll.nestedScrollConnection))
         }
     }
 }
 
 @Composable
-internal fun SourceFilters(
-    labels: List<String>,
-    secondary: Boolean,
-    onSelect: (Boolean) -> Unit,
-    sortable: Boolean,
-    onSort: () -> Unit,
+private fun SourceBarButton(
+    glass: Boolean,
+    label: String,
+    icon: ImageVector,
+    enabled: Boolean = true,
+    primary: Boolean = false,
+    onClick: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        val strip = rememberLayerBackdrop()
-        Box(Modifier.weight(1f, fill = false).width(222.dp)) {
-            Box(Modifier.matchParentSize().layerBackdrop(strip).background(colors.background))
-            GlassSegmentedTabRow(
-                tabs = labels,
-                selectedIndex = if (secondary) 1 else 0,
-                onSelect = { onSelect(it == 1) },
-                backdrop = strip, height = 42.dp, shadow = null,
-                selectedContentColor = colors.primary,
-                contentColor = colors.onSurfaceVariantSummary,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        if (!secondary && sortable) {
-            Text("排序", fontSize = 15.sp, color = colors.onSurface,
-                modifier = Modifier.clickable(onClick = onSort).padding(10.dp))
-        }
+    val tint = when {
+        !enabled -> colors.onSurfaceVariantSummary
+        primary -> colors.primary
+        else -> colors.onSurface
+    }
+    val glyph: @Composable () -> Unit = {
+        Icon(icon, label, modifier = Modifier.size(if (glass) 28.dp else 24.dp), tint = tint)
+    }
+    if (glass && enabled) {
+        GlassIconButton(onClick = onClick) { glyph() }
+    } else {
+        IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(44.dp)) { glyph() }
+    }
+}
+
+@Composable
+private fun SourceFilters(labels: List<String>, secondary: Boolean, onSelect: (Boolean) -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    val strip = rememberLayerBackdrop()
+    Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
+        // Clip the visible backing layer as well as the glass track above it.
+        Box(Modifier.matchParentSize().clip(CircleShape).layerBackdrop(strip).background(colors.background))
+        GlassSegmentedTabRow(
+            tabs = labels,
+            selectedIndex = if (secondary) 1 else 0,
+            onSelect = { onSelect(it == 1) },
+            backdrop = strip, height = 42.dp, shadow = null,
+            selectedContentColor = colors.primary,
+            contentColor = colors.onSurfaceVariantSummary,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -188,10 +256,10 @@ internal data class SourceItem<T>(
 )
 
 @Composable
-internal fun sourceListContentPadding(): PaddingValues {
+internal fun sourceListContentPadding(header: PaddingValues = PaddingValues(0.dp)): PaddingValues {
     // Keep the viewport edge-to-edge. Only the end of the list needs to clear the gesture bar.
     val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    return PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = navigation + 24.dp)
+    return PaddingValues(start = 14.dp, end = 14.dp, top = header.calculateTopPadding() + 4.dp, bottom = navigation + 24.dp)
 }
 
 @Composable
@@ -306,7 +374,7 @@ internal fun Modifier.sourceGroupRow(index: Int, count: Int): Modifier {
     val bottom = if (index == count - 1) 20.dp else 0.dp
     val colors = MiuixTheme.colorScheme
     val divider = colors.onSurface.copy(alpha = 0.1f)
-    return fillMaxWidth().clip(RoundedCornerShape(top, top, bottom, bottom))
+    return fillMaxWidth().squircleClip(top, top, bottom, bottom)
         .background(colors.surface)
         .drawBehind {
             if (index > 0) {
@@ -328,7 +396,7 @@ private fun SourceName(source: SourceItem<*>) {
         if (source.badge != null) {
             Text(
                 source.badge, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = colors.primary,
-                modifier = Modifier.background(colors.primary.copy(alpha = 0.12f), RoundedCornerShape(6.dp))
+                modifier = Modifier.squircleSurface(colors.primary.copy(alpha = 0.12f), 6.dp)
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
@@ -336,7 +404,7 @@ private fun SourceName(source: SourceItem<*>) {
             Text(
                 source.secondaryBadge, fontSize = 11.sp, fontWeight = FontWeight.Medium,
                 color = colors.onSurfaceVariantSummary,
-                modifier = Modifier.background(colors.onSurface.copy(alpha = 0.08f), RoundedCornerShape(6.dp))
+                modifier = Modifier.squircleSurface(colors.onSurface.copy(alpha = 0.08f), 6.dp)
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
@@ -565,7 +633,7 @@ internal fun SourceEditorForm(
         Modifier.fillMaxWidth().heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.9f)
             .mobileSheetScroll(rememberScrollState(), headerPadding),
     ) {
-        val group = Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(20.dp))
+        val group = Modifier.fillMaxWidth().squircleSurface(colors.surface, 20.dp)
         Column(group) {
             SourceEditorField(
                 state = editName, label = nameLabel, hint = nameHint,

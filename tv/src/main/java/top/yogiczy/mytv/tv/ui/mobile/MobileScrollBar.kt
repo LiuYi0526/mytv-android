@@ -1,5 +1,8 @@
 package top.yogiczy.mytv.tv.ui.mobile
 
+import androidx.compose.runtime.staticCompositionLocalOf
+import top.yukonga.miuix.kmp.utils.overScrollVertical
+import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,6 +22,14 @@ import top.yukonga.miuix.kmp.basic.rememberScrollBarAdapter
 import top.yukonga.miuix.kmp.basic.verticalScrollBar
 import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+internal val LocalMobileScrollEndHaptic = staticCompositionLocalOf { false }
+
+/** Pair with overscrollEffect = null so only Miuix handles the rebound. */
+@Composable
+internal fun Modifier.mobileOverScroll(): Modifier =
+    then(if (LocalMobileScrollEndHaptic.current) Modifier.scrollEndHaptic() else Modifier)
+        .overScrollVertical()
 
 /** Attach to the viewport, before verticalScroll. Insets exclude overlapping bars from the track. */
 @OptIn(ExperimentalScrollBarApi::class)
@@ -69,11 +80,12 @@ internal fun Modifier.mobileSheetScrollBar(
 @Composable
 internal fun Modifier.mobileSheetScroll(state: ScrollState, headerPadding: PaddingValues): Modifier =
     mobileSheetScrollBar(state, headerPadding, interactive = false)
-        .verticalScroll(state)
+        .mobileOverScroll().verticalScroll(state, overscrollEffect = null)
         .mobileSheetScrollPadding(headerPadding)
 
 @Composable
 internal fun Modifier.mobileReadingScroll(): Modifier {
     val state = rememberScrollState()
-    return mobileScrollBar(state, interactive = false).verticalScroll(state).padding(end = 8.dp)
+    return mobileScrollBar(state, interactive = false)
+        .mobileOverScroll().verticalScroll(state, overscrollEffect = null).padding(end = 8.dp)
 }

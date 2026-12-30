@@ -1,5 +1,9 @@
 package top.yogiczy.mytv.tv.ui.mobile
 
+import top.yukonga.miuix.kmp.squircle.squircleClip
+import top.yukonga.miuix.kmp.basic.CardDefaults
+import top.yukonga.miuix.kmp.squircle.squircleSurface
+import top.yukonga.miuix.kmp.squircle.squircleBorder
 import androidx.compose.animation.animateColorAsState
 
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -37,7 +41,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -58,6 +61,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -236,8 +244,9 @@ internal fun MobileChannelsTab(
     }
     val density = LocalDensity.current
     val showGroups = !searching && filteredChannelGroupList.isNotEmpty()
-    LaunchedEffect(targetChipIndex, showGroups) {
-        if (!showGroups || targetChipIndex < 0) return@LaunchedEffect
+    var reselect by remember { mutableStateOf(0) }
+    LaunchedEffect(targetChipIndex, selectedGroupKey, showGroups, active, reselect) {
+        if (!active || !showGroups || targetChipIndex < 0) return@LaunchedEffect
         val layout = snapshotFlow { groupChipsState.layoutInfo }.first {
             it.totalItemsCount > targetChipIndex && it.visibleItemsInfo.isNotEmpty()
         }
@@ -276,6 +285,8 @@ internal fun MobileChannelsTab(
         if (selectedGroupKey != groupKey) {
             selectedGroupKey = groupKey
             resetPosition()
+        } else {
+            reselect++
         }
         if (MobileRecentGroups.isRealGroup(groupKey)) {
             pendingRecentGroupRecord = groupKey
@@ -367,12 +378,25 @@ internal fun MobileChannelsTab(
             ) {
                 LazyRow(
                     state = groupChipsState,
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                    modifier = Modifier.weight(1f)
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .drawWithCache {
+                            val edge = 10.dp.toPx()
+                            val left = Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), 0f, edge)
+                            val right = Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), size.width - edge, size.width)
+                            val rtl = layoutDirection == LayoutDirection.Rtl
+                            onDrawWithContent {
+                                drawContent()
+                                if (groupChipsState.canScrollBackward) drawRect(if (rtl) right else left, blendMode = BlendMode.DstIn)
+                                if (groupChipsState.canScrollForward) drawRect(if (rtl) left else right, blendMode = BlendMode.DstIn)
+                            }
+                        },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     item(key = GROUP_ALL) {
                         MobileFilterChip(
+                            channelGroup = true,
                             label = "全部",
                             selected = selectedGroupKey == GROUP_ALL,
                             onClick = { selectGroup(GROUP_ALL) },
@@ -381,6 +405,7 @@ internal fun MobileChannelsTab(
                     if (hasRecent) {
                         item(key = GROUP_RECENT) {
                             MobileFilterChip(
+                                channelGroup = true,
                                 label = "最近观看",
                                 selected = selectedGroupKey == GROUP_RECENT,
                                 onClick = { selectGroup(GROUP_RECENT) },
@@ -389,6 +414,7 @@ internal fun MobileChannelsTab(
                     }
                     items(filteredChannelGroupList, key = { "grp-${it.name}" }) { group ->
                         MobileFilterChip(
+                            channelGroup = true,
                             label = group.name,
                             selected = selectedGroupKey == group.name,
                             onClick = { selectGroup(group.name) },
@@ -401,13 +427,7 @@ internal fun MobileChannelsTab(
 
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(MiuixTheme.colorScheme.surfaceVariant)
-                        .border(
-                            width = 0.8.dp,
-                            color = MiuixTheme.colorScheme.outline.copy(alpha = 0.35f),
-                            shape = RoundedCornerShape(18.dp),
-                        )
+                        .channelGroupPill(selected = false)
                         .clickable { showGroupSheet.value = true }
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center,
@@ -418,7 +438,7 @@ internal fun MobileChannelsTab(
                     ) {
                         Text(
                             text = "分组",
-                            fontSize = 12.5.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                             color = MiuixTheme.colorScheme.onSurface,
                         )
@@ -504,9 +524,10 @@ internal fun MobileChannelsTab(
             }
         } else if (viewMode == MobileChannelViewMode.GRID) {
             LazyVerticalGrid(
+                overscrollEffect = null,
                 state = channelGridState,
                 columns = GridCells.Adaptive(minSize = 156.dp),
-                modifier = Modifier.fillMaxSize().mobileScrollBar(channelGridState, bottomContentPadding, topInset),
+                modifier = Modifier.fillMaxSize().mobileScrollBar(channelGridState, bottomContentPadding, topInset).mobileOverScroll(),
                 contentPadding = PaddingValues(
                     start = 12.dp,
                     top = topInset + 4.dp,
@@ -545,8 +566,9 @@ internal fun MobileChannelsTab(
             }
         } else {
             LazyColumn(
+                overscrollEffect = null,
                 state = channelListState,
-                modifier = Modifier.fillMaxSize().mobileScrollBar(channelListState, bottomContentPadding, topInset),
+                modifier = Modifier.fillMaxSize().mobileScrollBar(channelListState, bottomContentPadding, topInset).mobileOverScroll(),
                 contentPadding = PaddingValues(
                     start = 12.dp,
                     top = topInset + 4.dp,
@@ -698,12 +720,13 @@ private fun MobileGroupPickerSheet(
             }
         } else {
             LazyVerticalGrid(
+                overscrollEffect = null,
                 state = gridState,
                 columns = GridCells.Fixed(2),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = maxSheetHeight)
-                    .mobileSheetScrollBar(gridState, headerPadding),
+                    .mobileSheetScrollBar(gridState, headerPadding).mobileOverScroll(),
                 contentPadding = mobileSheetContentPadding(headerPadding),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -733,7 +756,7 @@ private fun MobileGroupPickerSheet(
                                     fontSize = 12.sp,
                                     color = MiuixTheme.colorScheme.primary,
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
+                                        .squircleClip(8.dp)
                                         .clickable(onClick = onClearRecentGroups)
                                         .padding(horizontal = 6.dp, vertical = 2.dp),
                                 )
@@ -815,7 +838,6 @@ internal fun MobileGroupGridCard(
 ) {
     val darkTheme = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val primary = MiuixTheme.colorScheme.primary
-    val shape = RoundedCornerShape(12.dp)
     val bgColor = if (selected) {
         primary.copy(alpha = 0.16f)
     } else if (darkTheme) {
@@ -834,9 +856,8 @@ internal fun MobileGroupGridCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(bgColor)
-            .border(if (selected) 1.2.dp else 0.7.dp, borderColor, shape)
+            .squircleSurface(bgColor, 12.dp)
+            .squircleBorder(if (selected) 1.2.dp else 0.7.dp, borderColor, 12.dp)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
@@ -870,7 +891,7 @@ internal fun MobileViewModeToggle(
     val primary = MiuixTheme.colorScheme.primary
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .squircleClip(14.dp)
             .background(MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f))
             .padding(2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -893,7 +914,7 @@ internal fun MobileViewModeToggle(
             )
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
+                    .squircleClip(12.dp)
                     .background(background)
                     .clickable { if (!selected) onModeChange(itemMode) }
                     .padding(horizontal = 8.dp, vertical = 4.dp),
@@ -954,7 +975,7 @@ internal fun MobileFavoritesTab(
                     )
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
+                            .squircleClip(16.dp)
                             .clickable { confirmClear.value = true }
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1029,9 +1050,10 @@ internal fun MobileFavoritesTab(
 
         if (viewMode == MobileChannelViewMode.GRID) {
             LazyVerticalGrid(
+                overscrollEffect = null,
                 state = gridState,
                 columns = GridCells.Adaptive(minSize = 156.dp),
-                modifier = Modifier.fillMaxSize().mobileScrollBar(gridState, bottomContentPadding),
+                modifier = Modifier.fillMaxSize().mobileScrollBar(gridState, bottomContentPadding).mobileOverScroll(),
                 contentPadding = PaddingValues(
                     start = 12.dp,
                     top = 4.dp,
@@ -1087,8 +1109,9 @@ internal fun MobileFavoritesTab(
             }
         } else {
             LazyColumn(
+                overscrollEffect = null,
                 state = listState,
-                modifier = Modifier.fillMaxSize().mobileScrollBar(listState, bottomContentPadding),
+                modifier = Modifier.fillMaxSize().mobileScrollBar(listState, bottomContentPadding).mobileOverScroll(),
                 contentPadding = PaddingValues(
                     start = 12.dp,
                     top = 6.dp,
@@ -1210,7 +1233,6 @@ internal fun MobileChannelGridCard(
         else -> LogoBackdropPalette.neutralPlaceholderColors(darkTheme)
     }
 
-    val cardShape = RoundedCornerShape(14.dp)
     val stageIsDark = darkTheme || backdrop.isPredominantlyLightLogo
 
     Card(
@@ -1218,7 +1240,7 @@ internal fun MobileChannelGridCard(
             .fillMaxWidth()
             .then(
                 if (isPlaying) {
-                    Modifier.border(1.5.dp, primaryColor, cardShape)
+                    Modifier.squircleBorder(1.5.dp, primaryColor, CardDefaults.CornerRadius)
                 } else {
                     Modifier
                 }
@@ -1290,7 +1312,7 @@ internal fun MobileChannelGridCard(
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .padding(6.dp)
-                            .clip(RoundedCornerShape(6.dp))
+                            .squircleClip(6.dp)
                             .background(primaryColor)
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1478,7 +1500,7 @@ private fun MobileStageOverlayPill(
     }
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(5.dp))
+            .squircleClip(5.dp)
             .background(bg)
             .padding(horizontal = 5.dp, vertical = 1.5.dp),
     ) {
@@ -1665,7 +1687,7 @@ internal fun MobileChannelLogo(
 
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
+            .squircleClip(8.dp)
             .background(boxBg)
             .padding(horizontal = 4.dp, vertical = 3.dp),
         contentAlignment = Alignment.Center,
@@ -1726,26 +1748,35 @@ private fun MobileLogoFallbackText(name: String) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
+private fun Modifier.channelGroupPill(selected: Boolean): Modifier {
+    val colors = MiuixTheme.colorScheme
+    val shape = heightIn(min = 32.dp).clip(CircleShape)
+    return if (selected) shape.background(colors.primary)
+    else shape.background(colors.onSurface.copy(alpha = 0.09f))
+        .border(0.8.dp, colors.onSurface.copy(alpha = 0.12f), CircleShape)
+}
+
+@Composable
 internal fun MobileFilterChip(
+    channelGroup: Boolean = false,
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
 ) {
-    val bgColor = if (selected) {
-        MiuixTheme.colorScheme.primary
-    } else {
-        MiuixTheme.colorScheme.surfaceVariant
+    val colors = MiuixTheme.colorScheme
+    val textColor = when {
+        selected -> Color.White
+        channelGroup -> colors.onSurfaceVariantSummary
+        else -> colors.onSurface
     }
-    val textColor = if (selected) {
-        Color.White
+    val chip = if (channelGroup) {
+        Modifier.channelGroupPill(selected)
     } else {
-        MiuixTheme.colorScheme.onSurface
+        Modifier.squircleClip(18.dp).background(if (selected) colors.primary else colors.surfaceVariant)
     }
     Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(bgColor)
+        modifier = chip
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
@@ -1780,7 +1811,7 @@ internal fun MobileMiniBadge(
     }
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(5.dp))
+            .squircleClip(5.dp)
             .background(bg)
             .padding(horizontal = 5.dp, vertical = 1.5.dp),
     ) {

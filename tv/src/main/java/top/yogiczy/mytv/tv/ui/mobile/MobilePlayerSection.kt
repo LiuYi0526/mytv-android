@@ -1,5 +1,6 @@
 package top.yogiczy.mytv.tv.ui.mobile
 
+import top.yukonga.miuix.kmp.squircle.squircleClip
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -39,13 +40,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.MotionPhoto
 import top.yukonga.miuix.kmp.icon.symbol.ScreenCapture
 import top.yukonga.miuix.kmp.symbol.toImageVector
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.BrightnessHigh
@@ -753,13 +752,7 @@ private fun MobilePlayerTouchOverlay(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (isFullscreen) {
-                        IconButton(onClick = onExitFullscreen) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "退出全屏",
-                                tint = Color.White,
-                            )
-                        }
+                        MobileBackButton(onClick = onExitFullscreen, label = "退出全屏", tint = Color.White)
                     }
 
                     Text(
@@ -1122,7 +1115,7 @@ private fun PlayerGestureHudCard(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
+            .squircleClip(16.dp)
             .background(Color.Black.copy(alpha = 0.76f))
             .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1238,7 +1231,7 @@ private fun PlayerPillTag(
     onClick: (() -> Unit)? = null,
 ) {
     val modifier = Modifier
-        .clip(RoundedCornerShape(12.dp))
+        .squircleClip(12.dp)
         .background(
             if (accent) MiuixTheme.colorScheme.primary.copy(alpha = 0.9f)
             else Color.White.copy(alpha = 0.2f),
@@ -1306,12 +1299,13 @@ internal fun MobilePlaybackLines(
     val records by LinePlaybackCache.shared.records.collectAsState()
     var detailsIndex by remember(channel.lineList, source) { mutableIntStateOf(-1) }
     LazyColumn(
+        overscrollEffect = null,
         state = state,
         modifier = modifier.fillMaxWidth().mobileScrollBar(
             state = state,
             topInset = contentPadding.calculateTopPadding(),
             bottomInset = contentPadding.calculateBottomPadding(),
-        ),
+        ).mobileOverScroll(),
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {

@@ -8,7 +8,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -54,6 +53,8 @@ import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.NavigationItem
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.graphics.luminance
 import kotlin.math.roundToInt
 
 private val OuterCapsuleShape = RoundedCornerShape(percent = 50)
@@ -63,20 +64,21 @@ private val InnerPillShape = RoundedCornerShape(percent = 50)
 internal fun MobileGlassNavigationBar(
     items: List<NavigationItem>,
     selected: Int,
-    backdropLayer: GraphicsLayer,
+    backdropLayer: GraphicsLayer?,
+    blurEnabled: Boolean,
     backdropOriginInRoot: Offset,
     onClick: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (items.isEmpty()) return
 
-    val darkTheme = isSystemInDarkTheme()
+    val darkTheme = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val density = LocalDensity.current
     var barOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     var barWidthPx by remember { mutableStateOf(0) }
     var barHeightPx by remember { mutableStateOf(0) }
 
-    val supportsRealtimeBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val supportsRealtimeBlur = blurEnabled && backdropLayer != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val blurRadiusPx = with(density) { 26.dp.toPx() }
     val blurOverscanDp = 32.dp
     val blurOverscanPx = with(density) { blurOverscanDp.toPx() }
@@ -92,8 +94,8 @@ internal fun MobileGlassNavigationBar(
 
     val glassOverlayBrush = remember(darkTheme, supportsRealtimeBlur) {
         if (darkTheme) {
-            val topAlpha = if (supportsRealtimeBlur) 0.56f else 0.88f
-            val bottomAlpha = if (supportsRealtimeBlur) 0.66f else 0.92f
+            val topAlpha = if (supportsRealtimeBlur) 0.56f else 1f
+            val bottomAlpha = if (supportsRealtimeBlur) 0.66f else 1f
             Brush.verticalGradient(
                 listOf(
                     Color(0xFF2A2D35).copy(alpha = topAlpha),
@@ -101,8 +103,8 @@ internal fun MobileGlassNavigationBar(
                 ),
             )
         } else {
-            val topAlpha = if (supportsRealtimeBlur) 0.66f else 0.90f
-            val bottomAlpha = if (supportsRealtimeBlur) 0.76f else 0.94f
+            val topAlpha = if (supportsRealtimeBlur) 0.66f else 1f
+            val bottomAlpha = if (supportsRealtimeBlur) 0.76f else 1f
             Brush.verticalGradient(
                 listOf(
                     Color(0xFFFFFFFF).copy(alpha = topAlpha),
