@@ -488,9 +488,14 @@ fun MobileApp(
                                 }
                             }
 
-                            fun openPlayer(channel: Channel, programme: EpgProgramme? = null) {
+                            fun openPlayer(channel: Channel, programme: EpgProgramme? = null, lineIdx: Int? = null) {
                                 if (channel.lineList.isEmpty()) return
-                                mainContentState.changeCurrentChannel(channel, playbackEpgProgramme = programme, forceReload = true)
+                                mainContentState.changeCurrentChannel(
+                                    channel,
+                                    lineIdx = lineIdx,
+                                    playbackEpgProgramme = programme,
+                                    forceReload = true,
+                                )
                                 playerOpen = true
                             }
 
@@ -512,6 +517,16 @@ fun MobileApp(
                                 mainContentState.stopPlayback()
                                 playerOpen = false
                                 onFullscreenChange(false)
+                            }
+
+                            fun selectLive(channel: Channel) {
+                                openPlayer(channel)
+                            }
+                            fun selectLiveLine(channel: Channel, lineIdx: Int) {
+                                openPlayer(channel, lineIdx = lineIdx)
+                            }
+                            fun selectCatchup(channel: Channel, prog: EpgProgramme) {
+                                openPlayer(channel, prog)
                             }
 
                             val playerBackPreview = rememberMobileBackPreview(
@@ -717,7 +732,11 @@ fun MobileApp(
                                                                         settingsViewModel = settingsViewModel,
                                                                         nowMillis = browseNowMillis,
                                                                         bottomContentPadding = bottomFloatingBarPadding,
-                                                                        onSelectChannel = { ch -> openPlayer(ch) },
+                                                                        onSelectChannel = ::selectLive,
+                                                                        onSelectChannelLine = ::selectLiveLine,
+                                                                        onPlayCatchup = ::selectCatchup,
+                                                                        onToggleReserve = mainContentState::reverseEpgProgrammeOrNot,
+                                                                        preferredLine = mainContentState::preferredLine,
                                                                         onToggleFavorite = ::toggleFavorite,
                                                                         onOpenSourceSettings = { sourcesOpen = true },
                                                                         sourceRefresh = sourceRefresh,
@@ -734,7 +753,11 @@ fun MobileApp(
                                                                         settingsViewModel = settingsViewModel,
                                                                         nowMillis = browseNowMillis,
                                                                         bottomContentPadding = bottomFloatingBarPadding,
-                                                                        onSelectChannel = { ch -> openPlayer(ch) },
+                                                                        onSelectChannel = ::selectLive,
+                                                                        onSelectChannelLine = ::selectLiveLine,
+                                                                        onPlayCatchup = ::selectCatchup,
+                                                                        onToggleReserve = mainContentState::reverseEpgProgrammeOrNot,
+                                                                        preferredLine = mainContentState::preferredLine,
                                                                         onToggleFavorite = ::toggleFavorite,
                                                                         onClearFavorites = {
                                                                             settingsViewModel.iptvChannelFavoriteList = ChannelFavoriteList()
@@ -753,11 +776,9 @@ fun MobileApp(
                                                                         nowMillis = browseNowMillis,
                                                                         bottomContentPadding = bottomFloatingBarPadding,
                                                                         onPlayLiveChannel = { ch ->
-                                                                            openPlayer(ch)
+                                                                            selectLive(ch)
                                                                         },
-                                                                        onPlayCatchup = { ch, prog ->
-                                                                            openPlayer(ch, prog)
-                                                                        },
+                                                                        onPlayCatchup = ::selectCatchup,
                                                                         onToggleReserve = { ch, prog ->
                                                                             mainContentState.reverseEpgProgrammeOrNot(ch, prog)
                                                                         },
@@ -879,6 +900,7 @@ fun MobileApp(
                                             inPictureInPicture = inPictureInPicture,
                                             nowMillis = playbackNowMillis,
                                             onToggleFavorite = { toggleFavorite(mainContentState.currentChannel) },
+                                            onToggleChannelFavorite = ::toggleFavorite,
                                             onToggleFullscreen = onFullscreenChange,
                                             onToggleScreenLock = {
                                                 isPlayerScreenLocked = !isPlayerScreenLocked

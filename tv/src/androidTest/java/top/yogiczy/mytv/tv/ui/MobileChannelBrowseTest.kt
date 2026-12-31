@@ -286,8 +286,14 @@ class MobileChannelBrowseTest {
 
     private fun verifyDetails(mode: MobileChannelViewMode) {
         val now = System.currentTimeMillis()
-        val channel = Channel(name = "测试新闻", index = 3, groupName = "本地", epgId = "local",
-            lineList = ChannelLineList(listOf(ChannelLine("https://example.invalid/live.m3u8", name = "高清主线"))))
+        val channel = Channel(
+            name = "测试新闻",
+            index = 3,
+            groupName = "本地",
+            epgId = "local",
+            logo = "https://example.invalid/logo/news.png",
+            lineList = ChannelLineList(listOf(ChannelLine("https://example.invalid/live.m3u8", name = "高清主线"))),
+        )
         val groups = ChannelGroupList(listOf(ChannelGroup("本地", ChannelList(listOf(channel)))))
         val guide = EpgList(listOf(Epg(channelId = "local", channelList = listOf("测试新闻"),
             programmeList = EpgProgrammeList(listOf(
@@ -314,10 +320,15 @@ class MobileChannelBrowseTest {
         compose.onNodeWithText(channel.name).performTouchInput { longClick() }
         compose.onNodeWithText("频道详情").assertIsDisplayed()
         compose.onNodeWithText("04 · 示例订阅 · 本地").assertIsDisplayed()
+        compose.onNodeWithText("https://example.invalid/logo/news.png").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("查看节目单").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("天气看点").assertIsDisplayed()
         compose.runOnIdle { assertTrue(selections.isEmpty()) }
         if (mode == MobileChannelViewMode.LIST) {
-            compose.onNodeWithText("观看直播").performClick()
+            compose.onNodeWithText("天气看点").performClick()
+            compose.onNodeWithText("测试新闻 · 节目单").assertIsDisplayed()
+            compose.onNodeWithText("匹配详情").assertIsDisplayed()
+            compose.onNodeWithText("直播中").performClick()
             compose.runOnIdle { assertEquals(listOf(channel), selections) }
         } else {
             val line = compose.onNodeWithText("高清主线").performScrollTo()

@@ -105,6 +105,7 @@ internal fun MobilePlaybackScreen(
     inPictureInPicture: Boolean,
     nowMillis: Long,
     onToggleFavorite: () -> Unit,
+    onToggleChannelFavorite: ((Channel) -> Unit)? = null,
     onToggleFullscreen: (Boolean) -> Unit,
     onToggleScreenLock: () -> Unit,
     onBack: () -> Unit,
@@ -399,7 +400,10 @@ internal fun MobilePlaybackScreen(
 
         if (!inPictureInPicture) {
             MobileChannelDetailsSheet(
-                details, settingsViewModel, epgList, nowMillis,
+                target = details,
+                settings = settingsViewModel,
+                epgList = epgList,
+                nowMillis = nowMillis,
                 onPlay = { entry ->
                     if (entry == channel) {
                         mainContentState.changeCurrentChannel(entry, lineIndex, forceReload = mainContentState.playbackStatus != null)
@@ -407,6 +411,24 @@ internal fun MobilePlaybackScreen(
                         mainContentState.changeCurrentChannel(entry)
                     }
                 },
+                onPlayLine = { entry, selectedLineIdx ->
+                    mainContentState.changeCurrentChannel(
+                        entry,
+                        lineIdx = selectedLineIdx,
+                        forceReload = entry == channel && mainContentState.playbackStatus != null,
+                    )
+                },
+                onPlayCatchup = { entry, prog ->
+                    val targetLineIdx = if (entry == channel) lineIndex else null
+                    mainContentState.changeCurrentChannel(entry, lineIdx = targetLineIdx, playbackEpgProgramme = prog)
+                },
+                onToggleReserve = mainContentState::reverseEpgProgrammeOrNot,
+                onToggleFavorite = onToggleChannelFavorite,
+                currentChannel = channel,
+                currentPlaybackProgramme = mainContentState.currentPlaybackEpgProgramme,
+                preferredLine = mainContentState::preferredLine,
+                playerLineIndex = lineIndex,
+                playerLine = mainContentState.currentPlaybackLine,
                 onDismiss = { details = null },
             )
             MobilePlaybackInfoSheet(

@@ -72,6 +72,8 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.time.Instant
 import java.time.LocalDate
@@ -114,14 +116,6 @@ internal fun MobileEpgTab(
     }
 
     val showChannelPicker = remember { mutableStateOf(false) }
-    val haptics = LocalMobileHaptics.current
-    fun toggleReserve(programme: EpgProgramme) {
-        onToggleReserve(selectedChannel, programme)
-        haptics.tick()
-    }
-    var detailProgramme by remember { mutableStateOf<EpgProgramme?>(null) }
-    val showDetailSheet = remember { mutableStateOf(false) }
-    var showMatch by remember(selectedChannel) { mutableStateOf(false) }
 
     if (selectedChannel == Channel.EMPTY) {
         Box(
@@ -132,58 +126,6 @@ internal fun MobileEpgTab(
         }
         return
     }
-
-    val zoneId = remember { ZoneId.systemDefault() }
-    val today = remember(nowMillis / 60_000L, zoneId) {
-        Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()
-    }
-    val guide = remember(epgList, selectedChannel, nowMillis / 60_000L) {
-        epgList.displayGuide(selectedChannel, nowMillis)
-    }
-    val programmesByDate = remember(guide, zoneId) {
-        guide.programmeList.groupBy { prog ->
-            Instant.ofEpochMilli(prog.startAt).atZone(zoneId).toLocalDate()
-        }.toSortedMap()
-    }
-    val availableDates = remember(programmesByDate) { programmesByDate.keys.toList() }
-    val playbackDate = if (playerLineIndex != null && currentPlaybackProgramme != null) {
-        Instant.ofEpochMilli(currentPlaybackProgramme.startAt).atZone(zoneId).toLocalDate()
-    } else today
-    var selectedDateEpochDay by rememberSaveable(selectedChannel.name, playbackDate) {
-        mutableStateOf(playbackDate.toEpochDay())
-    }
-    val selectedDate = remember(availableDates, selectedDateEpochDay, today) {
-        val target = LocalDate.ofEpochDay(selectedDateEpochDay)
-        when {
-            target in availableDates -> target
-            today in availableDates -> today
-            else -> availableDates.lastOrNull() ?: today
-        }
-    }
-
-    val dayProgrammes = programmesByDate[selectedDate].orEmpty()
-    val listState = rememberLazyListState()
-
-    LaunchedEffect(selectedChannel.name, selectedDate, dayProgrammes.isNotEmpty()) {
-        val activeIndex = dayProgrammes.indexOfFirst { prog ->
-            val isReplaying = selectedChannel == currentChannel &&
-                currentPlaybackProgramme != null &&
-                currentPlaybackProgramme.startAt == prog.startAt &&
-                currentPlaybackProgramme.endAt == prog.endAt
-            if (playerLineIndex != null && currentPlaybackProgramme != null) isReplaying
-            else isReplaying || (nowMillis >= prog.startAt && nowMillis < prog.endAt)
-        }
-        if (activeIndex >= 0) {
-            listState.scrollToItem((activeIndex - 2).coerceAtLeast(0))
-        } else {
-            listState.scrollToItem(0)
-        }
-    }
-
-    val activeLine = if (playerLineIndex == null) preferredLine(selectedChannel)
-        else playerLine ?: selectedChannel.lineList.getOrNull(playerLineIndex)
-    fun archive(prog: EpgProgramme) = if (prog.endAt > nowMillis) Availability.NONE
-        else ChannelPlayback.availability(activeLine, prog.startAt, prog.endAt, nowMillis)
 
     Column(modifier = Modifier.fillMaxSize()) {
         if (playerLineIndex == null) Row(
@@ -247,6 +189,117 @@ internal fun MobileEpgTab(
             }
         }
 
+        MobileProgrammeSchedule(
+            selectedChannel = selectedChannel,
+            currentChannel = currentChannel,
+            currentPlaybackProgramme = currentPlaybackProgramme,
+            epgList = epgList,
+            reserveList = reserveList,
+            settingsViewModel = settingsViewModel,
+            nowMillis = nowMillis,
+            bottomContentPadding = bottomContentPadding,
+            playerLineIndex = playerLineIndex,
+            playerLine = playerLine,
+            preferredLine = preferredLine,
+            onPlayLiveChannel = onPlayLiveChannel,
+            onPlayCatchup = onPlayCatchup,
+            onToggleReserve = onToggleReserve,
+        )
+    }
+
+    MobileChannelPickerSheet(
+        show = showChannelPicker,
+        allChannels = allChannels,
+        selectedChannel = selectedChannel,
+        onSelect = { picked ->
+            manualChannel = if (picked == currentChannel) null else picked
+            showChannelPicker.value = false
+        },
+    )
+}
+
+@Composable
+private fun MobileProgrammeSchedule(
+    selectedChannel: Channel,
+    currentChannel: Channel,
+    currentPlaybackProgramme: EpgProgramme?,
+    epgList: EpgList,
+    reserveList: EpgProgrammeReserveList,
+    settingsViewModel: SettingsViewModel,
+    nowMillis: Long,
+    bottomContentPadding: Dp = 0.dp,
+    playerLineIndex: Int? = null,
+    playerLine: ChannelLine? = null,
+    preferredLine: (Channel) -> ChannelLine? = { it.lineList.firstOrNull() },
+    onPlayLiveChannel: (Channel) -> Unit,
+    onPlayCatchup: ((Channel, EpgProgramme) -> Unit)?,
+    onToggleReserve: ((Channel, EpgProgramme) -> Unit)?,
+    anchorProgramme: EpgProgramme? = null,
+    inSheet: Boolean = false,
+) {
+    val compact = inSheet || playerLineIndex != null
+    val haptics = LocalMobileHaptics.current
+    fun toggleReserve(programme: EpgProgramme) {
+        val toggle = onToggleReserve ?: return
+        toggle(selectedChannel, programme)
+        haptics.tick()
+    }
+    var detailProgramme by remember { mutableStateOf<EpgProgramme?>(null) }
+    val showDetailSheet = remember { mutableStateOf(false) }
+    var showMatch by remember(selectedChannel) { mutableStateOf(false) }
+    val zoneId = remember { ZoneId.systemDefault() }
+    val today = remember(nowMillis / 60_000L, zoneId) {
+        Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()
+    }
+    val guide = remember(epgList, selectedChannel, nowMillis / 60_000L) {
+        epgList.displayGuide(selectedChannel, nowMillis)
+    }
+    val programmesByDate = remember(guide, zoneId) {
+        guide.programmeList.groupBy { prog ->
+            Instant.ofEpochMilli(prog.startAt).atZone(zoneId).toLocalDate()
+        }.toSortedMap()
+    }
+    val availableDates = remember(programmesByDate) { programmesByDate.keys.toList() }
+    val initialProgramme = if (inSheet) anchorProgramme else currentPlaybackProgramme.takeIf { playerLineIndex != null }
+    val playbackDate = if (initialProgramme != null) {
+        Instant.ofEpochMilli(initialProgramme.startAt).atZone(zoneId).toLocalDate()
+    } else today
+    var selectedDateEpochDay by rememberSaveable(selectedChannel, playbackDate) {
+        mutableStateOf(playbackDate.toEpochDay())
+    }
+    val selectedDate = remember(availableDates, selectedDateEpochDay, today) {
+        val target = LocalDate.ofEpochDay(selectedDateEpochDay)
+        when {
+            target in availableDates -> target
+            today in availableDates -> today
+            else -> availableDates.lastOrNull() ?: today
+        }
+    }
+
+    val dayProgrammes = programmesByDate[selectedDate].orEmpty()
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(selectedChannel, selectedDate, dayProgrammes.isNotEmpty(), initialProgramme) {
+        val activeIndex = dayProgrammes.indexOfFirst { prog ->
+            when {
+                initialProgramme != null && selectedDate == playbackDate ->
+                    prog.startAt == initialProgramme.startAt && prog.endAt == initialProgramme.endAt
+                !compact && selectedChannel == currentChannel && currentPlaybackProgramme != null &&
+                    currentPlaybackProgramme.startAt == prog.startAt && currentPlaybackProgramme.endAt == prog.endAt -> true
+                else -> nowMillis in prog.startAt until prog.endAt
+            }
+        }
+        listState.scrollToItem((activeIndex - 2).coerceAtLeast(0))
+    }
+
+    val activeLine = if (playerLineIndex == null) preferredLine(selectedChannel)
+        else playerLine ?: selectedChannel.lineList.getOrNull(playerLineIndex)
+    fun archive(prog: EpgProgramme): Availability {
+        if (onPlayCatchup == null || prog.endAt > nowMillis) return Availability.NONE
+        return ChannelPlayback.availability(activeLine, prog.startAt, prog.endAt, nowMillis)
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
         if (availableDates.isNotEmpty()) {
             key(selectedChannel.name) {
                 MobileEpgDateRow(availableDates, selectedDate, today) { date ->
@@ -313,23 +366,23 @@ internal fun MobileEpgTab(
                         currentPlaybackProgramme.endAt == prog.endAt
                     val availability = archive(prog)
                     val canCatchup = availability != Availability.NONE
-                    val isFuture = prog.startAt > nowMillis && prog.title != EpgDisplaySchedule.UNKNOWN_TITLE
+                    val isFuture = onToggleReserve != null && prog.startAt > nowMillis && prog.title != EpgDisplaySchedule.UNKNOWN_TITLE
                     val isReserved = isFuture && reserveList.any { it.test(selectedChannel, prog) }
 
                     MobileProgrammeRow(
                         programme = prog,
-                        timeLabel = if (playerLineIndex != null) formatProgrammeTime(prog.startAt, zoneId)
+                        timeLabel = if (compact) formatProgrammeTime(prog.startAt, zoneId)
                         else formatTimeRange(prog, zoneId),
                         isLiveNow = isLiveNow,
                         isReplayingThis = isReplayingThis,
                         availability = availability,
                         isFuture = isFuture,
                         isReserved = isReserved,
-                        showDetailsIcon = playerLineIndex == null,
+                        showDetailsIcon = !compact,
                         onClick = {
                             when {
                                 isLiveNow -> onPlayLiveChannel(selectedChannel)
-                                canCatchup -> onPlayCatchup(selectedChannel, prog)
+                                canCatchup -> onPlayCatchup?.invoke(selectedChannel, prog)
                                 isFuture -> toggleReserve(prog)
                                 prog.description?.isNotBlank() == true -> {
                                     detailProgramme = prog
@@ -354,16 +407,6 @@ internal fun MobileEpgTab(
         }
     }
 
-    MobileChannelPickerSheet(
-        show = showChannelPicker,
-        allChannels = allChannels,
-        selectedChannel = selectedChannel,
-        onSelect = { picked ->
-            manualChannel = if (picked == currentChannel) null else picked
-            showChannelPicker.value = false
-        },
-    )
-
     val detailScrollState = rememberScrollState()
     MobileGlassBottomSheet(
         show = showDetailSheet.value,
@@ -376,7 +419,7 @@ internal fun MobileEpgTab(
             val isLiveNow = nowMillis >= prog.startAt && nowMillis < prog.endAt
             val availability = archive(prog)
             val canCatchup = availability != Availability.NONE
-            val isFuture = prog.startAt > nowMillis && prog.title != EpgDisplaySchedule.UNKNOWN_TITLE
+            val isFuture = onToggleReserve != null && prog.startAt > nowMillis && prog.title != EpgDisplaySchedule.UNKNOWN_TITLE
             val isReserved = isFuture && reserveList.any { it.test(selectedChannel, prog) }
 
             val primaryActionLabel = when {
@@ -396,7 +439,7 @@ internal fun MobileEpgTab(
                 canCatchup -> {
                     {
                         showDetailSheet.value = false
-                        onPlayCatchup(selectedChannel, prog)
+                        onPlayCatchup?.invoke(selectedChannel, prog)
                     }
                 }
                 isFuture -> {
@@ -556,13 +599,7 @@ private fun MobileProgrammeRow(
     val primaryColor = MiuixTheme.colorScheme.primary
     val highlighted = isLiveNow || isReplayingThis
     val hasDescription = !programme.description.isNullOrBlank()
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-        onClick = onClick,
-        onLongPress = onShowDetail,
-    ) {
+    val body: @Composable () -> Unit = {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -623,6 +660,15 @@ private fun MobileProgrammeRow(
                 )
             }
         }
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        onClick = onClick,
+        onLongPress = onShowDetail,
+    ) {
+        body()
     }
 }
 
@@ -746,6 +792,57 @@ internal fun MobileEpgMatchSheet(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun MobileChannelScheduleSheet(
+    show: Boolean,
+    channel: Channel,
+    anchorProgramme: EpgProgramme?,
+    epgList: EpgList,
+    reserveList: EpgProgrammeReserveList,
+    settingsViewModel: SettingsViewModel,
+    nowMillis: Long,
+    currentChannel: Channel = Channel.EMPTY,
+    currentPlaybackProgramme: EpgProgramme? = null,
+    preferredLine: (Channel) -> ChannelLine? = { it.lineList.firstOrNull() },
+    playerLineIndex: Int? = null,
+    playerLine: ChannelLine? = null,
+    onPlayLive: (Channel) -> Unit,
+    onPlayCatchup: ((Channel, EpgProgramme) -> Unit)? = null,
+    onToggleReserve: ((Channel, EpgProgramme) -> Unit)? = null,
+    onDismiss: () -> Unit,
+) {
+    MobileGlassBottomSheet(
+        show = show,
+        title = if (channel.name.isNotBlank()) "${channel.name} · 节目单" else "节目单",
+        onDismissRequest = onDismiss,
+    ) { padding ->
+        Box(
+            Modifier.fillMaxWidth()
+                .heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.78f)
+                .padding(top = padding.calculateTopPadding()),
+        ) {
+            MobileProgrammeSchedule(
+                selectedChannel = channel,
+                currentChannel = currentChannel,
+                currentPlaybackProgramme = currentPlaybackProgramme,
+                epgList = epgList,
+                reserveList = reserveList,
+                settingsViewModel = settingsViewModel,
+                nowMillis = nowMillis,
+                bottomContentPadding = mobileSheetContentPadding(padding, extraBottom = 0.dp).calculateBottomPadding(),
+                playerLineIndex = playerLineIndex,
+                playerLine = playerLine,
+                preferredLine = preferredLine,
+                onPlayLiveChannel = onPlayLive,
+                onPlayCatchup = onPlayCatchup,
+                onToggleReserve = onToggleReserve,
+                anchorProgramme = anchorProgramme,
+                inSheet = true,
+            )
         }
     }
 }

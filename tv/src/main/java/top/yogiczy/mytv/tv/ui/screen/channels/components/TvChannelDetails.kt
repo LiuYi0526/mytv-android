@@ -19,6 +19,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
@@ -41,6 +42,7 @@ import top.yogiczy.mytv.tv.ui.material.SimplePopup
 import top.yogiczy.mytv.tv.ui.screen.settings.settingsVM
 import top.yogiczy.mytv.tv.ui.screensold.channelline.LinePlaybackCache
 import top.yogiczy.mytv.tv.ui.screensold.channelline.components.LineDetailsDrawer
+import top.yogiczy.mytv.tv.ui.screensold.channelline.copyPlaybackAddress
 import top.yogiczy.mytv.tv.ui.screensold.channelline.lineCacheKey
 import top.yogiczy.mytv.tv.ui.screensold.channelline.lineDetails
 import top.yogiczy.mytv.tv.ui.screensold.channelline.withCachedDvr
@@ -156,10 +158,16 @@ private fun ChannelDetailsPopup(
         val live = programmes?.let { EpgDisplaySchedule.recent(it, now).now }
             ?.takeUnless { EpgDisplaySchedule.isPlaceholderTitle(it.title) }
         val next = programmes?.firstOrNull { it.startAt > now && !EpgDisplaySchedule.isPlaceholderTitle(it.title) }
+        val context = LocalContext.current
         val focus = remember { FocusRequester() }
         val colors = MaterialTheme.colorScheme
         val type = MaterialTheme.typography
         val muted = colors.onSurface.copy(alpha = .7f)
+        val rawLogo = channel.logo?.trim()?.takeIf(String::isNotEmpty)
+        val resolvedLogo = remember(channel, settings.iptvChannelLogoOverride, settings.iptvChannelLogoProvider) {
+            if (!settings.iptvChannelLogoOverride || channel.epgName.isBlank()) null
+            else channel.resolveLogo(true, settings.iptvChannelLogoProvider)?.trim()?.takeIf(String::isNotEmpty)
+        }
         val subtitle = listOfNotNull(
             channel.no.takeIf { channel.index >= 0 }, sourceName.takeIf(String::isNotBlank),
             (saved?.groupName?.ifBlank { null } ?: channel.groupName).takeIf(String::isNotBlank),
@@ -223,6 +231,28 @@ private fun ChannelDetailsPopup(
                         modifier = if (lastLine == index) Modifier.focusRequester(focus) else Modifier,
                         onClick = { lastLine = index; selected = index })
                 }
+                item("logo-header") {
+                    Text("台标信息", color = muted, style = type.labelMedium,
+                        modifier = Modifier.padding(start = 12.dp, top = 8.dp))
+                }
+                item("tvg-logo") {
+                    DetailRow(
+                        title = if (rawLogo != null) "tvg-logo · 确认复制" else "tvg-logo",
+                        subtitle = rawLogo ?: "未设置",
+                        onClick = rawLogo?.let { url -> { copyPlaybackAddress(context, "tvg-logo", url) } },
+                        showChevron = false,
+                    )
+                }
+                if (resolvedLogo != null && resolvedLogo != rawLogo) {
+                    item("resolved-logo") {
+                        DetailRow(
+                            title = "生效台标 · 确认复制",
+                            subtitle = resolvedLogo,
+                            onClick = { copyPlaybackAddress(context, "生效台标", resolvedLogo) },
+                            showChevron = false,
+                        )
+                    }
+                }
             }
             LaunchedEffect(Unit) { focus.saveRequestFocus() }
         }
@@ -247,13 +277,17 @@ private fun DetailRow(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     expanded: Boolean = false,
+    showChevron: Boolean = onClick != null,
     extra: @Composable () -> Unit = {},
 ) {
     var focused by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val text = if (focused) colors.surface else colors.onSurface
     Row(modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
-        .handleKeyEvents(onSelect = onClick).focusable()
+        .handleKeyEvents(
+            onSelect = onClick,
+            onLongSelect = if (!showChevron) onClick else null,
+        ).focusable()
         .background(if (focused) colors.onSurface else colors.onSurface.copy(alpha = .08f), MaterialTheme.shapes.small)
         .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -263,7 +297,7 @@ private fun DetailRow(
                 if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = text.copy(alpha = .78f))
                 extra()
             }
-            if (onClick != null) Icon(Icons.Default.ChevronRight, null,
+            if (showChevron) Icon(Icons.Default.ChevronRight, null,
                 modifier = Modifier.size(18.dp).rotate(if (expanded) 90f else 0f))
         }
     }

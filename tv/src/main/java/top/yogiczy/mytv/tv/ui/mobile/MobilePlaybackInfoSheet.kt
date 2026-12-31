@@ -37,6 +37,8 @@ import top.yogiczy.mytv.tv.ui.screensold.videoplayer.components.playbackMetadata
 import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.playbackLabels
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -116,6 +118,8 @@ internal fun MobileLineDetailsSheet(
     revealed: Boolean,
     onToggle: () -> Unit,
     onDismiss: () -> Unit,
+    playActionLabel: String? = null,
+    onPlayLine: (() -> Unit)? = null,
 ) {
     val scroll = rememberScrollState()
     androidx.compose.runtime.LaunchedEffect(groups.isNotEmpty()) {
@@ -134,6 +138,19 @@ internal fun MobileLineDetailsSheet(
                 .mobileSheetScroll(scroll, headerPadding),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            if (playActionLabel != null && onPlayLine != null) {
+                GlassDialogButton(
+                    onClick = onPlayLine,
+                    modifier = Modifier.fillMaxWidth(),
+                    role = GlassDialogButtonRole.Primary,
+                ) {
+                    Text(
+                        text = playActionLabel,
+                        style = MiuixTheme.textStyles.button,
+                        maxLines = 1,
+                    )
+                }
+            }
             groups.forEach { group ->
                 PlaybackInfoGroup(group.title, group.rows, group.addresses)
                 if (group.rows.any { top.yogiczy.mytv.tv.ui.screensold.channelline.isRedactedLineSecret(it.first) }) {

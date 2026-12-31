@@ -145,13 +145,14 @@ internal fun MobileGlassBottomSheet(
     title: String,
     onDismissRequest: () -> Unit,
     progressiveBlur: Boolean = true,
-    headerBottomContent: @Composable () -> Unit = {},
+    headerBottomContent: (@Composable () -> Unit)? = null,
     scrollOffset: (() -> Float)? = null,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val available = LocalPlaybackSheetHeight.current
     val limit = available?.takeIf { it >= 240.dp }
     val scene = LocalMobileGlassScene.current.takeIf { available == null || limit != null }
+    val currentScrollOffset by rememberUpdatedState(scrollOffset)
     var keepBackdrop by remember { mutableStateOf(false) }
     if (show && scene != null) {
         SideEffect { keepBackdrop = true }
@@ -173,10 +174,12 @@ internal fun MobileGlassBottomSheet(
         backdrop = scene?.backdrop,
         insideMargin = DpSize.Zero,
         progressiveBlur = progressiveBlur && scene != null,
-        headerBottomContent = {
-            Box(Modifier.padding(contentInset)) { headerBottomContent() }
+        headerBottomContent = if (headerBottomContent != null) {
+            { Box(Modifier.padding(contentInset)) { headerBottomContent() } }
+        } else {
+            {}
         },
-        scrollOffset = scrollOffset,
+        scrollOffset = if (scrollOffset != null) ({ currentScrollOffset?.invoke() ?: 0f }) else null,
         onDismissRequest = onDismissRequest,
         onDismissFinished = { keepBackdrop = false },
     ) { padding ->

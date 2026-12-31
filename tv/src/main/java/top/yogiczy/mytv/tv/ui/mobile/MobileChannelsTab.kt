@@ -93,6 +93,7 @@ import top.yogiczy.mytv.core.data.entities.channel.Channel
 import top.yogiczy.mytv.core.data.entities.channel.ChannelFavoriteList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList
 import top.yogiczy.mytv.core.data.entities.channel.ChannelGroupList.Companion.channelList
+import top.yogiczy.mytv.core.data.entities.channel.ChannelLine
 import top.yogiczy.mytv.core.data.entities.channel.ChannelList
 import top.yogiczy.mytv.core.data.entities.epg.EpgDisplaySchedule
 import top.yogiczy.mytv.core.data.entities.epg.EpgList
@@ -153,6 +154,10 @@ internal fun MobileChannelsTab(
     nowMillis: Long,
     bottomContentPadding: Dp = 0.dp,
     onSelectChannel: (Channel) -> Unit,
+    onSelectChannelLine: ((Channel, Int) -> Unit)? = null,
+    onPlayCatchup: ((Channel, EpgProgramme) -> Unit)? = null,
+    onToggleReserve: ((Channel, EpgProgramme) -> Unit)? = null,
+    preferredLine: (Channel) -> ChannelLine? = { it.lineList.firstOrNull() },
     onToggleFavorite: (Channel) -> Unit,
     onOpenSourceSettings: () -> Unit,
     onReload: () -> Unit,
@@ -621,7 +626,19 @@ internal fun MobileChannelsTab(
         },
     )
 
-    MobileChannelDetailsSheet(details, settingsViewModel, epgList, nowMillis, onSelectChannel) { details = null }
+    MobileChannelDetailsSheet(
+        target = details,
+        settings = settingsViewModel,
+        epgList = epgList,
+        nowMillis = nowMillis,
+        onPlay = onSelectChannel,
+        onPlayLine = onSelectChannelLine,
+        onPlayCatchup = onPlayCatchup,
+        onToggleReserve = onToggleReserve,
+        onToggleFavorite = onToggleFavorite,
+        preferredLine = preferredLine,
+        onDismiss = { details = null },
+    )
 
     MobileGroupPickerSheet(
         show = showGroupSheet,
@@ -941,6 +958,10 @@ internal fun MobileFavoritesTab(
     nowMillis: Long,
     bottomContentPadding: Dp = 0.dp,
     onSelectChannel: (Channel) -> Unit,
+    onSelectChannelLine: ((Channel, Int) -> Unit)? = null,
+    onPlayCatchup: ((Channel, EpgProgramme) -> Unit)? = null,
+    onToggleReserve: ((Channel, EpgProgramme) -> Unit)? = null,
+    preferredLine: (Channel) -> ChannelLine? = { it.lineList.firstOrNull() },
     onToggleFavorite: (Channel) -> Unit,
     onClearFavorites: () -> Unit,
 ) {
@@ -1164,7 +1185,19 @@ internal fun MobileFavoritesTab(
         }
     }
 
-    MobileChannelDetailsSheet(details, settingsViewModel, epgList, nowMillis, onSelectChannel) { details = null }
+    MobileChannelDetailsSheet(
+        target = details,
+        settings = settingsViewModel,
+        epgList = epgList,
+        nowMillis = nowMillis,
+        onPlay = onSelectChannel,
+        onPlayLine = onSelectChannelLine,
+        onPlayCatchup = onPlayCatchup,
+        onToggleReserve = onToggleReserve,
+        onToggleFavorite = onToggleFavorite,
+        preferredLine = preferredLine,
+        onDismiss = { details = null },
+    )
 
     MobileGlassDialog(
         show = confirmClear.value,
