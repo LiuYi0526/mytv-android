@@ -575,6 +575,14 @@ class SettingsViewModel : ViewModel() {
             Configs.uiMobileBlurEnabled = value
         }
 
+    private var _uiMobileActionHaptic by mutableStateOf(true)
+    var uiMobileActionHaptic: Boolean
+        get() = _uiMobileActionHaptic
+        set(value) {
+            _uiMobileActionHaptic = value
+            Configs.uiMobileActionHaptic = value
+        }
+
     private var _uiMobileScrollEndHaptic by mutableStateOf(true)
     var uiMobileScrollEndHaptic: Boolean
         get() = _uiMobileScrollEndHaptic
@@ -970,6 +978,7 @@ class SettingsViewModel : ViewModel() {
         _uiMobileMonetColorSpec = Configs.uiMobileMonetColorSpec
         _uiMobileSquircleEnabled = Configs.uiMobileSquircleEnabled
         _uiMobileBlurEnabled = Configs.uiMobileBlurEnabled
+        _uiMobileActionHaptic = Configs.uiMobileActionHaptic
         _uiMobileScrollEndHaptic = Configs.uiMobileScrollEndHaptic
         _uiMobileChannelViewMode = Configs.uiMobileChannelViewMode
         _uiMobileRecentGroups = Configs.uiMobileRecentGroups

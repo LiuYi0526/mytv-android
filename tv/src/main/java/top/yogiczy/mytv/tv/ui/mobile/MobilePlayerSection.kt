@@ -229,6 +229,11 @@ internal fun MobilePlayerSection(
         enabled = !inPictureInPicture && currentLine?.url?.startsWith("webview://") != true,
     )
 
+    val shutterHaptics = LocalMobileHaptics.current
+    LaunchedEffect(capture.busy) {
+        if (capture.busy) shutterHaptics.confirm()
+    }
+
     // SurfaceView is a separate layer, so only TextureView can provide the video backdrop.
     val toolbarBackdrop = if (trackBackdrop != null && controlsVisible && !isScreenLocked &&
         settingsViewModel.videoPlayerRenderMode == Configs.VideoPlayerRenderMode.TEXTURE_VIEW
@@ -543,6 +548,7 @@ private fun MobilePlayerTouchOverlay(
     }
 
     val currentLocked by rememberUpdatedState(isScreenLocked)
+    val haptics = LocalMobileHaptics.current
     val currentHorizontalSwipeSeek by rememberUpdatedState(settingsViewModel.videoPlayerHorizontalSwipeSeek)
     val currentTimeline by rememberUpdatedState(timeline)
     val currentNowMillis by rememberUpdatedState(nowMillis)
@@ -582,6 +588,7 @@ private fun MobilePlayerTouchOverlay(
                         val startPos = down.position
                         val touchSlop = viewConfiguration.touchSlop
                         var lockedAxis: PlayerDragAxis? = null
+                        val dragEdges = haptics.DragEdges()
                         var startBrightness = 0.5f
                         var startVolume = 0.5f
                         var maxMusicVolume = 15
@@ -649,6 +656,7 @@ private fun MobilePlayerTouchOverlay(
                                     change.consume()
                                     currentOnUserInteract()
                                     val level = computeVerticalLevelFraction(startBrightness, totalDy, heightPx, 0.01f, 1f)
+                                    dragEdges.update(level <= 0.01f, level >= 1f)
                                     applyWindowBrightness(activity, level)
                                     gestureHud = PlayerGestureHud.Brightness(level)
                                 }
@@ -657,6 +665,7 @@ private fun MobilePlayerTouchOverlay(
                                     currentOnUserInteract()
                                     val level = computeVerticalLevelFraction(startVolume, totalDy, heightPx, 0f, 1f)
                                     val targetVol = (level * maxMusicVolume).roundToInt().coerceIn(0, maxMusicVolume)
+                                    dragEdges.update(targetVol == 0, targetVol == maxMusicVolume)
                                     audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, 0)
                                     gestureHud = PlayerGestureHud.Volume(level)
                                 }
@@ -705,6 +714,7 @@ private fun MobilePlayerTouchOverlay(
                             } else {
                                 val willPause = currentPlayRequested
                                 currentOnTogglePlayPause()
+                                haptics.tick()
                                 statusSeq++
                                 gestureHud = PlayerGestureHud.Status(
                                     icon = if (willPause) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,

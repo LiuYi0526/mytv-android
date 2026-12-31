@@ -42,11 +42,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -157,7 +155,7 @@ internal fun MobileChannelScaffold(
                             keyboard?.show()
                         }
                     } else {
-                        val haptic = LocalHapticFeedback.current
+                        val haptic = LocalMobileHaptics.current
                         val sourceInteraction = remember { MutableInteractionSource() }
                         val sourcePressed by sourceInteraction.collectIsPressedAsState()
                         Box(
@@ -173,7 +171,7 @@ internal fun MobileChannelScaffold(
                                             interactionSource = sourceInteraction,
                                             indication = null,
                                             onClick = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                                haptic.tick()
                                                 onOpenSources()
                                             },
                                         )
@@ -235,7 +233,7 @@ internal fun MobileChannelSourcePopup(
     onSelect: (IptvSource) -> Unit,
 ) {
     val scene = LocalMobileGlassScene.current
-    val haptic = LocalHapticFeedback.current
+    val haptic = LocalMobileHaptics.current
     val mounted = remember { mutableStateOf(false) }
     val latestShow by rememberUpdatedState(show)
     if (show && !mounted.value) {
@@ -315,7 +313,7 @@ internal fun MobileChannelSourcePopup(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable(enabled = innerShow && refresh.active == null) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                                    haptic.confirm()
                                     onDismiss()
                                     onSelect(source)
                                 }
@@ -372,7 +370,7 @@ internal fun MobileChannelSourcePopup(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable(enabled = innerShow) {
-                            haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                            haptic.tick()
                             mounted.value = false
                             innerShow = false
                             onDismiss()

@@ -114,6 +114,11 @@ internal fun MobileEpgTab(
     }
 
     val showChannelPicker = remember { mutableStateOf(false) }
+    val haptics = LocalMobileHaptics.current
+    fun toggleReserve(programme: EpgProgramme) {
+        onToggleReserve(selectedChannel, programme)
+        haptics.tick()
+    }
     var detailProgramme by remember { mutableStateOf<EpgProgramme?>(null) }
     val showDetailSheet = remember { mutableStateOf(false) }
     var showMatch by remember(selectedChannel) { mutableStateOf(false) }
@@ -325,7 +330,7 @@ internal fun MobileEpgTab(
                             when {
                                 isLiveNow -> onPlayLiveChannel(selectedChannel)
                                 canCatchup -> onPlayCatchup(selectedChannel, prog)
-                                isFuture -> onToggleReserve(selectedChannel, prog)
+                                isFuture -> toggleReserve(prog)
                                 prog.description?.isNotBlank() == true -> {
                                     detailProgramme = prog
                                     showDetailSheet.value = true
@@ -396,7 +401,7 @@ internal fun MobileEpgTab(
                 }
                 isFuture -> {
                     {
-                        onToggleReserve(selectedChannel, prog)
+                        toggleReserve(prog)
                         showDetailSheet.value = false
                     }
                 }

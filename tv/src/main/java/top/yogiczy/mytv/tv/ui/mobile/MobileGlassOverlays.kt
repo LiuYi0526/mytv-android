@@ -33,8 +33,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -220,7 +218,7 @@ internal fun MobileGlassDropdown(
 ) {
     val anchor = rememberGlassPopupAnchor()
     val backdrop = LocalMobileGlassScene.current?.backdrop
-    val hapticFeedback = LocalHapticFeedback.current
+    val hapticFeedback = LocalMobileHaptics.current
     val mounted = remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
     var pendingSelection by remember { mutableStateOf<Int?>(null) }
@@ -258,7 +256,7 @@ internal fun MobileGlassDropdown(
             if (!mounted.value && pendingSelection == null) {
                 mounted.value = true
                 expanded = true
-                hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
+                hapticFeedback.tick()
             }
         },
         role = Role.DropdownList,
@@ -303,7 +301,7 @@ internal fun MobileGlassDropdown(
                             enabled = expanded,
                             onClick = {
                                 if (expanded) {
-                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                                    hapticFeedback.confirm()
                                     pendingSelection = index
                                     expanded = false
                                 }

@@ -167,6 +167,7 @@ fun MobileApp(
         Configs.MobileDarkMode.SYSTEM -> systemDark
     }
     val coroutineScope = rememberCoroutineScope()
+    val haptics = rememberMobileHaptics(settingsViewModel.uiMobileActionHaptic)
     val uiState by mainViewModel.uiState.collectAsState()
     val pictureInPictureHost = LocalPictureInPictureHost.current
     val inPictureInPicture = pictureInPictureHost?.playbackInPictureInPicture == true
@@ -255,6 +256,7 @@ fun MobileApp(
                 ChannelFavoriteList(settingsViewModel.iptvChannelFavoriteList + fav)
             Snackbar.show("已收藏：${channel.name}")
         }
+        haptics.tick()
     }
 
     fun checkUpdate(quiet: Boolean = true) {
@@ -435,6 +437,7 @@ fun MobileApp(
         CompositionLocalProvider(
             TvLocalTextStyle provides TvLocalTextStyle.current.withTabularFigures(),
             LocalSquircleEnabled provides settingsViewModel.uiMobileSquircleEnabled,
+            LocalMobileHaptics provides haptics,
             LocalMobileScrollEndHaptic provides settingsViewModel.uiMobileScrollEndHaptic,
             LocalMobileGlassScene provides glassScene,
         ) {
@@ -877,7 +880,10 @@ fun MobileApp(
                                             nowMillis = playbackNowMillis,
                                             onToggleFavorite = { toggleFavorite(mainContentState.currentChannel) },
                                             onToggleFullscreen = onFullscreenChange,
-                                            onToggleScreenLock = { isPlayerScreenLocked = !isPlayerScreenLocked },
+                                            onToggleScreenLock = {
+                                                isPlayerScreenLocked = !isPlayerScreenLocked
+                                                haptics.confirm()
+                                            },
                                             onBack = ::closePlayer,
                                         )
                                     }

@@ -192,6 +192,7 @@ object Configs {
         UI_MOBILE_MONET_COLOR_SPEC,
         UI_MOBILE_SQUIRCLE_ENABLED,
         UI_MOBILE_BLUR_ENABLED,
+        UI_MOBILE_ACTION_HAPTIC,
         UI_MOBILE_SCROLL_END_HAPTIC,
         UI_MOBILE_CHANNEL_VIEW_MODE,
         UI_MOBILE_RECENT_GROUPS,
@@ -576,6 +577,10 @@ object Configs {
     var uiMobileBlurEnabled: Boolean
         get() = SP.getBoolean(KEY.UI_MOBILE_BLUR_ENABLED.name, true)
         set(value) = SP.putBoolean(KEY.UI_MOBILE_BLUR_ENABLED.name, value)
+
+    var uiMobileActionHaptic: Boolean
+        get() = SP.getBoolean(KEY.UI_MOBILE_ACTION_HAPTIC.name, true)
+        set(value) = SP.putBoolean(KEY.UI_MOBILE_ACTION_HAPTIC.name, value)
 
     var uiMobileScrollEndHaptic: Boolean
         get() = SP.getBoolean(KEY.UI_MOBILE_SCROLL_END_HAPTIC.name, true)
@@ -994,6 +999,7 @@ object Configs {
             uiMobileMonetColorSpec = uiMobileMonetColorSpec,
             uiMobileSquircleEnabled = uiMobileSquircleEnabled,
             uiMobileBlurEnabled = uiMobileBlurEnabled,
+            uiMobileActionHaptic = uiMobileActionHaptic,
             uiMobileScrollEndHaptic = uiMobileScrollEndHaptic,
             uiMobileChannelViewMode = uiMobileChannelViewMode,
             uiMobileRecentGroups = uiMobileRecentGroups,
@@ -1094,6 +1100,7 @@ object Configs {
         configs.uiMobileMonetColorSpec?.let { uiMobileMonetColorSpec = it }
         configs.uiMobileSquircleEnabled?.let { uiMobileSquircleEnabled = it }
         configs.uiMobileBlurEnabled?.let { uiMobileBlurEnabled = it }
+        configs.uiMobileActionHaptic?.let { uiMobileActionHaptic = it }
         configs.uiMobileScrollEndHaptic?.let { uiMobileScrollEndHaptic = it }
         configs.uiMobileChannelViewMode?.let { uiMobileChannelViewMode = it }
         configs.uiMobileRecentGroups?.let { uiMobileRecentGroups = it }
@@ -1188,6 +1195,7 @@ object Configs {
         val uiMobileMonetColorSpec: String? = null,
         val uiMobileSquircleEnabled: Boolean? = null,
         val uiMobileBlurEnabled: Boolean? = null,
+        val uiMobileActionHaptic: Boolean? = null,
         val uiMobileScrollEndHaptic: Boolean? = null,
         val uiMobileChannelViewMode: MobileChannelViewMode? = null,
         val uiMobileRecentGroups: List<String>? = null,
@@ -1245,6 +1253,7 @@ object Configs {
             uiMobileMonetColorSpec = null,
             uiMobileSquircleEnabled = null,
             uiMobileBlurEnabled = null,
+            uiMobileActionHaptic = null,
             uiMobileScrollEndHaptic = null,
             uiMobileChannelViewMode = null,
             uiMobileRecentGroups = null,

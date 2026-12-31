@@ -269,6 +269,7 @@ internal fun <T> SourceOrderList(
 ) {
     val colors = MiuixTheme.colorScheme
     val state = rememberLazyListState()
+    val haptics = LocalMobileHaptics.current
     var preview by remember(sources) { mutableStateOf(sources) }
     var dragging by remember { mutableStateOf<SourceItem<T>?>(null) }
     var dragTop by remember { mutableFloatStateOf(0f) }
@@ -287,7 +288,10 @@ internal fun <T> SourceOrderList(
         val center = dragTop + moving.size / 2
         val target = items.firstOrNull { center >= it.offset && center < it.offset + it.size } ?: return
         val offset = target.index - preview.indexOf(source)
-        if (offset != 0) preview = preview.move(source, offset)
+        if (offset != 0) {
+            preview = preview.move(source, offset)
+            haptics.tick()
+        }
     }
 
     LaunchedEffect(dragging) {
@@ -336,7 +340,10 @@ internal fun <T> SourceOrderList(
                 for (offset in listOf(-1, 1)) {
                     val up = offset < 0
                     val canMove = dragging == null && index + offset in sources.indices
-                    IconButton(onClick = { onMove(sources.move(source, offset).map { it.data }) }, enabled = canMove, modifier = Modifier.size(44.dp)) {
+                    IconButton(onClick = {
+                        onMove(sources.move(source, offset).map { it.data })
+                        haptics.tick()
+                    }, enabled = canMove, modifier = Modifier.size(44.dp)) {
                         Icon(
                             if (up) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
                             (if (up) "上移" else "下移") + source.name,
@@ -353,6 +360,7 @@ internal fun <T> SourceOrderList(
                                     ?: return@start
                                 dragTop = item.offset.toFloat()
                                 dragging = source
+                                haptics.confirm()
                             },
                             onDrag = { change, amount -> change.consume(); moveBy(amount.y) },
                             onDragCancel = { dragging = null; preview = sources },

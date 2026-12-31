@@ -207,7 +207,10 @@ private fun PlaybackInfoGroup(title: String, rows: List<Pair<String, String>>, s
 private fun CopyablePlaybackAddress(label: String, address: String) {
     val context = LocalContext.current
     val colors = MiuixTheme.colorScheme
-    fun copyAddress() = copyPlaybackAddress(context, label, address)
+    val haptics = LocalMobileHaptics.current
+    fun copyAddress() = copyPlaybackAddress(context, label, address).also { copied ->
+        if (copied) haptics.confirm()
+    }
 
     Column(
         Modifier.fillMaxWidth()

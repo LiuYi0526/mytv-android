@@ -537,6 +537,12 @@ private fun MobileThemePage(
                 )
             }
             SwitchPreference(
+                title = "操作震动反馈",
+                checked = settingsViewModel.uiMobileActionHaptic,
+                onCheckedChange = { settingsViewModel.uiMobileActionHaptic = it },
+            )
+
+            SwitchPreference(
                 title = "滚动触底震动反馈",
                 checked = settingsViewModel.uiMobileScrollEndHaptic,
                 onCheckedChange = { settingsViewModel.uiMobileScrollEndHaptic = it },
