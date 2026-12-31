@@ -199,6 +199,7 @@ dependencies {
 
     // 二维码
     implementation(libs.qrose)
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
 
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
@@ -233,6 +234,7 @@ dependencies {
         debugImplementation("androidx.concurrent:concurrent-futures:1.2.0")
     }
     androidTestImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.ui.test.junit4)
     androidTestImplementation(libs.mockwebserver)

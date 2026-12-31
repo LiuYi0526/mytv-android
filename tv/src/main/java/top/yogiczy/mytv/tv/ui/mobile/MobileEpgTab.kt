@@ -294,9 +294,13 @@ private fun MobileProgrammeSchedule(
 
     val activeLine = if (playerLineIndex == null) preferredLine(selectedChannel)
         else playerLine ?: selectedChannel.lineList.getOrNull(playerLineIndex)
+    val sender = LocalLinkSender.current
     fun archive(prog: EpgProgramme): Availability {
         if (onPlayCatchup == null || prog.endAt > nowMillis) return Availability.NONE
-        return ChannelPlayback.availability(activeLine, prog.startAt, prog.endAt, nowMillis)
+        val local = ChannelPlayback.availability(activeLine, prog.startAt, prog.endAt, nowMillis)
+        return if (sender?.controlsTv == true)
+            sender.archive(selectedChannel, prog, nowMillis, playerLineIndex)?.availability ?: local
+        else local
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -474,6 +478,17 @@ private fun MobileProgrammeSchedule(
                     color = MiuixTheme.colorScheme.onSurface,
                 )
                 Spacer(modifier = Modifier.height(6.dp))
+                if (sender != null && !sender.controlsTv && sender.dlna.selected == null &&
+                    (isLiveNow || canCatchup || sender.archive(selectedChannel, prog, nowMillis, playerLineIndex) != null)) {
+                    top.yukonga.miuix.kmp.basic.TextButton(
+                        text = if (isLiveNow) "在电视上播放" else "在电视上回看",
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            showDetailSheet.value = false
+                            sender.push(selectedChannel, playerLineIndex, prog.takeUnless { isLiveNow })
+                        },
+                    )
+                }
                 MobileDialogButtonRow(
                     dismissText = "关闭",
                     onDismiss = { showDetailSheet.value = false },

@@ -73,9 +73,11 @@ import top.yogiczy.mytv.tv.ui.utils.backHandler
 import top.yogiczy.mytv.tv.ui.utils.handleLiveControls
 
 @Composable
-fun MainContent(
+internal fun MainContent(
     modifier: Modifier = Modifier,
     videoSurfaceVisible: Boolean = true,
+    remote: top.yogiczy.mytv.tv.link.TvRemote? = null,
+    pushRequest: top.yogiczy.mytv.tv.link.Tune? = null,
     isPlaybackDestination: () -> Boolean = { false },
     filteredChannelGroupListProvider: () -> ChannelGroupList = { ChannelGroupList() },
     favoriteChannelListProvider: () -> ChannelList = { ChannelList() },
@@ -101,7 +103,13 @@ fun MainContent(
         channelGroupListProvider = filteredChannelGroupListProvider,
         favoriteChannelListProvider = favoriteChannelListProvider,
         epgListProvider = epgListProvider,
+        playOnInit = pushRequest == null,
     )
+    LaunchedEffect(pushRequest, mainContentState) {
+        if (pushRequest != null) {
+            mainContentState.playFromPhone(pushRequest.channel, pushRequest.line, pushRequest.temporary, pushRequest.programme)
+        }
+    }
     val currentPlaybackDestination by rememberUpdatedState(isPlaybackDestination)
     val currentChannelGroups by rememberUpdatedState(filteredChannelGroupListProvider)
     val currentEpgListProvider by rememberUpdatedState(epgListProvider)
@@ -125,6 +133,20 @@ fun MainContent(
     ).now
 
     fun playbackTimeline(live: EpgProgramme?, now: Long) = mainContentState.playbackTimeline(live, now)
+
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(remote, view, mainContentState, videoPlayerState) {
+        val binding = remote?.let {
+            top.yogiczy.mytv.tv.link.RemotePlayer(
+                view, mainContentState, videoPlayerState,
+                active = { currentPlaybackDestination() && view.isAttachedToWindow },
+                liveAt = ::liveProgrammeAt,
+                hasChannels = { currentChannelGroups().channelList.isNotEmpty() },
+            )
+        }
+        remote?.player = binding
+        onDispose { if (remote?.player === binding) remote?.player = null }
+    }
 
     DisposableEffect(pictureInPictureHost, mainContentState, videoPlayerState, settingsViewModel) {
         val playback = ChannelPlaybackControls(

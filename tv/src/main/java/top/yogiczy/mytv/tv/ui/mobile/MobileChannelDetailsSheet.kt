@@ -102,6 +102,7 @@ internal fun MobileChannelDetailsSheet(
     ) { headerPadding ->
         if (target == null) return@MobileGlassBottomSheet
         val channel = target.channel
+        val sender = LocalLinkSender.current
         val active = settings.iptvSourceCurrent
         val sourceName = target.favorite?.iptvSourceName?.ifBlank { null } ?: active.name
         val currentSource = sourceName == active.name
@@ -177,19 +178,34 @@ internal fun MobileChannelDetailsSheet(
             }
             if (channel.lineList.isNotEmpty()) {
                 item {
-                    GlassDialogButton(
-                        onClick = {
-                            onDismiss()
-                            onPlay(channel)
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        role = GlassDialogButtonRole.Primary,
-                    ) {
-                        Text(
-                            text = "观看直播",
-                            style = MiuixTheme.textStyles.button,
-                            maxLines = 1,
+                    if (sender != null && !sender.controlsTv) {
+                        MobileDialogButtonRow(
+                            dismissText = "在电视上播放",
+                            onDismiss = {
+                                onDismiss()
+                                sender.push(channel)
+                            },
+                            confirmText = "观看直播",
+                            onConfirm = {
+                                onDismiss()
+                                onPlay(channel)
+                            },
                         )
+                    } else {
+                        GlassDialogButton(
+                            onClick = {
+                                onDismiss()
+                                onPlay(channel)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            role = GlassDialogButtonRole.Primary,
+                        ) {
+                            Text(
+                                text = if (sender?.controlsTv == true) "在电视上播放" else "观看直播",
+                                style = MiuixTheme.textStyles.button,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }
@@ -326,7 +342,7 @@ internal fun MobileChannelDetailsSheet(
             onToggle = { reveal = !reveal },
             onDismiss = { selectedIndex = -1 },
             playActionLabel = if (canPlaySelectedLine) {
-                "使用此线路播放"
+                if (sender?.controlsTv == true) "在电视上播放此线路" else "使用此线路播放"
             } else null,
             onPlayLine = if (canPlaySelectedLine) {
                 {

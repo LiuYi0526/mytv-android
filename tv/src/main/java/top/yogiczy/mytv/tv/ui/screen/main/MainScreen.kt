@@ -3,6 +3,17 @@ package top.yogiczy.mytv.tv.ui.screen.main
 import androidx.compose.animation.EnterExitState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.referentialEqualityPolicy
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import top.yogiczy.mytv.tv.link.*
+import top.yogiczy.mytv.tv.ui.screensold.channelline.LinePlaybackCache
+import top.yogiczy.mytv.tv.ui.screensold.channelline.lineCacheKey
+import top.yogiczy.mytv.core.data.utils.ChannelPlayback
+import top.yogiczy.mytv.tv.utlis.observeLanAddress
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -253,6 +264,52 @@ fun MainScreen(
         }
     }
 
+    val app = LocalContext.current.applicationContext
+    val remote = remember { TvRemote() }
+    val receiver = remember(app) { LinkReceiver(app) }
+    val entry by navController.currentBackStackEntryAsState()
+    val route = entry?.destination?.route
+    val pairing = route == Screens.Push()
+    val paired by receiver.authorized.collectAsState()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val phase by lifecycle.currentStateFlow.collectAsState()
+    val enabled = settingsViewModel.appAgreementAgreed && (pairing || paired) && phase == Lifecycle.State.RESUMED
+    var pushed by remember { mutableStateOf<Tune?>(null, referentialEqualityPolicy()) }
+    val currentGroups by rememberUpdatedState(filteredChannelGroupListProvider)
+    SideEffect { receiver.allowPair = pairing && enabled }
+    LaunchedEffect(receiver) { receiver.load() }
+    LaunchedEffect(route) { if (route != Screens.Live()) pushed = null }
+    if (enabled) {
+        val address by remember(app) { observeLanAddress(app) }.collectAsState(initial = null)
+        LaunchedEffect(address) {
+            val host = address ?: return@LaunchedEffect
+            receiver.listen(host, remote) { request ->
+                if (lifecycle.currentState != Lifecycle.State.RESUMED ||
+                    navController.currentDestination?.route !in listOf(Screens.Live(), Screens.Dashboard(),
+                        Screens.Push(), Screens.Channels(), Screens.Search(), Screens.Favorites())) return@listen "busy"
+                val temporary = request.optString("op") == "temporary"
+                val tune = if (temporary) request.temporaryTune() else request.match(currentGroups().channelList)
+                if (tune == null) return@listen if (temporary) "unsupported" else "missing"
+                pushed = if (request.optString("op") == "replay") {
+                    tune.forReplay(request, System.currentTimeMillis()) { line ->
+                        if (settingsViewModel.videoPlayerCore != top.yogiczy.mytv.tv.ui.utils.Configs.VideoPlayerCore.MEDIA3) {
+                            if (ChannelPlayback.isNative(line)) line.copy(catchupWindowSeconds = 0) else line
+                        } else {
+                            val key = settingsViewModel.iptvSourceCurrent.lineCacheKey(line)
+                            ChannelPlayback.withDvr(line, settingsViewModel.videoPlayerAutoDvr,
+                                cachedSeconds = LinePlaybackCache.shared.records.value[key]?.dvrSeconds)
+                        }
+                    } ?: return@listen "unavailable"
+                } else tune
+                if (navController.currentDestination?.route != Screens.Live()) {
+                    if (navController.currentDestination?.route == Screens.Push()) navController.popBackStack()
+                    navController.navigate(Screens.Live()) { launchSingleTop = true }
+                }
+                "ok"
+            }
+        }
+    }
+
     NavHost(
         modifier = modifier,
         navController = navController,
@@ -334,6 +391,8 @@ fun MainScreen(
 
                 key(settingsViewModel.videoPlayerCore) {
                     top.yogiczy.mytv.tv.ui.screensold.main.components.MainContent(
+                        pushRequest = pushed,
+                        remote = remote,
                         videoSurfaceVisible = transition.targetState != EnterExitState.PostExit,
                         isPlaybackDestination = {
                             currentBackStackEntry === backStackEntry &&
@@ -403,6 +462,7 @@ fun MainScreen(
 
             composable(Screens.Push()) {
                 PushScreen(
+                    receiver = receiver,
                     onBackPressed = { navController.navigateUp() },
                 )
             }

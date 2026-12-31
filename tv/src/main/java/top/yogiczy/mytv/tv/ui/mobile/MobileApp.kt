@@ -167,7 +167,13 @@ fun MobileApp(
         Configs.MobileDarkMode.SYSTEM -> systemDark
     }
     val coroutineScope = rememberCoroutineScope()
+    val linkContext = LocalContext.current.applicationContext
+    val sender = remember { top.yogiczy.mytv.tv.link.LinkSender(linkContext, coroutineScope) }
     val haptics = rememberMobileHaptics(settingsViewModel.uiMobileActionHaptic)
+    LaunchedEffect(sender.tv) {
+        if (sender.tv != null) haptics.confirm()
+    }
+    DisposableEffect(sender) { onDispose { sender.disconnect() } }
     val uiState by mainViewModel.uiState.collectAsState()
     val pictureInPictureHost = LocalPictureInPictureHost.current
     val inPictureInPicture = pictureInPictureHost?.playbackInPictureInPicture == true
@@ -440,6 +446,7 @@ fun MobileApp(
             LocalMobileHaptics provides haptics,
             LocalMobileScrollEndHaptic provides settingsViewModel.uiMobileScrollEndHaptic,
             LocalMobileGlassScene provides glassScene,
+            LocalLinkSender provides sender,
         ) {
         Box(modifier = modifier.fillMaxSize()) {
         Scaffold(
@@ -519,14 +526,17 @@ fun MobileApp(
                                 onFullscreenChange(false)
                             }
 
+                            if (!playerOpen && !inPictureInPicture) {
+                                MobileTvLinkSheet(sender, filteredChannelGroupList.channelList, settingsViewModel)
+                            }
                             fun selectLive(channel: Channel) {
-                                openPlayer(channel)
+                                if (sender.controlsTv) sender.play(channel) else openPlayer(channel)
                             }
                             fun selectLiveLine(channel: Channel, lineIdx: Int) {
-                                openPlayer(channel, lineIdx = lineIdx)
+                                if (sender.controlsTv) sender.play(channel, lineIdx) else openPlayer(channel, lineIdx = lineIdx)
                             }
                             fun selectCatchup(channel: Channel, prog: EpgProgramme) {
-                                openPlayer(channel, prog)
+                                if (sender.controlsTv) sender.play(channel, replay = prog) else openPlayer(channel, prog)
                             }
 
                             val playerBackPreview = rememberMobileBackPreview(

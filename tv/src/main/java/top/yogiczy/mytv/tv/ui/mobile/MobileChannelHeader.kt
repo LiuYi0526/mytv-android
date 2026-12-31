@@ -181,6 +181,7 @@ internal fun MobileChannelScaffold(
                                 }
                             }
                         }
+                        ConnectTvButton()
                         IconButton(onClick = onSearch, modifier = Modifier.size(44.dp)) {
                             Icon(Icons.Rounded.Search, "搜索频道", modifier = Modifier.size(24.dp))
                         }

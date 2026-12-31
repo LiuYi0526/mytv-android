@@ -85,6 +85,7 @@ import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassFloatingToolbar
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRowDefaults
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private enum class PlaybackPanel(val label: String) {
@@ -112,6 +113,7 @@ internal fun MobilePlaybackScreen(
 ) {
     val channel = mainContentState.currentChannel
     val lineIndex = mainContentState.currentChannelLineIdx
+    val sender = LocalLinkSender.current
     val allChannels = remember(channelGroups) { channelGroups.channelList }
     val playingGroup = remember(channelGroups, channel.groupName, channel.index, channel) {
         channelGroups.getOrNull(channelGroups.channelGroupIdx(channel))
@@ -148,7 +150,9 @@ internal fun MobilePlaybackScreen(
     }
     val colors = MiuixTheme.colorScheme
     val pageColor = if (inline) colors.surface else Color.Black
-    val playbackBackdrop = if (!inPictureInPicture && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    val playbackBackdrop = if (!inPictureInPicture && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        settingsViewModel.uiMobileBlurEnabled && isRuntimeShaderSupported()
+    ) {
         // Fill the SurfaceView hole only in the sampled layer, keeping live video visible.
         rememberLayerBackdrop(onDrawUnderlay = { drawRect(pageColor) })
     } else {
@@ -198,6 +202,7 @@ internal fun MobilePlaybackScreen(
                         }
                         GlassFloatingToolbar(outSidePadding = PaddingValues(0.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
+                                ConnectTvButton(channel, lineIndex, mainContentState.currentPlaybackEpgProgramme)
                                 if (isFavorite != null) {
                                     IconButton(onClick = onToggleFavorite, modifier = Modifier.size(44.dp)) {
                                         Icon(
@@ -337,7 +342,9 @@ internal fun MobilePlaybackScreen(
                                                 }
                                             },
                                             onClick = {
-                                                if (entry !== current) {
+                                                if (sender?.controlsTv == true) {
+                                                    sender.play(entry)
+                                                } else if (entry !== current) {
                                                     mainContentState.changeCurrentChannel(entry)
                                                 } else if (mainContentState.playbackStatus != null) {
                                                     mainContentState.changeCurrentChannel(entry, lineIndex, forceReload = true)
@@ -360,11 +367,17 @@ internal fun MobilePlaybackScreen(
                                 playerLineIndex = lineIndex,
                                 playerLine = mainContentState.currentPlaybackLine,
                                 onPlayLiveChannel = {
-                                    if (mainContentState.playbackStatus != null) {
+                                    if (sender?.controlsTv == true) {
+                                        sender.play(it, lineIndex)
+                                    } else if (mainContentState.playbackStatus != null) {
                                         mainContentState.changeCurrentChannel(it, lineIndex)
                                     }
                                 },
-                                onPlayCatchup = { entry, programme -> mainContentState.changeCurrentChannel(entry, lineIndex, programme) },
+                                onPlayCatchup = { entry, programme ->
+                                    if (sender?.controlsTv == true) {
+                                        sender.play(entry, lineIndex, programme)
+                                    } else mainContentState.changeCurrentChannel(entry, lineIndex, programme)
+                                },
                                 onToggleReserve = mainContentState::reverseEpgProgrammeOrNot,
                             )
 
@@ -399,28 +412,39 @@ internal fun MobilePlaybackScreen(
         }
 
         if (!inPictureInPicture) {
+            if (sender != null) MobileTvLinkSheet(sender, channelGroups.channelList, settingsViewModel)
             MobileChannelDetailsSheet(
                 target = details,
                 settings = settingsViewModel,
                 epgList = epgList,
                 nowMillis = nowMillis,
                 onPlay = { entry ->
-                    if (entry == channel) {
+                    if (sender?.controlsTv == true) {
+                        sender.play(entry)
+                    } else if (entry == channel) {
                         mainContentState.changeCurrentChannel(entry, lineIndex, forceReload = mainContentState.playbackStatus != null)
                     } else {
                         mainContentState.changeCurrentChannel(entry)
                     }
                 },
                 onPlayLine = { entry, selectedLineIdx ->
-                    mainContentState.changeCurrentChannel(
-                        entry,
-                        lineIdx = selectedLineIdx,
-                        forceReload = entry == channel && mainContentState.playbackStatus != null,
-                    )
+                    if (sender?.controlsTv == true) {
+                        sender.play(entry, selectedLineIdx)
+                    } else {
+                        mainContentState.changeCurrentChannel(
+                            entry,
+                            lineIdx = selectedLineIdx,
+                            forceReload = entry == channel && mainContentState.playbackStatus != null,
+                        )
+                    }
                 },
                 onPlayCatchup = { entry, prog ->
                     val targetLineIdx = if (entry == channel) lineIndex else null
-                    mainContentState.changeCurrentChannel(entry, lineIdx = targetLineIdx, playbackEpgProgramme = prog)
+                    if (sender?.controlsTv == true) {
+                        sender.play(entry, targetLineIdx, prog)
+                    } else {
+                        mainContentState.changeCurrentChannel(entry, lineIdx = targetLineIdx, playbackEpgProgramme = prog)
+                    }
                 },
                 onToggleReserve = mainContentState::reverseEpgProgrammeOrNot,
                 onToggleFavorite = onToggleChannelFavorite,

@@ -198,6 +198,13 @@ class MainContentState(
             _isSubtitleTracksScreenVisible = value
         }
 
+    private var temporaryChannel: Channel? = null
+
+    internal fun playFromPhone(channel: Channel, line: Int?, temporary: Boolean, programme: EpgProgramme? = null) {
+        temporaryChannel = channel.takeIf { temporary }
+        changeCurrentChannel(channel, line, programme, forceReload = true)
+    }
+
     init {
         if (playOnInit) {
             val channelGroupList = channelGroupListProvider()
@@ -210,6 +217,7 @@ class MainContentState(
         }
 
         videoPlayerState.onReady {
+            if (currentChannel === temporaryChannel) return@onReady
             settingsViewModel.recordChannelWatch(currentChannel)
             settingsViewModel.iptvChannelLinePlayableUrlList += currentChannelLine.url
             settingsViewModel.iptvChannelLinePlayableHostList += currentChannelLine.url.urlHost()
@@ -363,7 +371,7 @@ class MainContentState(
         } else null
         val url = playbackRequest?.line?.url ?: selectedLine.playableUrl
 
-        settingsViewModel.iptvChannelLastPlay = channel
+        if (channel !== temporaryChannel) settingsViewModel.iptvChannelLastPlay = channel
         if (settingsViewModel.iptvChannelFavoriteListVisible &&
             (!settingsViewModel.iptvChannelFavoriteEnable || channel !in favoriteChannelListProvider())
         ) {
@@ -427,7 +435,7 @@ class MainContentState(
 
         val line = playbackRequest?.line ?: currentChannelLine.resolveHttpOptions().copy(url = url)
 
-        log.d("播放${_currentChannel.name}（${_currentChannelLineIdx + 1}/${_currentChannel.lineList.size}）: $line")
+        if (channel !== temporaryChannel) log.d("播放${_currentChannel.name}（${_currentChannelLineIdx + 1}/${_currentChannel.lineList.size}）: $line")
 
         if (line.url.startsWith("webview://")) {
             videoPlayerState.metadata = VideoPlayer.Metadata()
