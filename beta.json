@@ -1,0 +1,21 @@
+{
+  "tag_name": "v1.4.1-ci.58.1be9bc3",
+  "body": "测试版自动构建（基于 v1.4.0 之后 50 项主线更新，源码 1be9bc3）\n\n- fix(player): 根据堆内存和码率调整 Media3 缓冲并补充崩溃诊断 (1be9bc3)\n- feat(cast): 支持手机推送播放、电视遥控与 DLNA 投屏 (59cb9db)\n- feat(channels): 完善频道详情并统一手机节目单 (4d79d99)\n- feat(mobile): 增加手机操作震动反馈与独立开关 (a6d44d1)\n- feat(mobile): 升级 Miuix 并优化手机界面与玻璃顶栏 (d053bf8)\n- feat(player): 允许受保护播放线路使用截图与实况照片 (fdd7059)\n- feat(player): 支持 M3U 的 HLS SAMPLE-AES 密钥属性与流式软解 (130be62)\n- feat(mobile): 重构手机频道页双行渐进玻璃顶栏与订阅源下拉菜单 (a9c9c17)\n- feat(player): 支持播放截图与 HDR 实况照片 (8491fdd)\n- feat(channels): 新增电视端频道详情并统一手机和电视收藏星标 (b1abc3a)\n- feat(player): 支持原生 DVR 自动识别与部分回看 (106a789)\n- feat(player): 新增播放组件管理并支持按需下载 IJK (b66fd48)\n- feat(player): 优化手机和电视的回看与时移标识 (c29d5e0)\n- feat(player): 自动生成默认 UA 并优化播放信息布局与请求头显示 (bc2ccfb)\n- fix(player): 统一并精简手机和电视音轨菜单 (909497d)\n- feat(settings): 支持电视端订阅源链接弹窗粘贴剪贴板内容 (50d7edc)\n- fix(mobile): 修复手机弹层滚动条遮挡卡片的问题 (8ceea56)\n- perf(mobile): 优化手机端频道分组切换帧率与节目单查询 (1b1fef3)\n- fix(mobile): 修复浅色模式透明白台标衬底取色与玻璃弹层按钮对比度 (acbf801)\n- feat(mobile): 新增频道详情 (361ce45)\n- feat(mobile): 优化频道列表并统一滚动条交互 (9c1fbdf)\n- perf(mobile): 优化底栏标签页切换帧率与缓存目录统计 (f99f9d3)\n- feat(settings): 支持电视端直接编辑云同步配置 (fc2c7fe)\n- refactor(settings): 将电视端应用主题归入界面设置 (922c8a1)\n- feat(mobile): 完善主题设置与播放和调试选项 (ef2dc60)\n- fix(mobile): 修复竖屏播放页底部弹层遮挡视频 (0ffb66f)\n- fix(settings): 清理缓存时一并清除线路轨道信息 (181b60c)\n- feat(player): 展示线路详情并缓存最高可播放规格 (80dc01d)\n- fix(player): 修复直播回桌面时偶发无法进入画中画 (e432d92)\n- feat(player): 展示 EPG 匹配详情并记住频道音轨与视轨 (27b0af6)\n- ……另有 20 项更早更新",
+  "assets": [
+    {
+      "name": "liuguang-tv-1.4.1-ci.58.1be9bc3-armeabi-v7a.apk",
+      "browser_download_url": "https://github.com/LiuYi0526/mytv-android/releases/download/ci/liuguang-tv-1.4.1-ci.58.1be9bc3-armeabi-v7a.apk",
+      "sha256": "c22fccd8ebd8541498faf6cda43f75f53d942dc34c9724125b2bf114beb28669"
+    },
+    {
+      "name": "liuguang-tv-1.4.1-ci.58.1be9bc3-arm64-v8a.apk",
+      "browser_download_url": "https://github.com/LiuYi0526/mytv-android/releases/download/ci/liuguang-tv-1.4.1-ci.58.1be9bc3-arm64-v8a.apk",
+      "sha256": "e936acd878480b06fa037b3cfb4959060dfbbb87f8cbdf9a842ea8a2d6caeac3"
+    },
+    {
+      "name": "liuguang-tv-1.4.1-ci.58.1be9bc3-universal.apk",
+      "browser_download_url": "https://github.com/LiuYi0526/mytv-android/releases/download/ci/liuguang-tv-1.4.1-ci.58.1be9bc3-universal.apk",
+      "sha256": "03613d81c52c2c4373ffe8e6a63cb8a6f10f1e4f627be32cf8040b26e8f17324"
+    }
+  ]
+}
