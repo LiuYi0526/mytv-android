@@ -59,6 +59,7 @@ abstract class VideoPlayer(
         val videoPreferredColorTransfer: Int? = null,
         val videoHasHdrStaticMetadata: Boolean = false,
         val videoHasHdr10Plus: Boolean = false,
+        val memory: PlaybackMemory? = null,
     )
 
     internal open fun realtimeStats(): RealtimeStats = RealtimeStats()

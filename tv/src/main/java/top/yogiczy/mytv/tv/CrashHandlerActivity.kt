@@ -40,6 +40,7 @@ class CrashHandlerActivity : ComponentActivity() {
                 CrashHandlerScreen(
                     errorMessage = errorMessage,
                     errorStacktrace = errorStacktrace,
+                    playbackMemory = intent.getStringExtra("playback_memory"),
                     onRestart = {
                         startActivity(Intent(this, MainActivity::class.java))
                         finish()

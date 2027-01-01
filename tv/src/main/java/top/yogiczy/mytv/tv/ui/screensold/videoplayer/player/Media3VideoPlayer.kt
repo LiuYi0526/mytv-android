@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.SurfaceView
 import android.view.TextureView
 import androidx.annotation.OptIn
@@ -105,6 +106,10 @@ class Media3VideoPlayer(
     private var audioDecoderFallback = false
     private var videoDecoderFallback = false
     private lateinit var trackSelector: PlaybackTrackSelector
+    private lateinit var loadControl: PlaybackLoadControl
+    private var memoryJob: Job? = null
+    private var memorySample: PlaybackMemory? = null
+    private var memoryReport: String? = null
     private var videoPlayer = getPlayer()
     private var statsSource: SampleStatsMediaSource? = null
     internal val motionSource: SampleStatsMediaSource?
@@ -242,7 +247,9 @@ class Media3VideoPlayer(
                 .build()
         }
 
+        loadControl = PlaybackLoadControl()
         return ExoPlayer.Builder(context)
+            .setLoadControl(loadControl)
             .setRenderersFactory(renderersFactory)
             .setTrackSelector(trackSelector)
             .build()
@@ -280,6 +287,7 @@ class Media3VideoPlayer(
     }
 
     private fun reInitPlayer() {
+        stopMemorySampling()
         statsSource = null
         resetInitialHlsResponse()
         rememberPlaybackPosition()
@@ -519,6 +527,8 @@ class Media3VideoPlayer(
     }
 
     private fun prepare(contentType: Int? = null) {
+        stopMemorySampling()
+        loadControl.resetBudget()
         subtitleTracksReady = false
         mediaCatalog = null
         manualSubtitleTrack = null
@@ -593,6 +603,7 @@ class Media3VideoPlayer(
             }
             subtitleTracksReady = true
             videoPlayer.prepare()
+            startMemorySampling()
             if (playbackRange == null) videoPlayer.playWhenReady = playbackShouldPlay
         }
     }
@@ -1062,6 +1073,7 @@ class Media3VideoPlayer(
     }
 
     override fun release() {
+        stopMemorySampling()
         playbackAddressRequestId++
         statsSource = null
         initialHlsResponse.close()
@@ -1184,10 +1196,40 @@ class Media3VideoPlayer(
         return videoPlayer.volume
     }
 
+    private fun startMemorySampling() {
+        val history = PlaybackHistory()
+        memoryJob = coroutineScope.launch(Dispatchers.Main.immediate) {
+            while (true) {
+                val stats = statsSource?.stats(videoPlayer.isPlaying)
+                val format = videoPlayer.videoFormat
+                val sample = loadControl.sample(
+                    SystemClock.elapsedRealtime(), videoPlayer.totalBufferedDuration,
+                    stats?.videoBitrate ?: format?.bitrate?.takeIf { it > 0 },
+                    stats?.audioBitrate ?: videoPlayer.audioFormat?.bitrate,
+                    format?.width?.takeIf { it > 0 }, format?.height?.takeIf { it > 0 },
+                    metadata.video?.decoder,
+                )
+                memorySample = sample
+                memoryReport = history.record(sample)
+                PlaybackCrashReport.latest = memoryReport
+                delay(1000)
+            }
+        }
+    }
+
+    private fun stopMemorySampling() {
+        memoryJob?.cancel()
+        memoryJob = null
+        memorySample = null
+        if (PlaybackCrashReport.latest === memoryReport) PlaybackCrashReport.latest = null
+        memoryReport = null
+    }
+
     internal override fun realtimeStats(): RealtimeStats =
-        statsSource?.stats(videoPlayer.isPlaying) ?: RealtimeStats()
+        (statsSource?.stats(videoPlayer.isPlaying) ?: RealtimeStats()).copy(memory = memorySample)
 
     override fun stop() {
+        stopMemorySampling()
         dvrWindow = null
         playbackAddressRequestId++
         statsSource = null

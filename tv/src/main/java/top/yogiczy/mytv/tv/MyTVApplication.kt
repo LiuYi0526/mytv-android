@@ -21,10 +21,14 @@ import okhttp3.OkHttpClient
 import top.yogiczy.mytv.core.data.AppData
 import top.yogiczy.mytv.core.data.network.TrustAllSSLSocketFactory
 import top.yogiczy.mytv.core.data.utils.Globals
+import top.yogiczy.mytv.tv.ui.screensold.videoplayer.player.PlaybackCrashReport
 import java.util.UUID
 import kotlin.system.exitProcess
 
 class MyTVApplication : Application(), SingletonImageLoader.Factory {
+    // Leave room for the crash intent even if ART just failed a tiny allocation.
+    @Volatile private var crashReserve: ByteArray? = ByteArray(256 * 1024)
+
     override fun onCreate() {
         super.onCreate()
 
@@ -99,12 +103,22 @@ class MyTVApplication : Application(), SingletonImageLoader.Factory {
 
     private fun crashHandle() {
         Thread.setDefaultUncaughtExceptionHandler { _, throwable ->
-            throwable.printStackTrace()
-            Sentry.captureException(throwable)
+            crashReserve = null
+            val report = PlaybackCrashReport.latest
+            if (throwable !is OutOfMemoryError) {
+                throwable.printStackTrace()
+                Sentry.captureException(throwable)
+            }
 
             val intent = Intent(this, CrashHandlerActivity::class.java).apply {
-                putExtra("error_message", throwable.message)
-                putExtra("error_stacktrace", throwable.stackTraceToString())
+                putExtra("error_message", throwable.message?.take(4096) ?: throwable.javaClass.name)
+                putExtra("playback_memory", report)
+                val trace = try {
+                    throwable.stackTraceToString().take(32768)
+                } catch (_: OutOfMemoryError) {
+                    throwable.javaClass.name
+                }
+                putExtra("error_stacktrace", trace)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
             }
             startActivity(intent)

@@ -23,6 +23,7 @@ fun CrashHandlerScreen(
     modifier: Modifier = Modifier,
     errorMessage: String,
     errorStacktrace: String = "",
+    playbackMemory: String? = null,
     onRestart: () -> Unit = {},
     onBackPressed: () -> Unit = {},
 ) {
@@ -55,6 +56,7 @@ fun CrashHandlerScreen(
             }
 
             item { Text(errorMessage) }
+            playbackMemory?.let { report -> item { Text(report) } }
             item { Text(errorStacktrace) }
         }
     }

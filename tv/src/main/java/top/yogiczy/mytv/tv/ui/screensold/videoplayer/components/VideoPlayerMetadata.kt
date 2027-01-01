@@ -126,6 +126,10 @@ internal fun playbackMetadataDetails(
             add("码率" to stats.videoBitrate.displayBitrate())
             video.mimeType?.let { add("编码" to it) }
             video.decoder?.let { add("解码器" to it) }
+            stats.memory?.let {
+                add("Java 堆" to it.heapText)
+                add("缓冲在用/目标" to it.bufferText)
+            }
         }
     }.orEmpty()
     val audio = metadata.audio?.let { audio ->
